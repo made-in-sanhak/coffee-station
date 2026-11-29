@@ -94,6 +94,57 @@ test(
     };
     try {
       await t.test(
+        "renaming preserves milk metadata and MILK search results for both shared branches",
+        async () => {
+          const { env } = require("../dist/config/env");
+          const { searchProducts } = require("../dist/modules/recommendations/productSearch");
+          const previousMode = env.catalogMode;
+          env.catalogMode = "mysql-seed";
+          try {
+            await pool.query(
+              "INSERT INTO cafes(cafe_id,owner_id,name,address,latitude,longitude) VALUES(104,?,'우유 회귀 매장','주소',37.6,126.8),(105,?,'공유 메뉴 지점','주소',37.6,126.8)",
+              [owner.id, other.id]
+            );
+            for (const milk of [0, 1]) {
+              const menuId = 10 + milk;
+              const priceId = String(10 + milk);
+              const sharedPriceId = String(20 + milk);
+              const originalName = `우유 회귀 메뉴 ${milk}`;
+              await pool.query(
+                "INSERT INTO menus(menu_id,standard_name,category,has_milk,caffeine_regular_mg,caffeine_large_mg) VALUES(?,?,'LATTE',?,100,150)",
+                [menuId, originalName, milk]
+              );
+              await pool.query(
+                "INSERT INTO menu_prices(price_id,cafe_id,menu_id,size,option_name,price,source,verified_at) VALUES(?,104,?,'Regular','ICE',1000,'DEMO',CURRENT_DATE),(?,105,?,'Regular','ICE',1000,'DEMO',CURRENT_DATE)",
+                [priceId, menuId, sharedPriceId, menuId]
+              );
+              const before = await searchProducts({ tastes: ["MILK"] });
+              assert.equal(before.items.some(item => item.matchedMenu.id === priceId), Boolean(milk));
+              const renamed = await request(`/api/owner/menus/${priceId}`, "PATCH", {
+                name: `이름 수정 ${milk}`,
+              });
+              assert.equal(renamed.status, 200, renamed.message);
+              const [stored] = await pool.query(
+                "SELECT p.price_id,p.menu_id,m.standard_name,m.has_milk,m.caffeine_regular_mg,m.caffeine_large_mg FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id WHERE p.price_id IN(?,?) ORDER BY p.price_id",
+                [priceId, sharedPriceId]
+              );
+              assert.equal(stored[0].has_milk, milk);
+              assert.equal(stored[1].has_milk, milk);
+              assert.equal(stored[0].standard_name, `이름 수정 ${milk}`);
+              assert.equal(stored[1].standard_name, originalName);
+              assert.notEqual(stored[0].menu_id, stored[1].menu_id);
+              assert.equal(stored[0].caffeine_regular_mg, 100);
+              assert.equal(stored[0].caffeine_large_mg, 150);
+              const after = await searchProducts({ tastes: ["MILK"] });
+              assert.equal(after.items.some(item => item.matchedMenu.id === priceId), Boolean(milk));
+              assert.equal(after.items.some(item => item.matchedMenu.id === sharedPriceId), Boolean(milk));
+            }
+          } finally {
+            env.catalogMode = previousMode;
+          }
+        }
+      );
+      await t.test(
         "owner scopes and field validation reject unauthorized or malformed writes",
         async () => {
           assert.equal(

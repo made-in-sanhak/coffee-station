@@ -109,9 +109,7 @@ async function insertDefinition(
       input.name,
       input.category,
       input.decaf ? 1 : 0,
-      previous && previous.standard_name === input.name
-        ? Number(previous.has_milk)
-        : 0,
+      previous ? Number(previous.has_milk) : 0,
       large ? (previous?.caffeine_regular_mg == null ? null : Number(previous.caffeine_regular_mg)) : input.caffeineMg,
       large ? input.caffeineMg : (previous?.caffeine_large_mg == null ? null : Number(previous.caffeine_large_mg)),
       "OWNER",

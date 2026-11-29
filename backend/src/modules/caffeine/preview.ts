@@ -1,3 +1,4 @@
+import { parseConsumedAt } from './dates';
 import { AppError } from '../../common/AppError';
 import { aiPolicy } from '../../config/aiPolicy';
 import { pool } from '../../config/db';
@@ -52,8 +53,8 @@ menuName은 원문에 있는 음료명이다. quantity는 명시된 잔 또는 �
       if (Number.isSafeInteger(result.quantity) && result.quantity >= 1 && result.quantity <= 100) item.quantity = result.quantity;
       else unresolved.push(`${item.menuName}의 마신 양을 확인해 주세요.`);
       if (typeof result.consumedAt === 'string'
-        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00$/.test(result.consumedAt)
-        && Number.isFinite(Date.parse(result.consumedAt))) item.consumedAt = result.consumedAt;
+        && result.consumedAt.endsWith('+09:00')
+        && parseConsumedAt(result.consumedAt)) item.consumedAt = result.consumedAt;
       else unresolved.push(`${item.menuName}의 마신 시각을 확인해 주세요.`);
       items.push(item);
     }

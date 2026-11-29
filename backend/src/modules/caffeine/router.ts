@@ -6,35 +6,27 @@ import { ok } from '../../common/response';
 import { pool } from '../../config/db';
 import { authOf, requireAuth } from '../../middlewares/requireAuth';
 import { previewCaffeineIntakes } from './preview';
+import { koreaDate, parseConsumedAt, validDate } from './dates';
+import { menuCaffeineMgSql } from './menuCaffeine';
 
 const router = Router();
-const koreaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
 const invalid = () => new AppError(400, '섭취 기록의 입력값을 확인해 주세요.');
 const orderUnavailable = () => new AppError(503, '주문 기록 불러오기를 아직 사용할 수 없어요.');
-
-function validDate(date: string) {
-  const time = Date.parse(date);
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '1000-01-01'
-    && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
-}
 
 function parseIntake(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   const input = value as Record<string, unknown>;
   if (input.source === 'order') throw orderUnavailable();
   const { source, menuId, menuName, consumedAt, quantity, labelCaffeineMg } = input;
+  const time = parseConsumedAt(consumedAt);
   if ((source !== 'manual' && source !== 'naturalLanguage')
     || typeof menuName !== 'string' || !menuName.trim() || menuName.trim().length > 100
-    || typeof consumedAt !== 'string'
-    || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-]\d{2}:[0-5]\d)$/.test(consumedAt)
-    || !validDate(consumedAt.slice(0, 10)) || !Number.isFinite(Date.parse(consumedAt))
+    || !time
     || typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100
     || (menuId !== undefined && (typeof menuId !== 'string' || !/^[1-9]\d{0,18}$/.test(menuId)
       || BigInt(menuId) > 9223372036854775807n))
     || (labelCaffeineMg !== undefined && (menuId !== undefined || typeof labelCaffeineMg !== 'number'
       || !Number.isFinite(labelCaffeineMg) || labelCaffeineMg < 0 || labelCaffeineMg > 3000))) throw invalid();
-  const time = new Date(consumedAt);
-  if (!validDate(koreaDate.format(time))) throw invalid();
   return { source, menuId, menuName: menuName.trim(), quantity, consumedAt: time.toISOString(), labelCaffeineMg };
 }
 
@@ -95,8 +87,7 @@ router.post('/intakes/batch', async (req, res) => {
       if (input.menuId) {
         const [rows] = await conn.execute<RowDataPacket[]>(
           `SELECT m.standard_name AS menuName, p.size, p.option_name AS temperature,
-            CAST(COALESCE(n.caffeine_mg, CASE UPPER(TRIM(p.size)) WHEN 'LARGE' THEN m.caffeine_large_mg
-              WHEN 'REGULAR' THEN m.caffeine_regular_mg WHEN '기본' THEN m.caffeine_regular_mg END) AS DOUBLE) AS caffeineMg
+            ${menuCaffeineMgSql} AS caffeineMg
            FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
            LEFT JOIN menu_option_caffeine n ON n.price_id = p.price_id
            WHERE p.price_id = CAST(? AS SIGNED)`,

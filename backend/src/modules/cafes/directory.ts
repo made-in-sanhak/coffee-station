@@ -1,3 +1,4 @@
+import { menuCaffeineMgSql } from '../caffeine/menuCaffeine';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
@@ -22,8 +23,7 @@ async function readMenus(ids: string[]) {
   const [rows] = await pool.execute<RowDataPacket[]>(`
     SELECT CAST(p.price_id AS CHAR) AS id, CAST(p.cafe_id AS CHAR) AS cafeId,
       m.standard_name, m.category, m.is_decaf, p.size, p.option_name, p.price,
-      COALESCE(n.caffeine_mg, CASE WHEN UPPER(p.size) = 'LARGE' THEN m.caffeine_large_mg
-        ELSE m.caffeine_regular_mg END) AS caffeine_mg, p.source, p.sale_status,
+      ${menuCaffeineMgSql} AS caffeine_mg, p.source, p.sale_status,
       DATE_FORMAT(p.verified_at, '%Y-%m-%d') AS checkedAt
     FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
     LEFT JOIN menu_option_caffeine n ON n.price_id = p.price_id
@@ -38,7 +38,7 @@ async function readMenus(ids: string[]) {
     // Only explicit temperature options are interpreted; unknown options stay unknown.
     temperature: String(row.option_name).trim().toUpperCase(),
     price: Number(row.price),
-    caffeineMg: row.caffeine_mg == null ? null : Number(row.caffeine_mg),
+    caffeineMg: typeof row.caffeine_mg === 'number' && row.caffeine_mg >= 0 ? row.caffeine_mg : null,
     source: row.source === 'DEMO' ? '시연 데이터 (가격 검증일 아님)' : row.source,
     checkedAt: row.source === 'DEMO' ? undefined : row.checkedAt,
     available: row.sale_status === 'ON_SALE',

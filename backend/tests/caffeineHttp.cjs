@@ -58,9 +58,10 @@ test('caffeine API confirms records, separates unknown from zero and isolates ac
   pool.getConnection = async () => connection;
   pool.execute = execute;
   userStore.authenticate = async claims => ({ id: claims.userId, role: 'USER' });
+  let extractedTime = null;
   global.fetch = async () => Response.json({ candidates: [{
     finishReason: 'STOP',
-    content: { parts: [{ text: JSON.stringify([{ menuName: '라떼', quantity: 1, consumedAt: null, caffeineMg: 800 }]) }] },
+    content: { parts: [{ text: JSON.stringify([{ menuName: '라떼', quantity: 1, consumedAt: extractedTime, caffeineMg: 800 }]) }] },
   }] });
   const server = app.listen(0, '127.0.0.1');
   try {
@@ -84,6 +85,21 @@ test('caffeine API confirms records, separates unknown from zero and isolates ac
     assert.equal(preview.data.status, 'NEEDS_CLARIFICATION');
     assert.deepEqual(preview.data.items, [{ source: 'naturalLanguage', menuName: '라떼', quantity: 1 }]);
     assert.equal(rows.size, 0);
+    for (const time of ['2026-02-30T09:00:00+09:00', '2026-02-29T09:00:00+09:00', '2028-02-29T24:00:00+09:00']) {
+      extractedTime = time;
+      const invalidPreview = await call('/intakes/preview', 'POST', { message: '라떼 한 잔' });
+      assert.equal(invalidPreview.data.status, 'NEEDS_CLARIFICATION');
+      assert.equal(invalidPreview.data.items[0].consumedAt, undefined);
+    }
+    extractedTime = '2028-02-29T09:00:00+09:00';
+    const validPreview = await call('/intakes/preview', 'POST', { message: '라떼 한 잔' });
+    assert.equal(validPreview.data.status, 'AWAITING_CONFIRMATION');
+    assert.equal(validPreview.data.items[0].consumedAt, extractedTime);
+    const leapDay = await call('/intakes/batch', 'POST', {
+      idempotencyKey: 'leap-day', items: validPreview.data.items,
+    });
+    assert.equal(leapDay.status, 200);
+    assert.equal(leapDay.data[0].consumedAt, '2028-02-29T00:00:00.000Z');
     assert.equal((await call('/intakes/preview', 'POST', { orderId: '10' })).status, 503);
     const entry = { source: 'manual', menuName: '음료', quantity: 2, consumedAt: '2026-11-29T15:00:00Z' };
     const body = { idempotencyKey: 'sample', items: [

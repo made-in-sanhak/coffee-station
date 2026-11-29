@@ -1,3 +1,4 @@
+import { menuCaffeineMgSql } from '../caffeine/menuCaffeine';
 import { AppError } from "../../common/AppError";
 import { pool } from "../../config/db";
 import { env } from "../../config/env";
@@ -43,8 +44,7 @@ export async function searchProducts(
       f.address, f.latitude, f.longitude, f.rating_avg, f.review_count,
       f.has_drive_thru, CAST(p.price_id AS CHAR) AS price_id,
       m.standard_name AS menu_name, m.category, p.size, p.option_name,
-      CAST(COALESCE(n.caffeine_mg, CASE UPPER(TRIM(p.size)) WHEN 'LARGE' THEN m.caffeine_large_mg
-        WHEN 'REGULAR' THEN m.caffeine_regular_mg WHEN '기본' THEN m.caffeine_regular_mg END) AS DOUBLE) AS caffeine_mg,
+      ${menuCaffeineMgSql} AS caffeine_mg,
       p.price, p.source, p.price_scope,p.owner_verified,DATE_FORMAT(p.verified_at,'%Y-%m-%d') checked_at,
       ROW_NUMBER() OVER (PARTITION BY f.cafe_id ORDER BY p.price, p.price_id) AS option_rank
       FROM menu_prices p JOIN cafes f ON f.cafe_id = p.cafe_id

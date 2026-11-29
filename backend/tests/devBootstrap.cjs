@@ -304,6 +304,39 @@ test(
       const repeat = await prepareDevelopmentDatabase(opts);
       assert.equal(repeat.applied.length, 0);
       assert.equal(repeat.backupFile, null);
+      const [legacy] = await conn.query(
+        "SELECT COALESCE(MAX(menu_id), 0) + 1 id FROM menus",
+      );
+      const legacyId = legacy[0].id;
+      await conn.execute(
+        "INSERT INTO menus (menu_id, standard_name, category, caffeine_regular_mg, caffeine_large_mg) VALUES (?, 'Legacy caffeine fixture', 'COFFEE', 100, 200)",
+        [legacyId],
+      );
+      await conn.execute(
+        `INSERT INTO menu_prices (price_id, cafe_id, menu_id, size, option_name, price, source, verified_at)
+         SELECT ids.max_id + sizes.offset_id, 9007, ?, sizes.size, 'ICE', 2000, 'DEMO', CURRENT_DATE()
+         FROM (SELECT MAX(price_id) max_id FROM menu_prices) ids
+         CROSS JOIN (SELECT 1 offset_id, 'Tall' size UNION ALL SELECT 2, 'Jumbo' UNION ALL SELECT 3, ' Large ') sizes`,
+        [legacyId],
+      );
+      const updatedMenus = (await (await fetch(url + '/api/cafes/9007/menus')).json()).data;
+      const legacyOptions = ['Tall', 'Jumbo', ' Large '].map(size => {
+        const menu = updatedMenus.find(m => m.name === 'Legacy caffeine fixture' && m.size === size);
+        assert.ok(menu, size);
+        return menu;
+      });
+      assert.deepEqual(legacyOptions.map(menu => menu.caffeineMg), [null, null, 200]);
+      const legacySaved = await fetch(url + '/api/caffeine/intakes/batch', {
+        method: 'POST', headers, body: JSON.stringify({
+          idempotencyKey: 'legacy-size-fallback', items: legacyOptions.map(menu => ({
+            source: 'manual', menuId: menu.id, menuName: menu.name,
+            quantity: 1, consumedAt: '2026-11-30T03:00:00Z',
+          })),
+        }),
+      });
+      assert.equal(legacySaved.status, 200);
+      const legacyIntakes = (await legacySaved.json()).data;
+      assert.deepEqual(legacyIntakes.map(item => item.caffeineMg), legacyOptions.map(menu => menu.caffeineMg));
       server.closeAllConnections();
       await new Promise(r => server.close(r));
       server = undefined;

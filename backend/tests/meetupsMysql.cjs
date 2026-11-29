@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {once}=require('node:events');
 const {randomUUID}=require('node:crypto');
 process.env.NODE_ENV='test';
-test('meetups persist, serialize capacity and enforce chat membership', {skip:!process.env.MEETUP_TEST_DB}, async()=>{
+test('meetups persist, serialize capacity and enforce chat membership', {skip:!process.env.MEETUP_TEST_DB}, async(t)=>{
  assert.match(process.env.DB_NAME||'',/^coffee_meetup_test_\d+$/);
  const {pool}=require('../dist/config/db');
  const fs=require('node:fs/promises');
@@ -54,5 +54,35 @@ test('meetups persist, serialize capacity and enforce chat membership', {skip:!p
  assert.equal((await request(path)).status,404);
  assert.equal((await request(path+'/messages','POST',loser,{text:'취소됨'})).status,404);
  assert.equal((await request('')).data.length,0);
+ for (const zone of ['+00:00', '+09:00']) {
+  await t.test(`list and join agree across start times with DB session ${zone}`, async () => {
+   const connections = await Promise.all(Array.from({length:10}, () => pool.getConnection()));
+   try {
+    for (const connection of connections) await connection.query('SET time_zone=?', [zone]);
+   } finally { connections.forEach(connection => connection.release()); }
+   const future = await request('', 'POST', tokens[0], {...input, startsAt:new Date(Date.now()+3600000).toISOString()});
+   const started = await request('', 'POST', tokens[0], {...input, startsAt:new Date(Date.now()+3600000).toISOString()});
+   assert.equal(future.status, 201);
+   assert.equal(started.status, 201);
+   const pastTime = new Date(Date.now()-3600000);
+   await pool.execute('UPDATE meetups SET starts_at=? WHERE id=?', [pastTime, started.data.id]);
+   const listed = await request('');
+   assert.equal(listed.status, 200);
+   assert.ok(listed.data.some(item => item.id === future.data.id));
+   assert.ok(!listed.data.some(item => item.id === started.data.id));
+   assert.equal((await request('/'+started.data.id+'/join', 'POST', tokens[1])).status,409);
+   assert.equal((await request('/'+future.data.id+'/join', 'POST', tokens[1])).status,200);
+   const sent = await request('/'+future.data.id+'/messages', 'POST', tokens[1], {text:'시간대 확인'});
+   assert.equal(sent.status,201);
+   assert.ok(Math.abs(Date.parse(sent.data.createdAt)-Date.now()) < 10000, 'saved message timestamp must represent the current instant');
+   const history = await request('/'+future.data.id+'/messages', 'GET', tokens[0]);
+   assert.equal(history.data[0].createdAt,sent.data.createdAt);
+
+   assert.equal((await request('/'+started.data.id)).data.startsAt,pastTime.toISOString());
+   await request('/'+future.data.id, 'DELETE', tokens[0]);
+   await request('/'+started.data.id, 'DELETE', tokens[0]);
+  });
+ }
+
  }finally{await new Promise(resolve=>server.close(resolve));await pool.end();}
 });

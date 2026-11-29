@@ -8,6 +8,8 @@ import {
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
+import { getApiBaseUrl } from '../../api/client';
+import { useConfigStore } from '../../store/configStore';
 import type { Meetup, MeetupMessage } from '../../app/domain';
 import {
   Button,
@@ -33,6 +35,11 @@ import { requestCommunityLogin } from './communityLogin';
 
 type HostedMeetup = Meetup & { hostId?: string };
 
+function mergeMessages(...pages: MeetupMessage[][]): MeetupMessage[] {
+  return [...new Map(pages.flat().map(message => [message.id, message])).values()]
+    .sort((left, right) => left.id.length - right.id.length || left.id.localeCompare(right.id));
+}
+
 export default function MeetupDetailScreen({
   navigation,
   route,
@@ -51,20 +58,56 @@ export default function MeetupDetailScreen({
     !!meetup?.joined && !!token,
   );
   const saved = useSavedMeetup(route.params.meetupId);
-  const [olderMessages, setOlderMessages] = useState<MeetupMessage[]>([]);
+  const baseUrl = useConfigStore(getApiBaseUrl);
+  const messageScope = JSON.stringify([id, baseUrl, userId, !!token, !!meetup?.joined]);
+  const [messageHistory, setMessageHistory] = useState<{
+    scope: string;
+    items: MeetupMessage[];
+  }>({ scope: messageScope, items: [] });
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const allMessages = [...new Map([...olderMessages, ...(messages.data ?? [])].map(message => [message.id, message])).values()];
+  const messageGeneration = useRef(0);
+  const allMessages = meetup?.joined && token
+    ? mergeMessages(
+        messageHistory.scope === messageScope ? messageHistory.items : [],
+        messages.data ?? [],
+      )
+    : [];
+  useEffect(() => {
+    messageGeneration.current += 1;
+    setLoadingOlder(false);
+    return () => { messageGeneration.current += 1; };
+  }, [messageScope]);
+  useEffect(() => {
+    setMessageHistory(current => ({
+      scope: messageScope,
+      items: mergeMessages(
+        current.scope === messageScope ? current.items : [],
+        meetup?.joined && token ? messages.data ?? [] : [],
+      ),
+    }));
+  }, [messageScope, messages.data, meetup?.joined, token]);
   const loadOlder = async () => {
-    if (loadingOlder || !allMessages.length) return;
+    if (loadingOlder || !allMessages.length || !meetup?.joined || !token) return;
+    const generation = messageGeneration.current;
     setLoadingOlder(true);
     try {
-      const previous = await api.get<MeetupMessage[]>(`/api/meetups/${id}/messages`, { before: allMessages[0].id });
-      setOlderMessages(current => [...previous, ...current]);
+      const previous = await api.get<MeetupMessage[]>(
+        `/api/meetups/${id}/messages`, { before: allMessages[0].id },
+      );
+      if (generation !== messageGeneration.current) return;
+      setMessageHistory(current => ({
+        scope: messageScope,
+        items: mergeMessages(
+          current.scope === messageScope ? current.items : [], previous,
+        ),
+      }));
       if (!previous.length) setError('이전 대화가 없습니다.');
-    } catch (reason) { setError(readableError(reason)); }
-    finally { setLoadingOlder(false); }
+    } catch (reason) {
+      if (generation === messageGeneration.current) setError(readableError(reason));
+    } finally {
+      if (generation === messageGeneration.current) setLoadingOlder(false);
+    }
   };
-  useEffect(() => { setOlderMessages([]); }, [id, token, meetup?.joined]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<'join' | 'message' | null>(null);
   const [error, setError] = useState<string | null>(null);

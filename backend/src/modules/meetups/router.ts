@@ -45,10 +45,10 @@ router.get('/', async (req, res) => {
   const radius = req.query.radius === undefined ? 1000 : queryNumber(req.query.radius,'반경',1,100000);
   const order = req.query.sort === 'latest' ? 'created_at DESC,id DESC' : 'starts_at,id';
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT CAST(id AS CHAR) id FROM meetups WHERE cancelled=FALSE AND starts_at>NOW(3)
+    `SELECT CAST(id AS CHAR) id FROM meetups WHERE cancelled=FALSE AND starts_at>?
       AND (?='' OR ?='전체' OR category=?) AND (?='' OR LOCATE(?,CONCAT(title,' ',place_name,' ',address))>0)
       AND (? IS NULL OR cafe_id=?) ORDER BY ${order} LIMIT 200`,
-    [category,category,category,query,query,cafeId,cafeId]);
+    [new Date(),category,category,category,query,query,cafeId,cafeId]);
   const values = await Promise.all(rows.map(row => detail(pool,row.id,user?.id)));
   if (latitude === null || longitude === null) { res.json(ok(values)); return; }
   const located = await Promise.all(values.map(async value => {
@@ -140,10 +140,12 @@ router.get('/:id/messages', async (req,res) => {
     await meetup(conn,meetupId,true);
     await participant(conn,meetupId,user.id);
     const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT CAST(m.id AS CHAR) id,u.nickname authorNickname,m.text,m.created_at createdAt
+      `SELECT CAST(m.id AS CHAR) id,u.nickname authorNickname,m.text,UNIX_TIMESTAMP(m.created_at) createdAtEpoch
        FROM meetup_messages m JOIN users u ON u.user_id=m.author_id
        WHERE m.meetup_id=? AND (? IS NULL OR m.id<?) ORDER BY m.id DESC LIMIT 100`,[meetupId,before,before]);
-    return rows.reverse();
+    return rows.reverse().map(({createdAtEpoch, ...message}) => ({
+      ...message, createdAt: new Date(Number(createdAtEpoch) * 1000).toISOString(),
+    }));
   });
   res.json(ok(messages));
 });
@@ -157,8 +159,10 @@ router.post('/:id/messages', async (req,res) => {
     const [created] = await conn.execute<ResultSetHeader>(
       'INSERT INTO meetup_messages(meetup_id,author_id,text) VALUES(?,?,?)',[meetupId,user.id,message]);
     const [rows] = await conn.execute<RowDataPacket[]>(
-      'SELECT CAST(id AS CHAR) id,text,created_at createdAt FROM meetup_messages WHERE id=?',[created.insertId]);
-    return {...rows[0],authorNickname:user.nickname};
+      'SELECT CAST(id AS CHAR) id,text,UNIX_TIMESTAMP(created_at) createdAtEpoch FROM meetup_messages WHERE id=?',[created.insertId]);
+    const {createdAtEpoch, ...saved} = rows[0];
+    return {...saved,authorNickname:user.nickname,
+      createdAt:new Date(Number(createdAtEpoch) * 1000).toISOString()};
   });
   res.status(201).json(ok(value));
 });

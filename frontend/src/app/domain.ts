@@ -78,6 +78,7 @@ export interface Comparison {
 }
 export interface RecommendationRequest {
   budget: number | null;
+  knownCaffeineOnly?: boolean;
   purposes: string[];
   tastes: string[];
   travelMinutes: number;

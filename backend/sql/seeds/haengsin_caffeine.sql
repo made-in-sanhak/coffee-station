@@ -512,6 +512,8 @@ FROM hs_caffeine_options h;
 INSERT INTO menu_option_caffeine (price_id, serving_ml, caffeine_mg, source_url, verified_at)
 SELECT h.price_id, h.serving_ml, h.caffeine_mg, h.source_url, '2026-11-29'
 FROM hs_caffeine_resolved h
+LEFT JOIN menu_option_caffeine existing ON existing.price_id = h.price_id
+WHERE existing.price_id IS NULL OR existing.source_url IS NOT NULL
 ON DUPLICATE KEY UPDATE
   serving_ml = h.serving_ml,
   caffeine_mg = h.caffeine_mg,

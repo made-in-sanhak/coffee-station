@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS menu_prices (
 
 CREATE TABLE IF NOT EXISTS menu_option_caffeine (
   price_id BIGINT NOT NULL PRIMARY KEY,
-  caffeine_mg DECIMAL(8, 3) NOT NULL,
+  caffeine_mg DECIMAL(8, 3) NULL,
   serving_ml SMALLINT UNSIGNED NULL,
-  source_url VARCHAR(2048) NOT NULL,
+  source_url VARCHAR(2048) NULL,
   verified_at DATE NOT NULL,
   CHECK (caffeine_mg >= 0),
   CHECK (serving_ml IS NULL OR serving_ml > 0),

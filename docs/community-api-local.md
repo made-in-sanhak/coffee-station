@@ -32,7 +32,7 @@ npm.cmd run dev
 | 메서드 | 경로 | 입력 |
 |---|---|---|
 | GET | /api/menus/compare | menu,size,temperature,latitude,longitude,radius,sort(price/distance/rating) |
-| POST | /api/cafes/:id/price-requests | {menuId,reportedPrice,note} |
+| POST | /api/cafes/:id/price-requests | {menuId,revision,reportedPrice,note} |
 | POST | /api/cafes/:id/interactions | {type:DETAIL_VIEW 또는 DIRECTIONS,interactionKey:32~64자리 hex} |
 | GET | /api/reviews | cafeId,category(리뷰/신메뉴/질문),authorId(본인만) |
 | POST | /api/reviews | {cafeId,rating:1~5,text,category,images?:[{type,base64}]} |
@@ -69,3 +69,5 @@ DB_NAME=coffee_features_test_숫자 때만 실행한다. 기존 앱 DB는 테스
 node --test --test-concurrency=1 tests/communityHttp.cjs tests/serviceAuthHttp.cjs
 ```
 에뮬레이터 UI는 정상 로그인 연결 후 비교·가격 제보·휴게소 리뷰/댓글/좋아요로 별도 검증한다.
+
+가격 제보의 `revision`은 메뉴 조회 응답에서 받은 값을 그대로 전송합니다. 접수는 매장 → 옵션 순서로 잠근 트랜잭션에서 처리하며, 버전이 없거나 현재 메뉴와 다르면 409를 반환하므로 메뉴를 다시 조회해야 합니다.

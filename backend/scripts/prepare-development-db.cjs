@@ -181,6 +181,7 @@ async function prepareDevelopmentDatabase({
       communityId = '006_community_schema',
       caffeineId = '007_caffeine_intakes',
       menuCaffeineId = '008_menu_option_caffeine',
+      ownerCaffeineId = '010_owner_option_caffeine',
       quotaId = '001_recommendation_quota',
       priceId = 'dev-haengsin-' + digest(prices),
       caffeineOptionsId = 'dev-caffeine-options-' + digest(caffeineOptions),
@@ -212,8 +213,15 @@ async function prepareDevelopmentDatabase({
     const needsCaffeine = caffeineTables.some(t => !initial.has(t)) || !(await seen(caffeineId));
     const menuCaffeineTable = 'menu_option_caffeine';
     const needsMenuCaffeine = !initial.has(menuCaffeineTable) || !(await seen(menuCaffeineId));
+    const needsOwnerCaffeine = needsMenuCaffeine || !(await seen(ownerCaffeineId));
     const quotaTables = ['recommendation_quota_users', 'recommendation_quota_attempts'];
     const needsQuota = quotaTables.some(t => !initial.has(t)) || !(await seen(quotaId));
+    const ownerId = '007_owner_invites';
+    const needsOwner = !initial.has('owner_invites') || !initial.has('owner_invite_attempts') || !(await seen(ownerId));
+    const managementId = '008_owner_management';
+    const needsManagement = !initial.has('owner_menu_changes') || !initial.has('owner_price_request_resolutions') || !(await seen(managementId));
+    const meetupId = '009_meetups';
+    const needsMeetups = !initial.has('meetups') || !initial.has('meetup_members') || !initial.has('meetup_messages') || !(await seen(meetupId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
@@ -225,7 +233,11 @@ async function prepareDevelopmentDatabase({
         needsCommunity ||
         needsCaffeine ||
         needsMenuCaffeine ||
+        needsOwnerCaffeine ||
         needsQuota ||
+        needsOwner ||
+        needsManagement ||
+        needsMeetups ||
         !authReady ||
         needsPrices ||
         needsCaffeineOptions ||
@@ -260,7 +272,11 @@ async function prepareDevelopmentDatabase({
     await run(communityId, community, needsCommunity);
     if (needsCaffeine) await run(caffeineId, await file('migrations/' + caffeineId + '.sql'));
     if (needsMenuCaffeine) await run(menuCaffeineId, await file('migrations/' + menuCaffeineId + '.sql'));
+    if (needsOwnerCaffeine) await run(ownerCaffeineId, await file('migrations/' + ownerCaffeineId + '.sql'));
     if (needsQuota) await run(quotaId, await file('migrations/' + quotaId + '.sql'));
+    await run(ownerId, await file('migrations/007_owner_invites.sql'), needsOwner);
+    await run(managementId, await file('migrations/008_owner_management.sql'), needsManagement);
+    await run(meetupId, await file('migrations/009_meetups.sql'), needsMeetups);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

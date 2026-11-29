@@ -8,6 +8,17 @@ const { promisify } = require('node:util');
 const execute = promisify(execFile);
 const ROOT = path.resolve(__dirname, '..');
 const localHost = host => ['localhost', '127.0.0.1', '::1'].includes(host);
+function ownerDevelopmentSettings(values, environment) {
+  // General dev startup owns this local-only profile. Legacy .env templates
+  // contain DEV_OWNER_ACCESS=false / HOST=0.0.0.0: don't require teammates to
+  // edit or share private files just to use the test account.
+  if ((environment.DEV_OWNER_AUTO_SETUP ?? values.DEV_OWNER_AUTO_SETUP) === 'false') return {};
+  const host = environment.HOST ?? '127.0.0.1';
+  const enabled = localHost(host) && localHost(values.DB_HOST || 'localhost') && environment.DEV_OWNER_ACCESS !== 'false';
+  const code = (environment.DEV_OWNER_CODE || values.DEV_OWNER_CODE || 'DEVOWN').trim().toUpperCase();
+  if (enabled && !/^[A-Z0-9]{6}$/.test(code)) throw new Error('DEV_OWNER_CODE는 영문과 숫자 6자리로 설정해 주세요.');
+  return { HOST: host, DEV_OWNER_ACCESS: enabled ? 'true' : 'false', DEV_OWNER_CODE: code };
+}
 async function listening(host, port) {
   return new Promise(resolve => {
     const s = net.createConnection({ host, port: Number(port) });
@@ -94,6 +105,7 @@ async function settings(
     NODE_ENV: 'development',
     MVP_CATALOG_MODE: 'mysql-seed',
     EXTRACTION_MODE: values.EXTRACTION_MODE || 'mock',
+    ...ownerDevelopmentSettings(values, environment),
   };
 }
 function command(program, args, options = {}) {
@@ -268,6 +280,8 @@ async function main() {
   console.log('로컬 실행 준비: 의존성 → MySQL → DB 자동 적용 → 백엔드');
   await dependencies(ROOT, env);
   await ensureDatabase(ROOT, env);
+  if (env.DEV_OWNER_ACCESS === 'true')
+    console.log('개발용 점주 로그인 사용 가능: 로컬 전용 (기본 코드 DEVOWN, 사용자 지정 코드는 로컬 설정 참조)');
   if (!env.KAKAO_REST_API_KEY || !env.KAKAO_REDIRECT_URI)
     console.log(
       '카카오 실제 로그인은 .env의 개인/팀 카카오 설정 후 사용할 수 있습니다. 공개 조회 API는 실행됩니다.',
@@ -293,4 +307,5 @@ module.exports = {
   ensureDatabase,
   listening,
   localHost,
+  ownerDevelopmentSettings,
 };

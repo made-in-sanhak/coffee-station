@@ -14,6 +14,7 @@ const mockCafe = {
 };
 const mockMenu = {
   id: 'm',
+  revision: 'a'.repeat(64),
   cafeId: 'c',
   name: '아메리카노',
   size: 'Regular',
@@ -98,6 +99,7 @@ test('a member submits a positive integer price for the selected menu and sees c
   await act(async () => action(tree!, '요청 보내기').props.onPress());
   expect(api.post).toHaveBeenCalledWith('/api/cafes/c/price-requests', {
     menuId: 'm',
+    revision: 'a'.repeat(64),
     reportedPrice: 2500,
     note: '',
   });

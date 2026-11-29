@@ -6,7 +6,7 @@ import { ok } from "../../common/response";
 import { pool } from "../../config/db";
 import { transaction } from "../../config/transaction";
 import { requireAuth } from "../../middlewares/requireAuth";
-import { getCafe } from "../cafes/directory";
+import { ownerDashboard } from "../ownerManagement/router";
 import { bad, id, integer, object, text } from "../community/validation";
 import {
   menuPhotos,
@@ -96,7 +96,7 @@ async function storedMenus(db: Db, cafeId: string): Promise<Stored[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT CAST(p.price_id AS CHAR) menuId,
     m.standard_name name,m.category,m.is_decaf,p.size,p.option_name,p.price,p.sale_status
-    FROM menu_prices p JOIN menus m ON p.menu_id=m.menu_id WHERE p.cafe_id=? ORDER BY p.price_id`,
+    FROM menu_prices p JOIN menus m ON p.menu_id=m.menu_id WHERE p.cafe_id=? AND p.sale_status<>'DELETED' ORDER BY p.price_id`,
     [cafeId]
   );
   return rows.map((row) => ({
@@ -237,27 +237,7 @@ board.get("/me", async (_req, res) => {
 });
 
 board.get("/dashboard", async (req, res) => {
-  const owned = await cafesOf(res.locals.user.id);
-  const cafeId =
-    req.query.cafeId === undefined
-      ? owned[0]?.id
-      : id(req.query.cafeId, "매장 ID");
-  if (cafeId && !owned.some((cafe) => cafe.id === cafeId))
-    throw new AppError(403, "연결된 매장만 조회할 수 있어요.");
-  const cafes = await Promise.all(owned.map((cafe) => getCafe(cafe.id)));
-  const selected = cafes.find((cafe) => cafe.id === cafeId);
-  res.json(
-    ok({
-      cafes,
-      selectedCafeId: cafeId,
-      menus: selected?.menus ?? [],
-      deals: [],
-      reviewCount: selected?.reviewCount ?? 0,
-      todaySales: 0,
-      todayOrders: 0,
-      waitingOrders: 0,
-    })
-  );
+  res.json(ok(await ownerDashboard(res.locals.user.id, req.query.cafeId)));
 });
 
 const photoBody = json({ limit: "28mb" });

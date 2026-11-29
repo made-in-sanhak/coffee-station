@@ -24,6 +24,7 @@ import { Asset, Badge, Line, P, Row, Txt, s } from './ownerUi';
 type Draft = MenuInput & { id?: string };
 const blank: Draft = {
   name: '',
+  category: 'COFFEE',
   size: 'Regular',
   temperature: 'ICE',
   price: 0,
@@ -107,16 +108,7 @@ export default function OwnerMenusScreen({
         const original = menus.data?.find(menu => menu.id === id);
         if (!original)
           throw new Error('메뉴 정보가 변경되었습니다. 다시 불러와 주세요.');
-        const input: MenuInput = {
-          name: original.name,
-          category: original.category,
-          size: original.size,
-          temperature: original.temperature,
-          price: original.price,
-          caffeineMg: original.caffeineMg,
-          available: original.available,
-          ...value,
-        };
+        const input = { ...value, revision: original.revision };
         await api.patch<Menu>(
           `/api/owner/menus/${encodeURIComponent(id)}`,
           input,
@@ -143,12 +135,15 @@ export default function OwnerMenusScreen({
       if (!Number.isInteger(editor.price) || editor.price < 1)
         throw new Error('가격은 1원 이상의 정수로 입력해 주세요.');
       const { id, ...data } = editor;
-      if (id)
+      if (id) {
+        const original = menus.data?.find(menu => menu.id === id);
+        if (!original)
+          throw new Error('메뉴 정보가 변경되었습니다. 다시 불러와 주세요.');
         await api.patch<Menu>(
           `/api/owner/menus/${encodeURIComponent(id)}`,
-          data,
+          { ...data, caffeineMg: data.caffeineMg === original.caffeineMg ? undefined : data.caffeineMg },
         );
-      else
+      } else
         await api.post<Menu>(
           `/api/owner/cafes/${encodeURIComponent(cafeId)}/menus`,
           data,
@@ -261,10 +256,17 @@ export default function OwnerMenusScreen({
           selectedCafe &&
           navigation.navigate('MenuBoardCapture', {
             mode: 'update',
-            cafe: { id: selectedCafe.id, name: selectedCafe.name, address: selectedCafe.address },
+            cafe: {
+              id: selectedCafe.id,
+              name: selectedCafe.name,
+              address: selectedCafe.address,
+            },
           })
         }
-        style={({ pressed }) => [styles.boardUpdate, pressed && { opacity: 0.75 }]}
+        style={({ pressed }) => [
+          styles.boardUpdate,
+          pressed && { opacity: 0.75 },
+        ]}
       >
         <Camera size={20} color={P.green} strokeWidth={2} />
         <View style={s.grow}>
@@ -492,6 +494,42 @@ export default function OwnerMenusScreen({
                     setEditor(v => (v ? { ...v, size } : v))
                   }
                 />
+                <Txt size={13} bold>
+                  메뉴 분류
+                </Txt>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['COFFEE', '커피'],
+                      ['LATTE', '라떼'],
+                      ['DECAF', '디카페인'],
+                      ['TEA', '차'],
+                      ['ETC', '기타'],
+                    ] as const
+                  ).map(([category, label]) => (
+                    <Pressable
+                      key={category}
+                      accessibilityRole="button"
+                      accessibilityLabel={`메뉴 분류 ${label}`}
+                      accessibilityState={{
+                        selected: editor?.category === category,
+                      }}
+                      onPress={() =>
+                        setEditor(value =>
+                          value ? { ...value, category } : value,
+                        )
+                      }
+                      style={[
+                        styles.small,
+                        editor?.category === category && {
+                          backgroundColor: P.soft,
+                        },
+                      ]}
+                    >
+                      <Txt size={12}>{label}</Txt>
+                    </Pressable>
+                  ))}
+                </Row>
                 <Field
                   label="온도"
                   value={editor?.temperature ?? ''}

@@ -182,6 +182,7 @@ export default function CafeDetailScreen({
         `/api/cafes/${encodeURIComponent(cafeId)}/price-requests`,
         {
           menuId: reportMenu.id,
+          revision: reportMenu.revision,
           reportedPrice: price,
           note: reportNote.trim(),
         },

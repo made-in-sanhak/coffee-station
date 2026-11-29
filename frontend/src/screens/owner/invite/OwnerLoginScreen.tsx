@@ -1,5 +1,5 @@
-import React from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChartColumn, Camera, Coffee, Pencil } from 'lucide-react-native';
 import { Button, tokens } from '../../../app/ui';
@@ -7,6 +7,8 @@ import type { RootStackScreenProps } from '../../../navigation/types';
 import { useOwnerInviteStore } from '../../../store/ownerInviteStore';
 import { env } from '../../../utils/env';
 import { ownerOnboardingStyles as o } from './ownerOnboardingStyles';
+import { canUseDevelopmentOwner, loginDevelopmentOwner } from '../../../api/endpoints/developmentOwner';
+import { useAuthStore } from '../../../store/authStore';
 
 const FEATURES = [
   { label: '메뉴판 등록', Icon: Camera },
@@ -19,6 +21,19 @@ export default function OwnerLoginScreen({
   navigation,
 }: RootStackScreenProps<'OwnerLogin'>) {
   const pendingCode = useOwnerInviteStore(state => state.pendingCode);
+  const [developerCode, setDeveloperCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const developmentLogin = async () => {
+    if (busy || developerCode.length !== 6) return;
+    setBusy(true);
+    try {
+      const code = developerCode.trim().toUpperCase();
+      const session = await loginDevelopmentOwner(code);
+      useAuthStore.getState().setSession(session, { name: 'OwnerInvite', params: { code } });
+    } catch (error) {
+      Alert.alert('개발용 점주 로그인', error instanceof Error ? error.message : '로그인하지 못했습니다.');
+    } finally { setBusy(false); }
+  };
   const startKakao = () => {
     if (!env.kakaoRestApiKey) {
       Alert.alert('카카오 로그인 연결 오류', '카카오 로그인을 시작할 수 없습니다.');
@@ -54,6 +69,15 @@ export default function OwnerLoginScreen({
         </View>
       </View>
       <View style={styles.footer}>
+        {canUseDevelopmentOwner() && <View style={styles.fullWidth}>
+          <Text style={styles.notice}>개발용 점주 코드 · 사진 인증 없이 테스트 매장 연결</Text>
+          <TextInput testID="owner-dev-code" accessibilityLabel="개발용 점주 코드"
+            value={developerCode} onChangeText={value => setDeveloperCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+            autoCapitalize="characters" autoCorrect={false} maxLength={6} secureTextEntry
+            placeholder="개발용 6자리 코드" style={{ borderWidth: 1, borderColor: tokens.border, borderRadius: 12, padding: 12, color: tokens.text, marginVertical: 8 }} />
+          <Button testID="owner-dev-login" label="개발용 점주로 시작" disabled={developerCode.length !== 6}
+            loading={busy} onPress={developmentLogin} />
+        </View>}
         <Button
           testID="owner-login-kakao"
           label="카카오로 시작하기"

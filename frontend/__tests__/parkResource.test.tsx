@@ -68,3 +68,13 @@ test('invalid override is rejected and disabled resources do not make default re
   expect(requests).toEqual([]);
   expect(result!.loading).toBe(false);
 });
+
+test.each([403, 404])('resource preserves HTTP %s for access-control handling', async status => {
+  globalThis.fetch = jest.fn(async () => ({
+    ok: false, status,
+    json: async () => ({ success: false, data: null, message: '접근할 수 없습니다.' }),
+  } as Response));
+  await open();
+  expect(result!.errorStatus).toBe(status);
+  expect(result!.error).toBe('접근할 수 없습니다.');
+});

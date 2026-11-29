@@ -168,7 +168,7 @@ test('an uncertain refund is shown as pending and cannot be submitted twice', as
   expect(cancel.props.disabled).toBe(true);
   await act(() => tree!.unmount());
 });
-test('inline menu edits preserve required server fields', async () => {
+test('inline price edits send the revision and leave caffeine untouched', async () => {
   const menu = {
     id: 'menu-1',
     cafeId: 'cafe-1',
@@ -177,6 +177,7 @@ test('inline menu edits preserve required server fields', async () => {
     temperature: 'ICE',
     price: 2900,
     caffeineMg: 120,
+    revision: "a".repeat(64),
     available: true,
   };
   mockData = {
@@ -207,14 +208,7 @@ test('inline menu edits preserve required server fields', async () => {
   await act(async () => save.props.onPress());
   expect(api.patch).toHaveBeenCalledWith(
     '/api/owner/menus/menu-1',
-    expect.objectContaining({
-      name: '카페라떼',
-      size: 'Regular',
-      temperature: 'ICE',
-      price: 3000,
-      caffeineMg: 120,
-      available: true,
-    }),
+    { price: 3000, revision: menu.revision },
   );
   await act(() => tree!.unmount());
 });

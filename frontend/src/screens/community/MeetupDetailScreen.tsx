@@ -35,9 +35,13 @@ import { requestCommunityLogin } from './communityLogin';
 
 type HostedMeetup = Meetup & { hostId?: string };
 
+function compareMessageIds(left: string, right: string): number {
+  return left.length - right.length || left.localeCompare(right);
+}
+
 function mergeMessages(...pages: MeetupMessage[][]): MeetupMessage[] {
   return [...new Map(pages.flat().map(message => [message.id, message])).values()]
-    .sort((left, right) => left.id.length - right.id.length || left.id.localeCompare(right.id));
+    .sort((left, right) => compareMessageIds(left.id, right.id));
 }
 
 export default function MeetupDetailScreen({
@@ -70,36 +74,35 @@ export default function MeetupDetailScreen({
     items: MeetupMessage[];
   }>({ scope: messageScope, items: [] });
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [gapError, setGapError] = useState<string | null>(null);
+  const [catchingUp, setCatchingUp] = useState(false);
+  const [gapRetry, setGapRetry] = useState(0);
   const messageGeneration = useRef(0);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<'join' | 'message' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const allMessages = chatAvailable
-    ? mergeMessages(
-        messageHistory.scope === messageScope ? messageHistory.items : [],
-        messages.data ?? [],
-      )
+  const allMessages = chatAvailable && messageHistory.scope === messageScope
+    ? messageHistory.items
     : [];
+  const lastMessageId = allMessages[allMessages.length - 1]?.id;
   useEffect(() => {
     messageGeneration.current += 1;
+    setMessageHistory(current => current.scope === messageScope
+      ? current
+      : { scope: messageScope, items: [] });
     setLoadingOlder(false);
+    setGapError(null);
+    setCatchingUp(false);
     return () => { messageGeneration.current += 1; };
   }, [messageScope]);
-  useEffect(() => {
-    setMessageHistory(current => ({
-      scope: messageScope,
-      items: mergeMessages(
-        current.scope === messageScope ? current.items : [],
-        chatAvailable ? messages.data ?? [] : [],
-      ),
-    }));
-  }, [messageScope, messages.data, chatAvailable]);
   const revokeChat = useCallback(() => {
     messageGeneration.current += 1;
     setBlockedScope(accessScope);
     setMessageHistory({ scope: messageScope, items: [] });
     setLoadingOlder(false);
+    setCatchingUp(false);
+    setGapError(null);
     setText('');
     setError('모임 대화 접근이 종료되었습니다. 모임 상태를 확인해 주세요.');
     const queryKey = ['coffee-api', baseUrl, userId ?? 'anonymous', `/api/meetups/${id}/messages`];
@@ -111,6 +114,62 @@ export default function MeetupDetailScreen({
   useEffect(() => {
     if (accessError && blockedScope !== accessScope) revokeChat();
   }, [accessError, blockedScope, accessScope, revokeChat]);
+  useEffect(() => {
+    if (!chatAvailable || !messages.data?.length) return;
+    const latest = messages.data;
+    const newestId = latest[latest.length - 1].id;
+    if (lastMessageId && compareMessageIds(newestId, lastMessageId) <= 0) return;
+
+    const generation = messageGeneration.current;
+    let cancelled = false;
+    const active = () => !cancelled && generation === messageGeneration.current;
+    const merge = (pages: MeetupMessage[][]) => {
+      setMessageHistory(current => ({
+        scope: messageScope,
+        items: mergeMessages(current.scope === messageScope ? current.items : [], ...pages),
+      }));
+    };
+    const oldestLatestId = latest[0].id;
+    if (!lastMessageId || compareMessageIds(oldestLatestId, lastMessageId) <= 0) {
+      setGapError(null);
+      setCatchingUp(false);
+      merge([latest]);
+      return;
+    }
+
+    // Walk back to the last loaded ID before exposing the new page.
+    const fillGap = async () => {
+      setCatchingUp(true);
+      setGapError(null);
+      const pages = [latest];
+      let before = oldestLatestId;
+      try {
+        while (compareMessageIds(before, lastMessageId) > 0) {
+          const previous = await api.get<MeetupMessage[]>(
+            `/api/meetups/${id}/messages`, { before },
+          );
+          if (!active()) return;
+          if (!previous.length) break;
+          const nextBefore = previous[0].id;
+          if (compareMessageIds(nextBefore, before) >= 0) {
+            throw new Error('이전 대화 위치를 확인할 수 없습니다.');
+          }
+          pages.push(previous.filter(message => compareMessageIds(message.id, lastMessageId) > 0));
+          before = nextBefore;
+        }
+        merge(pages);
+      } catch (reason) {
+        if (!active()) return;
+        if (reason instanceof ApiError && (reason.status === 403 || reason.status === 404)) revokeChat();
+        else setGapError(readableError(reason));
+      } finally {
+        if (active()) setCatchingUp(false);
+      }
+    };
+    void fillGap();
+    return () => { cancelled = true; };
+  }, [chatAvailable, gapRetry, id, lastMessageId, messageScope, messages.data, revokeChat]);
+
   const handleChatError = (reason: unknown) => {
     if (reason instanceof ApiError && (reason.status === 403 || reason.status === 404)) revokeChat();
     else setError(readableError(reason));
@@ -143,18 +202,21 @@ export default function MeetupDetailScreen({
     reloadMessages.current = messages.reload;
   }, [messages.reload]);
   useEffect(() => {
-    const focus = navigation.addListener?.('focus', () => setFocused(true));
+    const focus = navigation.addListener?.('focus', () => {
+      setFocused(true);
+      if (chatAvailable && !catchingUp) reloadMessages.current();
+    });
     const blur = navigation.addListener?.('blur', () => setFocused(false));
     return () => {
       focus?.();
       blur?.();
     };
-  }, [navigation]);
+  }, [navigation, chatAvailable, catchingUp]);
   useEffect(() => {
-    if (!chatAvailable || !focused) return;
+    if (!chatAvailable || !focused || catchingUp) return;
     const timer = setInterval(() => reloadMessages.current(), 5000);
     return () => clearInterval(timer);
-  }, [chatAvailable, focused]);
+  }, [chatAvailable, focused, catchingUp]);
   useEffect(() => {
     setUpdated(null);
   }, [resource.data]);
@@ -330,13 +392,14 @@ export default function MeetupDetailScreen({
           >
             <Text style={[s.title, s.grow]}>모임 대화</Text>
             {chatAvailable && (
-              <Text style={s.muted}>{messages.data?.length ?? 0}개</Text>
+              <Text style={s.muted}>{allMessages.length}개</Text>
             )}
             <SocialIcon name="detailChevron" />
           </Pressable>
           {chatAvailable ? (
             <>
-              {messages.loading && <ActivityIndicator color={tokens.green} />}
+              {(messages.loading || catchingUp) && <ActivityIndicator color={tokens.green} />}
+              {gapError && <Empty message={gapError} onRetry={() => setGapRetry(value => value + 1)} />}
               {messages.error && (
                 <Empty message={messages.error} onRetry={messages.reload} />
               )}

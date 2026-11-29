@@ -140,6 +140,54 @@ test('latest messages remain loaded even before any older page is requested', as
   expect(texts()).toEqual(page(101, 201).map(value => value.text));
 });
 
+test('returning after more than one page of messages fills every gap without duplicate IDs', async () => {
+  mockLatest = page(1, 100);
+  const listeners = new Map<string, () => void>();
+  const listen = jest.spyOn(navigation, 'addListener').mockImplementation(
+    (...args: unknown[]) => {
+      listeners.set(args[0] as string, args[1] as () => void);
+      return () => {};
+    },
+  );
+  try {
+    await act(() => { tree = Renderer.create(screen()); });
+    await act(() => listeners.get('blur')?.());
+
+    // IDs are shared across meetups and do not have to be consecutive.
+    const middle = page(101, 300).map(value => message(Number(value.id) * 2));
+    const newest = page(301, 400).map(value => message(Number(value.id) * 2));
+    jest.mocked(api.get)
+      .mockResolvedValueOnce(middle.slice(100))
+      .mockResolvedValueOnce(middle.slice(0, 100))
+      .mockResolvedValueOnce(page(1, 100));
+    mockLatest = newest;
+    await act(async () => {
+      listeners.get('focus')?.();
+      tree.update(screen());
+    });
+
+    expect(texts()).toEqual([...page(1, 100), ...middle, ...newest].map(value => value.text));
+    expect(api.get).toHaveBeenCalledTimes(3);
+    for (const [index, before] of ['602', '402', '202'].entries()) {
+      expect(api.get).toHaveBeenNthCalledWith(index + 1, '/api/meetups/1/messages', { before });
+    }
+  } finally {
+    listen.mockRestore();
+  }
+});
+
+test('gap lookup access denial clears chat and reloads the meetup', async () => {
+  mockLatest = page(1, 100);
+  await act(() => { tree = Renderer.create(screen()); });
+  jest.mocked(api.get).mockRejectedValueOnce(new ApiError(403, '접근 종료'));
+  mockLatest = page(201, 300);
+  await act(async () => { tree.update(screen()); });
+  expect(texts()).toEqual([]);
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+  expect(mockMessageEnabled).toHaveBeenLastCalledWith(false);
+  expect(mockReloadDetail).toHaveBeenCalledTimes(1);
+});
+
 test('an older-page response from the previous meetup cannot enter the next meetup', async () => {
   await act(() => {
     tree = Renderer.create(screen());

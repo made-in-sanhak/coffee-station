@@ -15,6 +15,8 @@ import ownerMenuBoardRouter from './modules/menuBoard/router';
 import ownerInvitesRouter, { developmentOwnerRouter } from './modules/ownerInvites/router';
 import ownerManagementRouter from './modules/ownerManagement/router';
 
+import meetupsRouter from './modules/meetups/router';
+
 export const app = express();
 
 // ALB(프록시 1단) 뒤에서 실행되므로 X-Forwarded-For 의 마지막 1단계만 신뢰합니다.
@@ -31,6 +33,7 @@ app.use('/api/receipts', receiptsRouter);
 app.use('/api/reviews', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '1mb' }));
 
+app.use('/api/meetups', meetupsRouter);
 app.use('/health', healthRouter);
 app.use('/api/reviews', reviewsRouter);
 app.use('/api/review-images', reviewImagesRouter);

@@ -1,6 +1,7 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
+import { menuRevision } from '../ownerManagement/menuModel';
 
 // 매장 목록·이름 검색·상세·메뉴 조회 (지도 가격 조회는 router.ts 의 nearby)
 
@@ -25,7 +26,7 @@ async function readMenus(ids: string[]) {
       m.caffeine_regular_mg, m.caffeine_large_mg, p.source, p.sale_status,
       DATE_FORMAT(p.verified_at, '%Y-%m-%d') AS checkedAt
     FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
-    WHERE p.cafe_id IN (${ids.map(() => '?').join(',')})
+    WHERE p.cafe_id IN (${ids.map(() => '?').join(',')}) AND p.sale_status<>'DELETED'
     ORDER BY p.cafe_id, p.price, p.price_id`, ids);
   return rows.map(row => ({
     id: String(row.id), cafeId: String(row.cafeId),
@@ -41,6 +42,7 @@ async function readMenus(ids: string[]) {
     source: row.source === 'DEMO' ? '시연 데이터 (가격 검증일 아님)' : row.source,
     checkedAt: row.source === 'DEMO' ? undefined : row.checkedAt,
     available: row.sale_status === 'ON_SALE',
+    revision: menuRevision(row),
   }));
 }
 

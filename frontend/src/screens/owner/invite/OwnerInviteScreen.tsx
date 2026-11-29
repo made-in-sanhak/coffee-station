@@ -80,7 +80,7 @@ export default function OwnerInviteScreen({
     try {
       const result = await verifyOwnerInvite(code);
       if (result.valid && result.cafe) {
-        navigation.navigate('OwnerStoreConfirm', { code, cafe: result.cafe });
+        navigation.navigate('OwnerStoreConfirm', { code, cafe: result.cafe, ...(result.development ? { development: true } : {}) });
       } else {
         setError(inviteErrorMessage(result));
       }

@@ -26,7 +26,7 @@ cafeFeaturesRouter.post('/:id/price-requests',async(req,res)=>{
  const user=(await actor(req,true))!,cafeId=id(req.params.id,'매장 ID'),body=object(req.body);
  // Frontend Menu.id is a menu_prices.price_id, not menus.menu_id.
  const priceId=id(body.menuId,'메뉴 옵션 ID'),price=integer(body.reportedPrice,'제보 가격',1,1000000),note=text(body.note??'','메모',1000,true);
- const [rows]=await pool.execute<RowDataPacket[]>(`SELECT p.price,m.standard_name name FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id WHERE p.price_id=? AND p.cafe_id=?`,[priceId,cafeId]);
+ const [rows]=await pool.execute<RowDataPacket[]>(`SELECT p.price,m.standard_name name FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id WHERE p.price_id=? AND p.cafe_id=? AND p.sale_status<>'DELETED'`,[priceId,cafeId]);
  if(!rows.length)throw new AppError(404,'해당 매장의 메뉴 옵션을 찾을 수 없습니다.');
  const requestId=randomUUID();
  await pool.execute('INSERT INTO cafe_price_requests(id,cafe_id,price_id,author_id,reported_price,note) VALUES(?,?,?,?,?,?)',[requestId,cafeId,priceId,user.id,price,note]);

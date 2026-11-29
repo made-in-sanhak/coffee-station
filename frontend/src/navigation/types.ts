@@ -19,7 +19,7 @@ export type RootStackParamList = {
   KakaoLogin: { returnTo?: LoginReturnTarget } | undefined;
   OwnerLogin: undefined;
   OwnerInvite: { code?: string } | undefined;
-  OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe };
+  OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe; development?: boolean };
   OwnerMenuOnboarding: { cafe: OwnerInviteCafe };
   MenuBoardCapture: { mode: MenuBoardMode; cafe: OwnerInviteCafe };
   MenuBoardProcessing: undefined;

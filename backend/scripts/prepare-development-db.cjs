@@ -203,6 +203,10 @@ async function prepareDevelopmentDatabase({
       baseTables.some(t => !initial.has(t)) || !(await seen(baseId));
     const needsCommunity =
       featureTables.some(t => !initial.has(t)) || !(await seen(communityId));
+    const ownerId = '007_owner_invites';
+    const needsOwner = !initial.has('owner_invites') || !initial.has('owner_invite_attempts') || !(await seen(ownerId));
+    const managementId = '008_owner_management';
+    const needsManagement = !initial.has('owner_menu_changes') || !initial.has('owner_price_request_resolutions') || !(await seen(managementId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const importId = 'dev-import-' + digest(importSql),
@@ -211,6 +215,8 @@ async function prepareDevelopmentDatabase({
       original.length &&
       (needsBase ||
         needsCommunity ||
+        needsOwner ||
+        needsManagement ||
         !authReady ||
         needsPrices ||
         needsReviews ||
@@ -242,6 +248,8 @@ async function prepareDevelopmentDatabase({
       log('DB 적용: 005_unified_auth');
     }
     await run(communityId, community, needsCommunity);
+    await run(ownerId, await file('migrations/007_owner_invites.sql'), needsOwner);
+    await run(managementId, await file('migrations/008_owner_management.sql'), needsManagement);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

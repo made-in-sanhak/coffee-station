@@ -1,6 +1,7 @@
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { AppError } from '../../common/AppError';
 import { pool } from '../../config/db';
+import { env } from '../../config/env';
 import { transaction } from '../../config/transaction';
 import type { KakaoProfile } from './kakaoClient';
 import { hashRefreshToken, type Role, type AccessClaims } from './tokens';
@@ -12,6 +13,9 @@ export interface ServiceUser {
 }
 export type SessionUser = ServiceUser & { sessionId: string };
 const columns = 'u.user_id,u.nickname,u.profile_image_url,u.role';
+const developmentIdentityFilter = () => env.nodeEnv === 'development' &&
+  process.env.DEV_OWNER_ACCESS === 'true' && ['127.0.0.1', 'localhost', '::1'].includes(env.host)
+  ? '' : " AND u.kakao_id <> 'dev-owner-local'";
 function user(row: RowDataPacket): ServiceUser {
   const id = Number(row.user_id);
   if (!Number.isSafeInteger(id) || id < 1)
@@ -93,7 +97,7 @@ async function rotateRefreshToken(
     transaction(async conn => {
       const [rows] = await conn.query<RowDataPacket[]>(
         `SELECT ${columns},t.session_id,t.expires_at FROM refresh_tokens t
-    JOIN users u ON u.user_id=t.user_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND u.active=1 AND t.session_id IS NOT NULL FOR UPDATE`,
+    JOIN users u ON u.user_id=t.user_id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND u.active=1 AND t.session_id IS NOT NULL${developmentIdentityFilter()} FOR UPDATE`,
         [oldHash, now],
       );
       if (!rows.length) return null;
@@ -134,7 +138,7 @@ async function revokeRefreshToken(hash: string, now = new Date()) {
 async function authenticate(claims: AccessClaims) {
   return db(async () => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT ${columns} FROM users u WHERE u.user_id=? AND u.active=1 AND EXISTS
+      `SELECT ${columns} FROM users u WHERE u.user_id=? AND u.active=1${developmentIdentityFilter()} AND EXISTS
    (SELECT 1 FROM refresh_tokens t WHERE t.user_id=u.user_id AND t.session_id=? AND t.revoked_at IS NULL AND t.expires_at>?)`,
       [claims.userId, claims.sessionId, new Date()],
     );

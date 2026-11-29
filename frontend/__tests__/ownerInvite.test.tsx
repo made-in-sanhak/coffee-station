@@ -24,6 +24,11 @@ import LoginScreen from '../src/screens/auth/LoginScreen';
 const mockVerify = jest.fn();
 const mockAccept = jest.fn();
 const mockStatus = jest.fn();
+const mockDevelopmentLogin = jest.fn();
+jest.mock('../src/api/endpoints/developmentOwner', () => ({
+  canUseDevelopmentOwner: () => true,
+  loginDevelopmentOwner: (code: string) => mockDevelopmentLogin(code),
+}));
 jest.mock('../src/api/endpoints/ownerInvite', () => ({
   verifyOwnerInvite: (code: string) => mockVerify(code),
   acceptOwnerInvite: (code: string) => mockAccept(code),
@@ -60,6 +65,7 @@ beforeEach(() => {
   mockVerify.mockReset();
   mockAccept.mockReset();
   mockStatus.mockReset().mockResolvedValue({ linked: false, cafe: null, menuCount: 0 });
+  mockDevelopmentLogin.mockReset();
   useOwnerInviteStore.setState({ pendingCode: null });
 });
 
@@ -183,16 +189,40 @@ test('store confirm links the account and resets to the owner center, or goes ba
     await pressable(tree, 'owner-store-confirm').props.onPress();
   });
   expect(mockAccept).toHaveBeenCalledWith('K72MQ8');
+  expect(navigation.reset).not.toHaveBeenCalled();
+  expect(hasText(tree, '점주 인증이 완료됐어요')).toBe(true);
+  await act(() => pressable(tree, 'owner-store-complete').props.onPress());
   expect(navigation.reset).toHaveBeenLastCalledWith({
     index: 1,
     routes: [{ name: 'Map' }, { name: 'OwnerMenuOnboarding', params: { cafe } }],
   });
   mockAccept.mockResolvedValueOnce({ cafe, menuCount: 5 });
+  await act(() => tree.unmount());
+  await act(() => { tree = Renderer.create(<OwnerStoreConfirmScreen {...({ navigation, route: route('OwnerStoreConfirm', { code: 'K72MQ8', cafe }) } as any)} />); });
   await act(async () => {
     await pressable(tree, 'owner-store-confirm').props.onPress();
   });
+  await act(() => pressable(tree, 'owner-store-complete').props.onPress());
   expect(navigation.reset).toHaveBeenLastCalledWith({ index: 1, routes: [{ name: 'Map' }, { name: 'Owner' }] });
   await act(() => tree.unmount());
+});
+
+test('developer code creates a real session and returns to the invite flow without Kakao or a photo', async () => {
+  const { useAuthStore } = require('../src/store/authStore');
+  const navigation = nav();
+  const session = { accessToken: 'service-jwt', refreshToken: 'service-refresh', user: { id: 123, nickname: '개발용 점주', profileImageUrl: null } };
+  mockDevelopmentLogin.mockResolvedValue(session);
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<OwnerLoginScreen {...({ navigation, route: route('OwnerLogin', undefined) } as any)} />); });
+  expect(pressable(tree, 'owner-dev-login').props.disabled).toBe(true);
+  await act(() => tree.root.findAll(node => node.props.testID === 'owner-dev-code' && node.props.onChangeText)[0].props.onChangeText('devown'));
+  await act(async () => { await pressable(tree, 'owner-dev-login').props.onPress(); });
+  expect(mockDevelopmentLogin).toHaveBeenCalledWith('DEVOWN');
+  expect(useAuthStore.getState().accessToken).toBe('service-jwt');
+  expect(useAuthStore.getState().loginReturn).toEqual({ name: 'OwnerInvite', params: { code: 'DEVOWN' } });
+  expect(navigation.navigate).not.toHaveBeenCalledWith('KakaoLogin', expect.anything());
+  await act(() => tree.unmount());
+  useAuthStore.getState().logout();
 });
 
 test('login links to the owner login, which returns to the invite screen after kakao login', async () => {

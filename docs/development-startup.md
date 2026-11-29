@@ -24,6 +24,10 @@ npm.cmd run dev
    - 행신 매장·메뉴·가격 시드와 매장별 생성 리뷰 5개
 5. 준비에 성공한 뒤 HTTP 서버를 연다. 실패하면 원인을 출력하고 API를 열지 않는다.
 
+일반 `npm run dev`는 기본적으로 127.0.0.1에만 서버를 열고 개발용 점주 로그인(기본 코드 DEVOWN)을 함께 활성화한다.
+팀원의 기존 .env를 수정하거나 공유하지 않고 현재 실행 환경에만 적용한다. 점주 초대·메뉴 관리에 필요한 007·008 테이블도 자동 준비한다.
+자세한 진입 방법과 비활성화 옵션은 owner-invites-development.md를 참고한다.
+
 초기 데이터는 매장 21곳·가격 옵션 2740개·생성 리뷰 105개다. 사용자 작성 리뷰는 별도로 추가된다.
 빈 DB로 시작해도 GET /api/reviews?cafeId=9001에서 리뷰 5개를 확인할 수 있다.
 다른 PC에서 작성한 개인 DB 기록까지 공유하려면 같은 백엔드/공용 DB를 사용해야 한다.
@@ -58,6 +62,9 @@ Docker 실행에 관리자 승인이나 설치가 필요한 환경은 직접 해
 ## 옵션
 
 - DEV_DB_AUTO_SETUP=false: src/server.ts에서 자동 DB 적용을 끈다.
+- DEV_OWNER_AUTO_SETUP=false: 일반 dev의 점주 테스트 자동 설정을 끄고 기존 HOST/DEV_OWNER_ACCESS 설정을 사용한다.
+- 실행 환경의 DEV_OWNER_ACCESS=false: 점주 테스트 로그인을 명시적으로 차단한다.
+- 실행 환경의 HOST=0.0.0.0 등 비로컬 바인딩: 개발용 점주 로그인을 차단한다. LAN 접속이 필요한 개발자는 HOST를 실행 환경에 명시한다.
 - DEV_SEED_HAENGSIN=false: 테이블·인증 이전만 준비하고 행신 생성 데이터를 넣지 않는다.
 - 자동 준비는 development 및 로컬 DB 호스트에 한정한다. production에서는 실행하지 않는다.
 - backend의 npm run dev:mvp와 npm run dev:mvp:db는 Docker/DB 자동 준비를 실행하지 않는다. 두 MVP 모드는 DEV_DB_AUTO_SETUP 값과 무관하게 기존 조회 동작을 유지한다.

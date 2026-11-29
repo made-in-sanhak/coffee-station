@@ -167,7 +167,7 @@ test('selected owner cafe controls dashboard query, reviews destination and even
   });
   await act(() => tree!.unmount());
 });
-test('owner can inspect an actual price request and explicitly resolve a confirmed price', async () => {
+test('owner can inspect a price request and explicitly accept its reported price', async () => {
   (api.post as jest.Mock).mockResolvedValue({
     ...mockRequest,
     status: 'RESOLVED',
@@ -181,12 +181,30 @@ test('owner can inspect an actual price request and explicitly resolve a confirm
   await act(() => action(tree!, '가격 확인 요청 보기').props.onPress());
   expect(text(tree!)).toContain('3,300원');
   expect(text(tree!)).toContain('메뉴판');
-  await act(async () => button(tree!, '현재 가격 확인 완료').props.onPress());
+  await act(async () => button(tree!, '제보 가격 승인').props.onPress());
   expect(api.post).toHaveBeenCalledWith(
     '/api/owner/price-requests/request-1/resolve',
+    { decision: 'ACCEPT', expectedPrice: 3000 },
   );
   expect(mockReload).toHaveBeenCalled();
   await act(() => tree!.unmount());
+});
+
+test('owner can reject a price request without accepting its price', async () => {
+  (api.post as jest.Mock).mockResolvedValue({ status: 'REJECTED' });
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <OwnerScreen navigation={navigation as never} route={{} as never} />,
+    );
+  });
+  await act(() => action(tree, '가격 확인 요청 보기').props.onPress());
+  await act(async () => button(tree, '제보 거절').props.onPress());
+  expect(api.post).toHaveBeenCalledWith(
+    '/api/owner/price-requests/request-1/resolve',
+    { decision: 'REJECT', expectedPrice: 3000 },
+  );
+  await act(() => tree.unmount());
 });
 test('event registration entry opens current deal editor directly after menus load', async () => {
   let tree: Renderer.ReactTestRenderer;

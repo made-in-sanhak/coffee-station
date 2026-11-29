@@ -25,6 +25,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   travelMinutes: 10,
 };
 export interface Menu {
+  revision?: string;
   id: Id;
   cafeId: Id;
   name: string;
@@ -257,6 +258,8 @@ export interface Order extends OrderQuote {
   requestNote?: string;
 }
 export interface PriceConfirmationRequest {
+  size?: string;
+  temperature?: string;
   id: Id;
   cafeId: Id;
   menuId: Id;
@@ -264,11 +267,13 @@ export interface PriceConfirmationRequest {
   currentPrice: number;
   reportedPrice: number;
   note: string;
-  status: 'OPEN' | 'RESOLVED';
+  status: 'OPEN' | 'RESOLVED' | 'REJECTED';
   createdAt: string;
   resolvedAt?: string;
 }
 export interface OwnerDashboard {
+  priceRequestCount?: number;
+  period?: { from: string; to: string; timeZone: string };
   selectedCafeId?: Id;
   detailViews?: number;
   directions?: number;

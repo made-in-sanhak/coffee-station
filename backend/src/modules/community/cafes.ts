@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
+import { transaction } from '../../config/transaction';
+import { menuRevision } from '../ownerManagement/menuModel';
 import { ok } from '../../common/response';
 import { AppError } from '../../common/AppError';
 import { actor } from './auth';
@@ -26,11 +28,19 @@ cafeFeaturesRouter.post('/:id/price-requests',async(req,res)=>{
  const user=(await actor(req,true))!,cafeId=id(req.params.id,'매장 ID'),body=object(req.body);
  // Frontend Menu.id is a menu_prices.price_id, not menus.menu_id.
  const priceId=id(body.menuId,'메뉴 옵션 ID'),price=integer(body.reportedPrice,'제보 가격',1,1000000),note=text(body.note??'','메모',1000,true);
- const [rows]=await pool.execute<RowDataPacket[]>(`SELECT p.price,m.standard_name name FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id WHERE p.price_id=? AND p.cafe_id=?`,[priceId,cafeId]);
- if(!rows.length)throw new AppError(404,'해당 매장의 메뉴 옵션을 찾을 수 없습니다.');
- const requestId=randomUUID();
- await pool.execute('INSERT INTO cafe_price_requests(id,cafe_id,price_id,author_id,reported_price,note) VALUES(?,?,?,?,?,?)',[requestId,cafeId,priceId,user.id,price,note]);
- res.status(201).json(ok({id:requestId,cafeId,menuId:priceId,menuName:rows[0].name,currentPrice:Number(rows[0].price),reportedPrice:price,note,status:'OPEN'}));
+ const result=await transaction(async conn=>{
+  const [cafes]=await conn.execute<RowDataPacket[]>('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE',[cafeId]);
+  if(!cafes.length)throw new AppError(404,'매장을 찾을 수 없습니다.');
+  const [rows]=await conn.execute<RowDataPacket[]>(`SELECT p.*,m.standard_name,m.category,m.is_decaf,
+   m.caffeine_regular_mg,m.caffeine_large_mg FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
+   WHERE p.price_id=? AND p.cafe_id=? AND p.sale_status<>'DELETED' FOR UPDATE`,[priceId,cafeId]);
+  if(!rows.length)throw new AppError(404,'해당 매장의 메뉴 옵션을 찾을 수 없습니다.');
+  if(body.revision!==menuRevision(rows[0]))throw new AppError(409,'메뉴가 변경됐습니다. 다시 불러온 뒤 제보해 주세요.');
+  const requestId=randomUUID();
+  await conn.execute('INSERT INTO cafe_price_requests(id,cafe_id,price_id,author_id,reported_price,note) VALUES(?,?,?,?,?,?)',[requestId,cafeId,priceId,user.id,price,note]);
+  return {id:requestId,cafeId,menuId:priceId,menuName:rows[0].standard_name,currentPrice:Number(rows[0].price),reportedPrice:price,note,status:'OPEN'};
+ });
+ res.status(201).json(ok(result));
 });
 
 export const comparisonRouter=Router();

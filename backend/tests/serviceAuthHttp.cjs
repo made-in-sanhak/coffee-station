@@ -183,7 +183,7 @@ test(
             (
               await post(
                 '/api/cafes/1/price-requests',
-                { menuId: '1', reportedPrice: 2100, note: '확인' },
+                { menuId: '1', revision: (await require('../dist/modules/cafes/directory').getCafeMenus('1')).find(m => m.id === '1').revision, reportedPrice: 2100, note: '확인' },
                 session.accessToken,
               )
             ).status,

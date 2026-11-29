@@ -39,13 +39,17 @@ export default function OwnerScreen({
       change: d?.verifiedReceiptsChange,
     },
   ];
-  async function resolve(request: PriceConfirmationRequest) {
+  async function resolve(
+    request: PriceConfirmationRequest,
+    decision: 'ACCEPT' | 'REJECT',
+  ) {
     if (busy) return;
     setBusy(request.id);
     setError(null);
     try {
       await api.post(
         `/api/owner/price-requests/${encodeURIComponent(request.id)}/resolve`,
+        { decision, expectedPrice: request.currentPrice },
       );
       resource.reload();
     } catch (reason) {
@@ -274,7 +278,7 @@ export default function OwnerScreen({
               <Asset name="receiptRed" />
               <View style={s.grow}>
                 <Txt bold color={P.red}>
-                  가격 확인 요청 {requests.length}건
+                  가격 확인 요청 {d?.priceRequestCount ?? requests.length}건
                 </Txt>
                 <Txt size={12}>
                   {requests[0]
@@ -346,11 +350,24 @@ export default function OwnerScreen({
               contentContainerStyle={{ gap: 14 }}
             >
               <Txt size={18} bold>
-                가격 확인 요청 {requests.length}건
+                가격 확인 요청 {d?.priceRequestCount ?? requests.length}건
               </Txt>
+              {(d?.priceRequestCount ?? 0) > requests.length && (
+                <Txt size={12} color={P.muted}>
+                  최근 {requests.length}건을 표시합니다. 처리하면 다음 요청을
+                  불러옵니다.
+                </Txt>
+              )}
               {requests.map(request => (
                 <View key={request.id} style={{ gap: 8, paddingVertical: 8 }}>
                   <Txt bold>{request.menuName}</Txt>
+                  {!!(request.size || request.temperature) && (
+                    <Txt size={12} color={P.muted}>
+                      {[request.size, request.temperature]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Txt>
+                  )}
                   <Txt>
                     등록 {formatMoney(request.currentPrice)} · 확인 요청{' '}
                     {formatMoney(request.reportedPrice)}
@@ -372,10 +389,16 @@ export default function OwnerScreen({
                     }}
                   />
                   <Button
-                    label="현재 가격 확인 완료"
+                    label="제보 가격 승인"
                     loading={busy === request.id}
                     disabled={!!busy}
-                    onPress={() => resolve(request)}
+                    onPress={() => resolve(request, 'ACCEPT')}
+                  />
+                  <Button
+                    label="제보 거절"
+                    variant="outline"
+                    disabled={!!busy}
+                    onPress={() => resolve(request, 'REJECT')}
                   />
                 </View>
               ))}
@@ -408,18 +431,34 @@ export default function OwnerScreen({
           <Card>
             <View style={{ gap: 14 }}>
               <Txt size={18} bold>
-                매장 운영 현황
+                매장 이용 통계
               </Txt>
-              <Txt>오늘 주문 {d?.todayOrders ?? 0}건</Txt>
-              <Txt>오늘 매출 {formatMoney(d?.todaySales ?? 0)}</Txt>
-              <Txt>주문 확인 요청 {d?.waitingOrders ?? 0}건</Txt>
-              <Button
-                label="주문 접수"
-                onPress={() => {
-                  setStatsOpen(false);
-                  navigation.navigate('OwnerOrders', { cafeId: cafe?.id });
-                }}
-              />
+              <Txt size={12} color={P.muted}>
+                {d?.period ? `${d.period.from} ~ ${d.period.to}` : '최근 7일'} ·
+                한국 시간 기준
+              </Txt>
+              <Txt>
+                상세 조회 {d?.detailViews?.toLocaleString('ko-KR') ?? '—'}회
+              </Txt>
+              <Txt>
+                길찾기 {d?.directions?.toLocaleString('ko-KR') ?? '—'}회
+              </Txt>
+              <Txt size={12} color={P.muted}>
+                상세 조회 증감:{' '}
+                {d?.detailViewsChange == null
+                  ? '이전 기간 비교 기록 없음'
+                  : `${d.detailViewsChange > 0 ? '+' : ''}${
+                      d.detailViewsChange
+                    }%`}
+              </Txt>
+              <Txt size={12} color={P.muted}>
+                길찾기 증감:{' '}
+                {d?.directionsChange == null
+                  ? '이전 기간 비교 기록 없음'
+                  : `${d.directionsChange > 0 ? '+' : ''}${
+                      d.directionsChange
+                    }%`}
+              </Txt>
               <Button
                 label="닫기"
                 variant="quiet"

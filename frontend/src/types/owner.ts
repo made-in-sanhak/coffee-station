@@ -15,6 +15,7 @@ export interface OwnerInviteVerifyResult {
   cafe: OwnerInviteCafe | null;
   remainingAttempts: number | null;
   message?: string | null;
+  development?: boolean;
 }
 
 // POST /api/owner/invites/accept 응답

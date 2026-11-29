@@ -49,7 +49,15 @@ router.get('/', async (req, res) => {
       AND (?='' OR ?='전체' OR category=?) AND (?='' OR LOCATE(?,CONCAT(title,' ',place_name,' ',address))>0)
       AND (? IS NULL OR cafe_id=?) ORDER BY ${order} LIMIT 200`,
     [new Date(),category,category,category,query,query,cafeId,cafeId]);
-  const values = await Promise.all(rows.map(row => detail(pool,row.id,user?.id)));
+  const details = await Promise.all(rows.map(async row => {
+    try { return await detail(pool,row.id,user?.id); }
+    catch (error) {
+      // A meetup may be cancelled after the list IDs were selected.
+      if (error instanceof AppError && error.status === 404) return null;
+      throw error;
+    }
+  }));
+  const values = details.filter((value): value is NonNullable<typeof value> => value !== null);
   if (latitude === null || longitude === null) { res.json(ok(values)); return; }
   const located = await Promise.all(values.map(async value => {
     if (!value.cafeId) return null;

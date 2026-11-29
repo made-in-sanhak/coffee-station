@@ -54,6 +54,29 @@ test('meetups persist, serialize capacity and enforce chat membership', {skip:!p
  assert.equal((await request(path)).status,404);
  assert.equal((await request(path+'/messages','POST',loser,{text:'취소됨'})).status,404);
  assert.equal((await request('')).data.length,0);
+ await t.test('a cancellation after list selection excludes only that meetup; other errors propagate', async () => {
+  const cancelled = await request('', 'POST', tokens[0], input);
+  const remaining = await request('', 'POST', tokens[0], input);
+  const originalExecute = pool.execute;
+  try {
+   pool.execute = async function(sql, params) {
+    const result = await originalExecute.call(this, sql, params);
+    if (sql.startsWith('SELECT CAST(id AS CHAR) id FROM meetups')) {
+     assert.equal((await request('/'+cancelled.data.id, 'DELETE', tokens[0])).status, 200);
+    }
+    return result;
+   };
+   const listed = await request('');
+   assert.equal(listed.status, 200);
+   assert.deepEqual(listed.data.map(item => item.id), [remaining.data.id]);
+   pool.execute = async function(sql, params) {
+    if (sql.includes('CAST(id AS CHAR) meetup_id')) throw new Error('simulated detail database failure');
+    return originalExecute.call(this, sql, params);
+   };
+   assert.equal((await request('')).status, 500);
+  } finally { pool.execute = originalExecute; }
+  await request('/'+remaining.data.id, 'DELETE', tokens[0]);
+ });
  for (const zone of ['+00:00', '+09:00']) {
   await t.test(`list and join agree across start times with DB session ${zone}`, async () => {
    const connections = await Promise.all(Array.from({length:10}, () => pool.getConnection()));

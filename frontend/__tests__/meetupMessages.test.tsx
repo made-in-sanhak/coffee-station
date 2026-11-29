@@ -1,13 +1,18 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Text } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import MeetupDetailScreen from '../src/screens/community/MeetupDetailScreen';
 import { api } from '../src/app/api';
+import { ApiError } from '../src/api/client';
 import { useSessionStore } from '../src/store/sessionStore';
 import { useConfigStore } from '../src/store/configStore';
 
 let mockLatest: unknown[] = [];
+let mockErrorStatus: number | null = null;
+const mockReloadDetail = jest.fn();
+const mockReloadMessages = jest.fn();
+const mockMessageEnabled = jest.fn();
 const mockMeetup = {
   id: '1',
   title: '모임',
@@ -24,12 +29,18 @@ const mockMeetup = {
 };
 jest.mock('../src/app/api', () => ({
   api: { get: jest.fn(), post: jest.fn(), delete: jest.fn() },
-  useResource: (path: string) => ({
-    data: path.endsWith('/messages') ? mockLatest : mockMeetup,
-    loading: false,
-    error: null,
-    reload: jest.fn(),
-  }),
+  useResource: (path: string, _query: unknown, enabled: boolean) => {
+    if (path.endsWith('/messages')) mockMessageEnabled(enabled);
+    return {
+      data: path.endsWith('/messages') ? mockLatest : mockMeetup,
+      loading: false,
+      error: path.endsWith('/messages') && mockErrorStatus ? '접근 종료' : null,
+      errorStatus: path.endsWith('/messages') ? mockErrorStatus : null,
+      reload: path.endsWith('/messages')
+        ? mockReloadMessages
+        : mockReloadDetail,
+    };
+  },
 }));
 jest.mock('../src/screens/community/useSavedMeetup', () => ({
   useSavedMeetup: () => ({
@@ -87,6 +98,8 @@ async function loadOlder() {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  mockErrorStatus = null;
+  mockMeetup.joined = true;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useConfigStore.setState({ backendUrl: 'https://coffee.example' });
   useSessionStore.setState({
@@ -192,4 +205,151 @@ test('refreshing the token for the same member preserves loaded history', async 
     tree.update(screen());
   });
   expect(texts()).toEqual(page(1, 201).map(value => value.text));
+});
+
+test.each([403, 404])(
+  'polling %s clears chat, disables input and polling, and reloads detail',
+  async status => {
+    jest.useFakeTimers();
+    try {
+      const key = [
+        'coffee-api',
+        'https://coffee.example',
+        '1',
+        '/api/meetups/1/messages',
+        {},
+      ];
+      client.setQueryData(key, page(101, 200));
+      await act(() => {
+        tree = Renderer.create(screen());
+      });
+      jest.mocked(api.get).mockResolvedValueOnce(page(1, 100));
+      await loadOlder();
+      expect(texts()).toHaveLength(200);
+      mockErrorStatus = status;
+      await act(() => tree.update(screen()));
+      expect(texts()).toEqual([]);
+      expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+      expect(mockMessageEnabled).toHaveBeenLastCalledWith(false);
+      expect(client.getQueryData(key)).toBeUndefined();
+      expect(mockReloadDetail).toHaveBeenCalledTimes(1);
+      await act(() => {
+        jest.advanceTimersByTime(15000);
+      });
+      expect(mockReloadMessages).not.toHaveBeenCalled();
+      mockErrorStatus = null;
+      await act(() => tree.update(screen()));
+      expect(texts()).toEqual([]);
+      expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+test('a temporary server failure preserves chat and polling', async () => {
+  jest.useFakeTimers();
+  try {
+    await act(() => {
+      tree = Renderer.create(screen());
+    });
+    mockErrorStatus = 500;
+    await act(() => tree.update(screen()));
+    expect(texts()).toHaveLength(100);
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(1);
+    await act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(mockReloadMessages).toHaveBeenCalledTimes(1);
+    expect(mockReloadDetail).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each([403, 404])('older-page %s revokes chat access', async status => {
+  await act(() => {
+    tree = Renderer.create(screen());
+  });
+  jest.mocked(api.get).mockRejectedValueOnce(new ApiError(status, '접근 종료'));
+  await loadOlder();
+  expect(texts()).toEqual([]);
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+  expect(mockReloadDetail).toHaveBeenCalledTimes(1);
+});
+test.each([403, 404])('sending %s revokes chat access', async status => {
+  await act(() => {
+    tree = Renderer.create(screen());
+  });
+  await act(() =>
+    tree.root.findByType(TextInput).props.onChangeText('입력 중'),
+  );
+  jest
+    .mocked(api.post)
+    .mockRejectedValueOnce(new ApiError(status, '접근 종료'));
+  const send = tree.root.findAll(
+    node =>
+      node.props.accessibilityLabel === '대화 보내기' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => {
+    await send.props.onPress();
+  });
+  expect(texts()).toEqual([]);
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+  expect(mockReloadDetail).toHaveBeenCalledTimes(1);
+  expect(mockReloadMessages).not.toHaveBeenCalled();
+});
+
+test('a pending older page cannot restore chat after polling revokes access', async () => {
+  await act(() => {
+    tree = Renderer.create(screen());
+  });
+  let resolvePage!: (value: any) => void;
+  jest.mocked(api.get).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        resolvePage = resolve;
+      }),
+  );
+  const older = tree.root.findAll(
+    node =>
+      node.props.accessibilityLabel === '이전 대화 보기' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  let pending!: Promise<void>;
+  await act(() => {
+    pending = older.props.onPress();
+  });
+  mockErrorStatus = 403;
+  await act(() => tree.update(screen()));
+  await act(async () => {
+    resolvePage(page(1, 100));
+    await pending;
+  });
+  expect(texts()).toEqual([]);
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+});
+test('a successful rejoin restores chat with fresh messages only', async () => {
+  await act(() => {
+    tree = Renderer.create(screen());
+  });
+  mockErrorStatus = 403;
+  await act(() => tree.update(screen()));
+  mockMeetup.joined = false;
+  mockErrorStatus = null;
+  mockLatest = [];
+  await act(() => tree.update(screen()));
+  jest.mocked(api.post).mockResolvedValueOnce({ ...mockMeetup, joined: true });
+  const join = tree.root.findAll(
+    node =>
+      node.props.accessibilityLabel === '참여하기 (2/4)' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => {
+    await join.props.onPress();
+  });
+  mockLatest = page(201, 202);
+  await act(() => tree.update(screen()));
+  expect(texts()).toEqual(['message-201', 'message-202']);
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(1);
 });

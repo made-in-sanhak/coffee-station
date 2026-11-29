@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
-import { getApiBaseUrl } from '../../api/client';
+import { ApiError, getApiBaseUrl } from '../../api/client';
 import { useConfigStore } from '../../store/configStore';
 import type { Meetup, MeetupMessage } from '../../app/domain';
 import {
@@ -52,21 +52,30 @@ export default function MeetupDetailScreen({
   const token = useSessionStore(state => state.accessToken);
   const userId = useSessionStore(state => state.user?.id);
   const isHost = !!userId && meetup?.hostId === userId;
+  const baseUrl = useConfigStore(getApiBaseUrl);
+  const accessScope = JSON.stringify([id, baseUrl, userId, !!token]);
+  const [blockedScope, setBlockedScope] = useState<string | null>(null);
+  const accessAllowed = !!meetup?.joined && !!token && blockedScope !== accessScope;
   const messages = useResource<MeetupMessage[]>(
     `/api/meetups/${id}/messages`,
     undefined,
-    !!meetup?.joined && !!token,
+    accessAllowed,
   );
   const saved = useSavedMeetup(route.params.meetupId);
-  const baseUrl = useConfigStore(getApiBaseUrl);
-  const messageScope = JSON.stringify([id, baseUrl, userId, !!token, !!meetup?.joined]);
+  const accessError = messages.errorStatus === 403 || messages.errorStatus === 404;
+  const chatAvailable = accessAllowed && !accessError;
+  const messageScope = JSON.stringify([id, baseUrl, userId, !!token, chatAvailable]);
   const [messageHistory, setMessageHistory] = useState<{
     scope: string;
     items: MeetupMessage[];
   }>({ scope: messageScope, items: [] });
   const [loadingOlder, setLoadingOlder] = useState(false);
   const messageGeneration = useRef(0);
-  const allMessages = meetup?.joined && token
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState<'join' | 'message' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const allMessages = chatAvailable
     ? mergeMessages(
         messageHistory.scope === messageScope ? messageHistory.items : [],
         messages.data ?? [],
@@ -82,12 +91,32 @@ export default function MeetupDetailScreen({
       scope: messageScope,
       items: mergeMessages(
         current.scope === messageScope ? current.items : [],
-        meetup?.joined && token ? messages.data ?? [] : [],
+        chatAvailable ? messages.data ?? [] : [],
       ),
     }));
-  }, [messageScope, messages.data, meetup?.joined, token]);
+  }, [messageScope, messages.data, chatAvailable]);
+  const revokeChat = useCallback(() => {
+    messageGeneration.current += 1;
+    setBlockedScope(accessScope);
+    setMessageHistory({ scope: messageScope, items: [] });
+    setLoadingOlder(false);
+    setText('');
+    setError('모임 대화 접근이 종료되었습니다. 모임 상태를 확인해 주세요.');
+    const queryKey = ['coffee-api', baseUrl, userId ?? 'anonymous', `/api/meetups/${id}/messages`];
+    void queryClient.cancelQueries({ queryKey });
+    queryClient.removeQueries({ queryKey });
+    setUpdated(null);
+    resource.reload();
+  }, [accessScope, messageScope, baseUrl, userId, id, queryClient, resource.reload]);
+  useEffect(() => {
+    if (accessError && blockedScope !== accessScope) revokeChat();
+  }, [accessError, blockedScope, accessScope, revokeChat]);
+  const handleChatError = (reason: unknown) => {
+    if (reason instanceof ApiError && (reason.status === 403 || reason.status === 404)) revokeChat();
+    else setError(readableError(reason));
+  };
   const loadOlder = async () => {
-    if (loadingOlder || !allMessages.length || !meetup?.joined || !token) return;
+    if (loadingOlder || !allMessages.length || !chatAvailable) return;
     const generation = messageGeneration.current;
     setLoadingOlder(true);
     try {
@@ -103,14 +132,11 @@ export default function MeetupDetailScreen({
       }));
       if (!previous.length) setError('이전 대화가 없습니다.');
     } catch (reason) {
-      if (generation === messageGeneration.current) setError(readableError(reason));
+      if (generation === messageGeneration.current) handleChatError(reason);
     } finally {
       if (generation === messageGeneration.current) setLoadingOlder(false);
     }
   };
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState<'join' | 'message' | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(navigation.isFocused?.() !== false);
   const reloadMessages = useRef(messages.reload);
   useEffect(() => {
@@ -125,10 +151,10 @@ export default function MeetupDetailScreen({
     };
   }, [navigation]);
   useEffect(() => {
-    if (!meetup?.joined || !token || !focused) return;
+    if (!chatAvailable || !focused) return;
     const timer = setInterval(() => reloadMessages.current(), 5000);
     return () => clearInterval(timer);
-  }, [meetup?.joined, token, focused]);
+  }, [chatAvailable, focused]);
   useEffect(() => {
     setUpdated(null);
   }, [resource.data]);
@@ -146,6 +172,7 @@ export default function MeetupDetailScreen({
         ? await api.delete<HostedMeetup>(`/api/meetups/${id}/join`)
         : await api.post<HostedMeetup>(`/api/meetups/${id}/join`);
       setUpdated(value);
+      if (value.joined) setBlockedScope(null);
       await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
     } catch (reason) {
       setError(readableError(reason));
@@ -182,17 +209,19 @@ export default function MeetupDetailScreen({
       setError('대화 내용을 입력해 주세요.');
       return;
     }
-    if (!meetup?.joined || !token || busy) return;
+    if (!chatAvailable || busy) return;
+    const generation = messageGeneration.current;
     setBusy('message');
     setError(null);
     try {
       await api.post<MeetupMessage>(`/api/meetups/${id}/messages`, {
         text: text.trim(),
       });
+      if (generation !== messageGeneration.current) return;
       setText('');
       messages.reload();
     } catch (reason) {
-      setError(readableError(reason));
+      if (generation === messageGeneration.current) handleChatError(reason);
     } finally {
       setBusy(null);
     }
@@ -295,17 +324,17 @@ export default function MeetupDetailScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="모임 대화 새로고침"
-            disabled={!meetup.joined || !token}
+            disabled={!chatAvailable}
             onPress={messages.reload}
             style={[s.row, styles.chatHeader]}
           >
             <Text style={[s.title, s.grow]}>모임 대화</Text>
-            {meetup.joined && (
+            {chatAvailable && (
               <Text style={s.muted}>{messages.data?.length ?? 0}개</Text>
             )}
             <SocialIcon name="detailChevron" />
           </Pressable>
-          {meetup.joined && token ? (
+          {chatAvailable ? (
             <>
               {messages.loading && <ActivityIndicator color={tokens.green} />}
               {messages.error && (

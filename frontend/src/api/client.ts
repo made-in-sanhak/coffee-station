@@ -23,6 +23,13 @@ export const setTokenGetter = (fn: () => string | null) => {
   getAccessToken = fn;
 };
 
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export type ApiRequestOptions = RequestInit & { authentication?: 'none' };
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   if (!path.startsWith('/') || path.startsWith('//')) throw new Error('API 경로가 올바르지 않습니다.');
@@ -63,7 +70,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const body = (await res.json()) as ApiResponse<T>;
   if (!body || typeof body.success !== 'boolean') throw new Error('서버 응답 형식을 확인할 수 없습니다.');
   if (!res.ok || !body.success) {
-    throw new Error(body.message ?? `요청 실패 (${res.status})`);
+    throw new ApiError(res.status, body.message ?? `요청 실패 (${res.status})`);
   }
   return body.data;
   } catch (error) {

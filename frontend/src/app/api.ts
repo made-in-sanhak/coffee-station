@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { apiFetch, getApiBaseUrl } from '../api/client';
+import { ApiError, apiFetch, getApiBaseUrl } from '../api/client';
 import { useConfigStore } from '../store/configStore';
 import { useSessionStore } from '../store/sessionStore';
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -51,6 +51,7 @@ export function useResource<T>(path: string, query?: Query, enabled = true) {
       : result.error instanceof Error
       ? result.error.message
       : null,
+    errorStatus: result.error instanceof ApiError ? result.error.status : null,
     reload,
   };
 }

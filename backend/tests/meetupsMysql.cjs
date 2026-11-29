@@ -1,0 +1,58 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {once}=require('node:events');
+const {randomUUID}=require('node:crypto');
+process.env.NODE_ENV='test';
+test('meetups persist, serialize capacity and enforce chat membership', {skip:!process.env.MEETUP_TEST_DB}, async()=>{
+ assert.match(process.env.DB_NAME||'',/^coffee_meetup_test_\d+$/);
+ const {pool}=require('../dist/config/db');
+ const fs=require('node:fs/promises');
+ for(const name of ['schema.sql','migrations/009_meetups.sql']){
+  const sql=await fs.readFile(require('node:path').join(__dirname,'../sql',name),'utf8');
+  for(const statement of sql.replace(/^\s*--.*$/gm,'').split(';').filter(s=>s.trim())) await pool.query(statement);
+ }
+ const {userStore}=require('../dist/modules/auth/userStore');
+ const {newRefreshToken,signAccessToken}=require('../dist/modules/auth/tokens');
+ async function login(name){
+  const u=await userStore.upsertKakaoUser({kakaoId:name,nickname:name,profileImageUrl:null});
+  const refresh=newRefreshToken(), sessionId=randomUUID();
+  await userStore.saveRefreshToken(u.id,refresh.hash,refresh.expiresAt,sessionId);
+  return signAccessToken({userId:u.id,role:u.role,sessionId});
+ }
+ const tokens=await Promise.all(['host','alice','bob'].map(login));
+ const {app}=require('../dist/app');
+ const server=app.listen(0,'127.0.0.1'); await once(server,'listening');
+ async function request(path,method='GET',token,body){
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/meetups'+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  return {status:r.status,...await r.json()};
+ }
+ try{
+ const input={title:'테스트 모임',description:'함께 커피',category:'카공',placeName:'공개 카페',address:'서울',startsAt:new Date(Date.now()+86400000).toISOString(),capacity:2};
+ assert.equal((await request('','POST',undefined,input)).status,401);
+ assert.equal((await request('','POST',tokens[0],{...input,capacity:1})).status,400);
+ assert.equal((await request('','POST',tokens[0],{...input,startsAt:'invalid'})).status,400);
+ const created=await request('','POST',tokens[0],input); assert.equal(created.status,201,JSON.stringify(created));
+ const path='/'+created.data.id;
+ assert.equal(created.data.memberCount,1); assert.equal(created.data.joined,true);
+ assert.equal((await request('')).data.length,1);
+ assert.equal((await request(path+'/messages','GET',tokens[1])).status,403);
+ const joined=await Promise.all(tokens.slice(1).map(t=>request(path+'/join','POST',t)));
+ assert.deepEqual(joined.map(r=>r.status).sort(),[200,409]);
+ const winner=tokens[joined[0].status===200?1:2], loser=tokens[joined[0].status===200?2:1];
+ assert.equal((await request(path+'/join','POST',winner)).data.memberCount,2);
+ assert.equal((await request(path+'/messages','POST',winner,{text:'  안녕하세요  '})).status,201);
+ assert.equal((await request(path+'/messages','POST',winner,{text:' '})).status,400);
+ assert.equal((await request(path+'/messages','POST',loser,{text:'권한 없음'})).status,403);
+ const messages=await request(path+'/messages','GET',tokens[0]); assert.equal(messages.data[0].text,'안녕하세요');
+ assert.equal((await request(path+'/join','DELETE',tokens[0])).status,409);
+ assert.equal((await request(path,'DELETE',winner)).status,403);
+ assert.equal((await request(path+'/join','DELETE',winner)).data.memberCount,1);
+ assert.equal((await request(path+'/messages','GET',winner)).status,403);
+ assert.equal((await request(path+'/join','POST',loser)).status,200);
+ assert.equal((await request(path+'/messages','GET',loser)).data.length,1);
+ assert.equal((await request(path,'DELETE',tokens[0])).status,200);
+ assert.equal((await request(path)).status,404);
+ assert.equal((await request(path+'/messages','POST',loser,{text:'취소됨'})).status,404);
+ assert.equal((await request('')).data.length,0);
+ }finally{await new Promise(resolve=>server.close(resolve));await pool.end();}
+});

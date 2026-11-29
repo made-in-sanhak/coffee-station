@@ -40,7 +40,7 @@ export default function MeetupCreateScreen({
     setError(null);
     try {
       if (placeMode === 'search' && !selectedCafe) throw new Error('만날 카페를 선택해 주세요.');
-      const body = makeMeetupInput(draft);
+      const body = { ...makeMeetupInput(draft), cafeId: selectedCafe?.id };
       setSaving(true);
       const meetup = await api.post<Meetup>('/api/meetups', body);
       await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });

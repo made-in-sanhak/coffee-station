@@ -1,0 +1,27 @@
+CREATE TABLE IF NOT EXISTS meetups (
+ id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ host_id BIGINT NOT NULL, cafe_id BIGINT NULL,
+ title VARCHAR(100) NOT NULL, description VARCHAR(2000) NOT NULL,
+ category VARCHAR(30) NOT NULL, place_name VARCHAR(150) NOT NULL,
+ address VARCHAR(300) NOT NULL DEFAULT '', starts_at DATETIME(3) NOT NULL,
+ capacity INT NOT NULL, cancelled BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX meetup_upcoming(cancelled,starts_at),
+ FOREIGN KEY(host_id) REFERENCES users(user_id),
+ FOREIGN KEY(cafe_id) REFERENCES cafes(cafe_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS meetup_members (
+ meetup_id BIGINT NOT NULL, user_id BIGINT NOT NULL,
+ joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(meetup_id,user_id),
+ FOREIGN KEY(meetup_id) REFERENCES meetups(id),
+ FOREIGN KEY(user_id) REFERENCES users(user_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS meetup_messages (
+ id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ meetup_id BIGINT NOT NULL, author_id BIGINT NOT NULL,
+ text VARCHAR(1000) NOT NULL, created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ INDEX meetup_message_order(meetup_id,id),
+ FOREIGN KEY(meetup_id) REFERENCES meetups(id),
+ FOREIGN KEY(author_id) REFERENCES users(user_id)
+) ENGINE=InnoDB;

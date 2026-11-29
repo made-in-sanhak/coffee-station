@@ -51,6 +51,20 @@ export default function MeetupDetailScreen({
     !!meetup?.joined && !!token,
   );
   const saved = useSavedMeetup(route.params.meetupId);
+  const [olderMessages, setOlderMessages] = useState<MeetupMessage[]>([]);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const allMessages = [...new Map([...olderMessages, ...(messages.data ?? [])].map(message => [message.id, message])).values()];
+  const loadOlder = async () => {
+    if (loadingOlder || !allMessages.length) return;
+    setLoadingOlder(true);
+    try {
+      const previous = await api.get<MeetupMessage[]>(`/api/meetups/${id}/messages`, { before: allMessages[0].id });
+      setOlderMessages(current => [...previous, ...current]);
+      if (!previous.length) setError('이전 대화가 없습니다.');
+    } catch (reason) { setError(readableError(reason)); }
+    finally { setLoadingOlder(false); }
+  };
+  useEffect(() => { setOlderMessages([]); }, [id, token, meetup?.joined]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<'join' | 'message' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -261,7 +275,7 @@ export default function MeetupDetailScreen({
                     아직 대화가 없습니다. 인사를 남겨 보세요.
                   </Text>
                 )}
-              {(messages.data ?? []).map(message => (
+              {allMessages.map(message => (
                 <View style={[s.row, styles.chat]} key={message.id}>
                   <Avatar name={message.authorNickname} size={26} />
                   <View style={s.grow}>
@@ -279,6 +293,7 @@ export default function MeetupDetailScreen({
                   </View>
                 </View>
               ))}
+              {!!allMessages.length && <Button label="이전 대화 보기" variant="quiet" onPress={loadOlder} loading={loadingOlder} />}
               <Field
                 label="모임 대화"
                 value={text}

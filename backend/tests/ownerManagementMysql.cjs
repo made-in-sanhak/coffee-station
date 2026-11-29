@@ -73,6 +73,11 @@ test(
     const server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     const request = async (url, method = "GET", body, user = owner) => {
+      if (method === "POST" && /^\/api\/cafes\/[^/]+\/price-requests$/.test(url) && !("revision" in body)) {
+        const cafeId = url.split("/")[3];
+        const menus = await request(`/api/cafes/${cafeId}/menus`);
+        body = { ...body, revision: menus.data?.find(item => item.id === body.menuId)?.revision ?? "0".repeat(64) };
+      }
       const response = await fetch(
         "http://127.0.0.1:" + server.address().port + url,
         {
@@ -344,6 +349,56 @@ test(
           );
         }
       );
+      await t.test("report submission and identity changes serialize; stale client revisions conflict", async () => {
+        await pool.query("INSERT INTO cafes(cafe_id,owner_id,name,address,latitude,longitude) VALUES(107,?,'접수 경쟁 매장','주소',37.6,126.8)",[owner.id]);
+        const created = await request('/api/owner/cafes/107/menus', 'POST', {
+          name:'경쟁 상태 회귀', price:2400, size:'Regular', temperature:'ICE',
+        });
+        const priceId=created.data.id, revision=created.data.revision;
+        let releaseRead, selected, mutationStarted;
+        const hold=new Promise(resolve=>{releaseRead=resolve});
+        const read=new Promise(resolve=>{selected=resolve});
+        const mutation=new Promise(resolve=>{mutationStarted=resolve});
+        const original=pool.getConnection;
+        pool.getConnection=async function(){
+          const conn=await original.call(this), execute=conn.execute;
+          conn.execute=async function(sql,params){
+            if(sql.includes('owner_id=?') && sql.includes('FOR UPDATE')) mutationStarted();
+            const result=await execute.call(this,sql,params);
+            if(sql.includes('SELECT p.*,m.standard_name')) { selected(); await hold; }
+            return result;
+          };
+          const release=conn.release;
+          conn.release=function(){conn.execute=execute;return release.call(this)};
+          return conn;
+        };
+        let report, changed;
+        try {
+          report=request('/api/cafes/107/price-requests','POST',{
+            menuId:priceId, revision, reportedPrice:3900,
+          },member);
+          await read;
+          changed=request(`/api/owner/menus/${priceId}`,'PATCH',{name:'경쟁 상태 변경'});
+          await mutation;
+          releaseRead();
+          const [r,c]=await Promise.all([report,changed]);
+          assert.equal(r.status,201); assert.equal(c.status,200);
+          const [rows]=await pool.query('SELECT status FROM cafe_price_requests WHERE id=?',[r.data.id]);
+          assert.equal(rows[0].status,'REJECTED');
+          assert.equal((await request(`/api/owner/price-requests/${r.data.id}/resolve`,'POST',{
+            decision:'ACCEPT',expectedPrice:2400,
+          })).status,409);
+          assert.equal((await request('/api/cafes/107/price-requests','POST',{
+            menuId:priceId,revision,reportedPrice:3900,
+          },member)).status,409);
+          assert.equal((await request('/api/cafes/107/price-requests','POST',{
+            menuId:priceId,revision:undefined,reportedPrice:3900,
+          },member)).status,409);
+          assert.equal((await request('/api/cafes/107/price-requests','POST',{
+            menuId:priceId,revision:c.data.revision,reportedPrice:3900,
+          },member)).status,201);
+        } finally {releaseRead();await Promise.allSettled([report,changed]);pool.getConnection=original;}
+      });
       await t.test(
         "identity changes invalidate pending reports even when the price stays unchanged",
         async () => {

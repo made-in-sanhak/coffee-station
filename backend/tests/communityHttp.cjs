@@ -45,7 +45,8 @@ test('MySQL HTTP workflows: compare, report, analytics, reviews, photos, likes, 
  });
  await t.test('cafe name search reaches directory route',async()=>{assert.equal((await call('/api/cafes?query=카페')).status,200);});
  await t.test('price report requires service identity and matching store option',async()=>{
-  const input={menuId:'1',reportedPrice:2500,note:'가격 확인 부탁해요'};
+  const menus=await call('/api/cafes/1/menus');
+  const input={menuId:'1',revision:menus.body.data.find(m=>m.id==='1').revision,reportedPrice:2500,note:'가격 확인 부탁해요'};
   assert.equal((await call('/api/cafes/1/price-requests','POST',input)).status,401);
   assert.equal((await call('/api/cafes/2/price-requests','POST',input,token)).status,404);
   const r=await call('/api/cafes/1/price-requests','POST',input,token);assert.equal(r.status,201);assert.equal(r.body.data.menuId,'1');

@@ -261,7 +261,20 @@ router.patch("/menus/:priceId", requireAuth, body, async (req, res) => {
       input.decaf !== Boolean(Number(current.is_decaf)) ||
       sizeKey(input.size) !== sizeKey(String(current.size)) ||
       input.temperature !== String(current.option_name);
-    if (identityChanged) await noDuplicate(conn, cafeId, input, priceId);
+    if (identityChanged) {
+      await noDuplicate(conn, cafeId, input, priceId);
+      await conn.execute(
+        `INSERT INTO owner_price_request_resolutions
+        (request_id,owner_id,decision,previous_price,resolved_price)
+        SELECT id,?,'INVALIDATE',?,? FROM cafe_price_requests
+        WHERE cafe_id=? AND price_id=? AND status='OPEN'`,
+        [res.locals.user.id, Number(current.price), Number(current.price), cafeId, priceId]
+      );
+      await conn.execute(
+        "UPDATE cafe_price_requests SET status='REJECTED' WHERE cafe_id=? AND price_id=? AND status='OPEN'",
+        [cafeId, priceId]
+      );
+    }
     const caffeine =
       sizeKey(input.size) === "large"
         ? current.caffeine_large_mg

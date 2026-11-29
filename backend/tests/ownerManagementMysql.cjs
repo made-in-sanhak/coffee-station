@@ -345,6 +345,50 @@ test(
         }
       );
       await t.test(
+        "identity changes invalidate pending reports even when the price stays unchanged",
+        async () => {
+          await pool.query("INSERT INTO cafes(cafe_id,owner_id,name,address,latitude,longitude) VALUES(106,?,'옵션 회귀 매장','주소',37.6,126.8)", [owner.id]);
+          const created = await request("/api/owner/cafes/106/menus", "POST", {
+            name: "옵션 변경 회귀", price: 2400, size: "Regular", temperature: "ICE",
+          });
+          assert.equal(created.status, 201);
+          const priceId = created.data.id;
+          for (const change of [
+            { size: "빽사이즈" },
+            { temperature: "HOT" },
+            { name: "디카페인 옵션 변경 회귀" },
+            { name: "다른 옵션 이름" },
+          ]) {
+            const report = await request("/api/cafes/106/price-requests", "POST", {
+              menuId: priceId, reportedPrice: 3900, note: "이전 옵션 가격",
+            }, member);
+            assert.equal(report.status, 201);
+            const changed = await request(`/api/owner/menus/${priceId}`, "PATCH", change);
+            assert.equal(changed.status, 200, changed.message);
+            assert.equal(changed.data.price, 2400);
+            const [reports] = await pool.query("SELECT status FROM cafe_price_requests WHERE id=?", [report.data.id]);
+            assert.equal(reports[0].status, "REJECTED");
+            const [resolutions] = await pool.query("SELECT decision FROM owner_price_request_resolutions WHERE request_id=?", [report.data.id]);
+            assert.equal(resolutions[0].decision, "INVALIDATE");
+            const resolved = await request(`/api/owner/price-requests/${report.data.id}/resolve`, "POST", {
+              decision: "ACCEPT", expectedPrice: 2400,
+            });
+            assert.equal(resolved.status, 409);
+          }
+          const report = await request("/api/cafes/106/price-requests", "POST", {
+            menuId: priceId, reportedPrice: 2600, note: "현재 옵션 가격",
+          }, member);
+          assert.equal(report.status, 201);
+          assert.equal((await request(`/api/owner/menus/${priceId}`, "PATCH", { caffeineMg: 50 })).status, 200);
+          const [reports] = await pool.query("SELECT status FROM cafe_price_requests WHERE id=?", [report.data.id]);
+          assert.equal(reports[0].status, "OPEN");
+          const resolved = await request(`/api/owner/price-requests/${report.data.id}/resolve`, "POST", {
+            decision: "ACCEPT", expectedPrice: 2400,
+          });
+          assert.equal(resolved.status, 200);
+        }
+      );
+      await t.test(
         "approval/rejection, stale price protection, authorization, replay and concurrent decisions are atomic",
         async () => {
           const report = async (price) => {
@@ -515,6 +559,10 @@ test(
         "audit failure rolls back both the shared-definition clone and the price change",
         async () => {
           const original = await menu("1");
+          const pendingReport = await request("/api/cafes/101/price-requests", "POST", {
+            menuId: "1", reportedPrice: 4200, note: "롤백 검증",
+          }, member);
+          assert.equal(pendingReport.status, 201);
           const [before] = await pool.query("SELECT COUNT(*) n FROM menus");
           t.mock.method(console, "error", () => {});
           const getConnection = pool.getConnection.bind(pool);
@@ -543,6 +591,11 @@ test(
             assert.equal(after.name, original.name);
             assert.equal(after.price, original.price);
             assert.equal(after.revision, original.revision);
+            const [reportRows] = await pool.query("SELECT status FROM cafe_price_requests WHERE id=?", [pendingReport.data.id]);
+            assert.equal(reportRows[0].status, "OPEN");
+            const [resolutionRows] = await pool.query("SELECT request_id FROM owner_price_request_resolutions WHERE request_id=?", [pendingReport.data.id]);
+            assert.equal(resolutionRows.length, 0);
+
             assert.equal(
               Number(
                 (await pool.query("SELECT COUNT(*) n FROM menus"))[0][0].n

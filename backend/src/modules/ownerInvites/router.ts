@@ -70,8 +70,10 @@ developmentOwnerRouter.post('/dev/owner', json({ limit: '4kb' }), async (req, re
   });
   const sessionId = randomUUID(), refresh = newRefreshToken();
   await userStore.saveRefreshToken(user.id, refresh.hash, refresh.expiresAt, sessionId);
+  const accessToken = signAccessToken({ userId: user.id, role: user.role, sessionId });
+  localAttempts.delete(key);
   res.set('Cache-Control', 'no-store').json(ok({
-    accessToken: signAccessToken({ userId: user.id, role: user.role, sessionId }),
+    accessToken,
     refreshToken: refresh.token,
     user: { id: user.id, nickname: user.nickname, profileImageUrl: null },
   }));

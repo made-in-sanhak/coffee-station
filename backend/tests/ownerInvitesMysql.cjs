@@ -74,6 +74,18 @@ test('owner invitations and developer login against isolated MySQL', { skip: !pr
       await pool.query('UPDATE owner_invites SET expires_at=DATE_SUB(NOW(),INTERVAL 1 SECOND) WHERE cafe_id=102');
       assert.equal((await request('/api/owner/invites/verify', { code: second.data.code }, fresh.accessToken)).data.valid, false);
     });
+    await t.test('successful developer logins reset the failure budget', async () => {
+      for (let i = 0; i < 12; i++) {
+        const login = await request('/auth/dev/owner', { code: 'DEVOWN' });
+        assert.equal(login.status, 200, JSON.stringify(login));
+      }
+      for (let round = 0; round < 2; round++) {
+        for (let i = 0; i < 9; i++) {
+          assert.equal((await request('/auth/dev/owner', { code: 'WRONG1' })).status, 401);
+        }
+        assert.equal((await request('/auth/dev/owner', { code: 'DEVOWN' })).status, 200);
+      }
+    });
     await t.test('developer session links only the test cafe and serves a real dashboard; production denies its JWT and refresh', async () => {
       const before = await pool.query('SELECT owner_id FROM cafes WHERE cafe_id=9003');
       assert.equal((await request('/auth/dev/owner', { code: 'WRONG1' })).status, 401);
@@ -93,6 +105,30 @@ test('owner invitations and developer login against isolated MySQL', { skip: !pr
       assert.equal((await request('/api/auth/refresh', { refreshToken: login.data.refreshToken })).status, 401);
       env.nodeEnv = 'development'; process.env.DEV_OWNER_ACCESS = 'false';
       assert.equal((await request('/api/owner/me', undefined, token)).status, 401);
+    });
+    await t.test('ten failed developer logins still block a correct code', async () => {
+      env.nodeEnv = 'development'; process.env.DEV_OWNER_ACCESS = 'true';
+      assert.equal((await request('/auth/dev/owner', { code: 'DEVOWN' })).status, 200);
+      for (let i = 0; i < 10; i++) {
+        assert.equal((await request('/auth/dev/owner', { code: 'WRONG1' })).status, 401);
+      }
+      assert.equal((await request('/auth/dev/owner', { code: 'DEVOWN' })).status, 429);
+    });
+    await t.test('expired attempts reset, but failed session issuance does not reset the budget', async () => {
+      const now = Date.now();
+      const clock = t.mock.method(Date, 'now', () => now + 16 * 60000);
+      try {
+        assert.equal((await request('/auth/dev/owner', { code: 'DEVOWN' })).status, 200);
+        for (let i = 0; i < 9; i++) {
+          assert.equal((await request('/auth/dev/owner', { code: 'WRONG1' })).status, 401);
+        }
+        const log = t.mock.method(console, 'error', () => {});
+        const failure = t.mock.method(userStore, 'saveRefreshToken', async () => { throw new Error('fixture session failure'); });
+        try {
+          assert.equal((await request('/auth/dev/owner', { code: 'DEVOWN' })).status, 500);
+        } finally { failure.mock.restore(); log.mock.restore(); }
+        assert.equal((await request('/auth/dev/owner', { code: 'DEVOWN' })).status, 429);
+      } finally { clock.mock.restore(); }
     });
   } finally {
     await new Promise(resolve => server.close(resolve));

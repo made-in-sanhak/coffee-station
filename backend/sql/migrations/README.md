@@ -6,6 +6,13 @@
 | --- | --- | --- |
 | 001 | `001_recommendation_quota.sql` | 추천 호출 제한 테이블 두 개 (아래 설명) |
 | 002 | `002_auth_users.sql` | 회원(`users`)·refresh 토큰(`refresh_tokens`) 테이블. 카카오 로그인 후 서비스 JWT 발급에 필요하다. 새 테이블만 만들며 기존 데이터는 바꾸지 않는다. 001과 서로 의존하지 않는다. |
+| 008 | `008_menu_option_caffeine.sql` | 메뉴 옵션별 1잔 카페인 함량, 용량, 출처, 확인일 |
+
+## 008 메뉴 옵션별 카페인
+
+기존 DB는 적용 전에 백업한다. `menu_prices`를 생성한 뒤 이 마이그레이션을 적용한다. 행신 메뉴 시드 실행 후 [카페인 시드](../seeds/haengsin_caffeine.sql)를 실행한다. 로컬 개발 DB는 `npm.cmd run dev`에서 이 순서로 자동 적용한다.
+
+`price_id`로 매장·메뉴·사이즈·온도가 확정된 옵션에 함량을 연결한다. 함량을 확인한 옵션에만 행을 추가하며, 공식적으로 확인된 0mg은 0으로 저장할 수 있다. `SHOW CREATE TABLE menu_option_caffeine;`으로 소수점 타입과 외래 키를 확인한다.
 
 ## 001 추천 호출 제한
 

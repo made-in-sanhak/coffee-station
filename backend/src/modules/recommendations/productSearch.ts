@@ -43,10 +43,13 @@ export async function searchProducts(
       f.address, f.latitude, f.longitude, f.rating_avg, f.review_count,
       f.has_drive_thru, CAST(p.price_id AS CHAR) AS price_id,
       m.standard_name AS menu_name, m.category, p.size, p.option_name,
+      CAST(COALESCE(n.caffeine_mg, CASE UPPER(TRIM(p.size)) WHEN 'LARGE' THEN m.caffeine_large_mg
+        WHEN 'REGULAR' THEN m.caffeine_regular_mg WHEN '기본' THEN m.caffeine_regular_mg END) AS DOUBLE) AS caffeine_mg,
       p.price, p.source, p.price_scope,p.owner_verified,DATE_FORMAT(p.verified_at,'%Y-%m-%d') checked_at,
       ROW_NUMBER() OVER (PARTITION BY f.cafe_id ORDER BY p.price, p.price_id) AS option_rank
       FROM menu_prices p JOIN cafes f ON f.cafe_id = p.cafe_id
       JOIN menus m ON m.menu_id = p.menu_id
+      LEFT JOIN menu_option_caffeine n ON n.price_id = p.price_id
       WHERE ${filters.join(" AND ")}) ranked
       WHERE option_rank = 1 ORDER BY price, price_id LIMIT 501`,
       params
@@ -152,7 +155,7 @@ export async function searchProducts(
         source: String(menu.source),
         isDemo: menu.source === "DEMO",
         checkedAt: menu.source === "OWNER" ? String(menu.checked_at) : null,
-        caffeineMg: null,
+        caffeineMg: typeof menu.caffeine_mg === "number" && menu.caffeine_mg >= 0 ? menu.caffeine_mg : null,
       },
       reasons: [
         `${menu.menu_name} ${menu.option_name} ${

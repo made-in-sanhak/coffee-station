@@ -12,6 +12,7 @@ import { errorHandler, notFound } from './middlewares/errorHandler';
 import authRouter, { sessionRouter } from './modules/auth/router';
 import usersRouter from './modules/users/router';
 import ownerMenuBoardRouter from './modules/menuBoard/router';
+import caffeineRouter from './modules/caffeine/router';
 
 export const app = express();
 
@@ -32,6 +33,7 @@ app.use('/api/review-images', reviewImagesRouter);
 app.use('/api/menus', comparisonRouter);
 app.use('/api/cafes', cafeFeaturesRouter);
 app.use('/api/recommendations', recommendationsRouter);
+app.use('/api/caffeine', caffeineRouter);
 app.use('/api/cafes', reviewSummariesRouter);
 app.use('/api/cafes', cafesRouter);
 app.use('/stores', storesRouter);

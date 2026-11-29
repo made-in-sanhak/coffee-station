@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { randomBytes } = require('node:crypto');
 process.env.NODE_ENV = 'test';
 const {
   prepareDevelopmentDatabase,
@@ -109,6 +110,7 @@ test(
       env.port = 0;
       env.host = '127.0.0.1';
       env.catalogMode = 'mysql-seed';
+      env.jwtSecret = randomBytes(32).toString('hex');
       // Only this validated EMPTY disposable test DB may be dropped. Both
       // callers must see it missing before either starts CREATE DATABASE.
       await conn.query('DROP DATABASE ' + mysql.escapeId(database));
@@ -177,6 +179,19 @@ test(
       assert.equal(cafes.data.length, 21);
       const menus = await (await fetch(url + '/api/cafes/9001/menus')).json();
       assert.ok(menus.data.length > 2);
+      const paikMenus = (await (await fetch(url + '/api/cafes/9007/menus')).json()).data;
+      for (const [name, size, temperature, caffeineMg] of [
+        ['아메리카노', 'Regular', 'HOT', 197],
+        ['아메리카노', 'Regular', 'ICE', 166],
+        ['아메리카노', '빽사이즈', 'ICE', 293],
+        ['초코라떼', 'Regular', 'HOT', 15.78],
+        ['초코라떼', 'Regular', 'ICE', 15.76],
+      ]) {
+        const menu = paikMenus.find(m => m.name === name && m.size === size && m.temperature === temperature);
+        assert.equal(menu?.caffeineMg, caffeineMg);
+      }
+      const [[nutrition]] = await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine');
+      assert.equal(Number(nutrition.n), 466);
       const reviews = await (
         await fetch(url + '/api/reviews?cafeId=9001')
       ).json();
@@ -194,6 +209,52 @@ test(
       await conn.query(
         "INSERT INTO users(user_id,kakao_id,nickname) VALUES(999,'999999','user-content')",
       );
+      const { signAccessToken } = require('../dist/modules/auth/tokens');
+      const { userStore } = require('../dist/modules/auth/userStore');
+      const sessionId = '11111111-1111-4111-8111-111111111111';
+      await userStore.saveRefreshToken(999, randomBytes(32).toString('hex'), new Date(Date.now() + 3600000), sessionId);
+      const authorization = `Bearer ${signAccessToken({
+        userId: 999, role: 'USER', sessionId,
+      })}`;
+      const headers = { Authorization: authorization, 'Content-Type': 'application/json' };
+      const orderedOptions = [
+        ['아메리카노', 'Regular', 'HOT'],
+        ['아메리카노', 'Regular', 'ICE'],
+        ['아메리카노', '빽사이즈', 'ICE'],
+        ['딸기라떼', 'Regular', 'ICE'],
+      ];
+      const batch = {
+        idempotencyKey: 'paik-caffeine-integration',
+        items: orderedOptions.map(([name, size, temperature]) => {
+          const menu = paikMenus.find(m => m.name === name && m.size === size && m.temperature === temperature);
+          assert.ok(menu, `${name} ${size} ${temperature}`);
+          return {
+            source: 'manual', menuId: menu.id, menuName: menu.name,
+            quantity: 1, consumedAt: '2026-11-29T15:00:00Z',
+          };
+        }),
+      };
+      const save = () => fetch(url + '/api/caffeine/intakes/batch', {
+        method: 'POST', headers, body: JSON.stringify(batch),
+      });
+      const savedResponse = await save();
+      assert.equal(savedResponse.status, 200);
+      const { data: savedIntakes } = await savedResponse.json();
+      assert.deepEqual(savedIntakes.map(item => item.caffeineMg), [197, 166, 293, null]);
+      assert.deepEqual(savedIntakes.map(item => item.totalCaffeineMg), [197, 166, 293, null]);
+      const retry = await save();
+      assert.equal(retry.status, 200);
+      assert.deepEqual((await retry.json()).data, savedIntakes);
+      const dailyResponse = await fetch(url + '/api/caffeine/daily?date=2026-11-30', { headers });
+      assert.equal(dailyResponse.status, 200);
+      const { data: daily } = await dailyResponse.json();
+      assert.equal(daily.knownCaffeineMg, 656);
+      assert.equal(daily.unknownCount, 1);
+      assert.equal(daily.items.length, 4);
+      const [[storedIntakes]] = await conn.query(
+        "SELECT COUNT(*) AS n FROM caffeine_intakes WHERE user_id = 999 AND consumed_on = '2026-11-30'",
+      );
+      assert.equal(Number(storedIntakes.n), 4);
       await conn.query(
         "INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content) VALUES('manual-review',9001,999,'user-content',4,'KEEP ME')",
       );

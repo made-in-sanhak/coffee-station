@@ -78,6 +78,9 @@ test('fresh launch creates private reproducible settings once, without sharing a
   assert.match(first.JWT_SECRET, /^[a-f0-9]{64}$/);
   assert.equal(first.JWT_SECRET, second.JWT_SECRET);
   assert.equal(first.DB_PASSWORD, second.DB_PASSWORD);
+  assert.equal(first.HOST, '127.0.0.1');
+  assert.equal(first.DEV_OWNER_ACCESS, 'true');
+  assert.equal(first.DEV_OWNER_CODE, 'DEVOWN');
 });
 test('existing DB credentials, real auth keys and unrelated settings survive startup', async () => {
   const root = await project(),
@@ -110,6 +113,27 @@ test('production use is rejected before a private configuration is rewritten', a
     /개발 전용/,
   );
   await assert.rejects(fs.access(path.join(root, '.env')));
+});
+
+test('local dev enables owner testing despite a legacy disabled file without rewriting private settings', async () => {
+  const root = await project(), file = path.join(root, '.env');
+  const content = 'HOST=0.0.0.0\nDB_HOST=localhost\nDEV_OWNER_ACCESS=false\nDEV_OWNER_CODE=\nJWT_SECRET=' + 'x'.repeat(64) + '\nUSE_MOCK_API=false\nMVP_CATALOG_MODE=mysql-seed\n';
+  await fs.writeFile(file, content);
+  const value = await settings(root, {});
+  assert.equal(value.HOST, '127.0.0.1'); assert.equal(value.DEV_OWNER_ACCESS, 'true'); assert.equal(value.DEV_OWNER_CODE, 'DEVOWN');
+  assert.equal(await fs.readFile(file, 'utf8'), content);
+});
+
+test('owner dev profile respects explicit disable, shared host, custom code and opt out', async () => {
+  const { ownerDevelopmentSettings } = require('../../scripts/dev.cjs');
+  const legacy = { HOST: '0.0.0.0', DEV_OWNER_ACCESS: 'false', DB_HOST: '127.0.0.1' };
+  assert.equal(ownerDevelopmentSettings(legacy, { DEV_OWNER_ACCESS: 'false' }).DEV_OWNER_ACCESS, 'false');
+  assert.equal(ownerDevelopmentSettings(legacy, { HOST: '0.0.0.0' }).DEV_OWNER_ACCESS, 'false');
+  assert.equal(ownerDevelopmentSettings({ ...legacy, DB_HOST: 'db.example.com' }, {}).DEV_OWNER_ACCESS, 'false');
+  assert.equal(ownerDevelopmentSettings({ ...legacy, DEV_OWNER_CODE: 'abc123' }, {}).DEV_OWNER_CODE, 'ABC123');
+  assert.deepEqual(ownerDevelopmentSettings({ ...legacy, DEV_OWNER_AUTO_SETUP: 'false' }, {}), {});
+  assert.deepEqual(ownerDevelopmentSettings(legacy, { DEV_OWNER_AUTO_SETUP: 'false' }), {});
+  assert.throws(() => ownerDevelopmentSettings(legacy, { DEV_OWNER_CODE: 'too-long' }), /6자리/);
 });
 test('dependency installation is repeated only when the lock changes', async () => {
   const root = await project(),

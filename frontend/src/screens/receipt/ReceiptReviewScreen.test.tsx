@@ -114,7 +114,7 @@ test('anonymous save persists personal manual purchase without fabricated verifi
   await act(() => tree.unmount());
 });
 
-test('server failure leaves receipt editable and only explicit fallback creates an unverified local record', async () => {
+test('lost server response retries the original key without offering duplicate local records', async () => {
   useSessionStore.setState({
     user: {
       id: 'user',
@@ -139,12 +139,11 @@ test('server failure leaves receipt editable and only explicit fallback creates 
       expect.objectContaining({ receiptId: 'receipt-id', source: 'ocr' }),
     ],
   });
-  await act(async () => control(tree, 'receipt-save-local').props.onPress());
-  expect(usePersonalStore.getState().purchases[0]).toMatchObject({
-    source: 'manual',
-    verified: false,
-  });
-  expect(usePersonalStore.getState().purchases[0].receiptId).toBeUndefined();
+  expect(control(tree, 'receipt-save-local')).toBeUndefined();
+  expect(control(tree, 'receipt-edit-store').props.disabled).toBe(true);
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  expect((api.post as jest.Mock).mock.calls[1]).toEqual((api.post as jest.Mock).mock.calls[0]);
+  expect(usePersonalStore.getState().purchases).toHaveLength(0);
   await act(() => tree.unmount());
 });
 

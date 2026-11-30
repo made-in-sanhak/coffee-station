@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text } from 'react-native';
+import { api } from '../../app/api';
 import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
 import { usePersonalStore } from '../../store/personalStore';
@@ -8,8 +9,35 @@ import CalendarScreen from './CalendarScreen';
 
 const mockUseResource = jest.fn();
 jest.mock('../../app/api', () => ({
+  api: { delete: jest.fn() },
   useResource: (...args: unknown[]) => mockUseResource(...args),
 }));
+
+test('confirmed server deletion removes totals without writing unreadable device storage', async () => {
+  const record = { id: 'server-delete', cafeName: '삭제할 카페', menuName: '커피', quantity: 1,
+    unitPrice: 3000, total: 3000, purchasedAt: new Date().toISOString(), source: 'manual', verified: false, caffeineMg: null };
+  useSessionStore.setState({ user: { id: 'delete-user', nickname: '회원', role: 'USER', profileImageUrl: null } });
+  const remove = jest.spyOn(usePersonalStore.getState(), 'removePurchase').mockRejectedValue(new Error('unreadable'));
+  const alert = jest.spyOn(Alert, 'alert');
+  const reload = jest.fn();
+  jest.mocked(api.delete).mockResolvedValue(null);
+  mockUseResource.mockImplementation((path: string) => ({ data: path === '/api/purchases' ? [record] : undefined, reload }));
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => { tree = Renderer.create(<CalendarScreen navigation={{ navigate: jest.fn() } as any} route={{} as any} />); });
+    const row = tree.root.findAll(node => typeof node.props.onPress === 'function' && JSON.stringify(node.props.accessibilityLabel ?? '').includes('삭제할 카페'))[0];
+    if (row) await act(() => row.props.onPress());
+    else {
+      const pressable = tree.root.findAll(node => typeof node.props.onPress === 'function' && node.props.testID === 'purchase-server-delete')[0];
+      await act(() => pressable.props.onPress());
+    }
+    const actions = alert.mock.calls.at(-1)![2]!;
+    await act(async () => { await actions.find(action => action.text === '기록 삭제')!.onPress!(); });
+    expect(remove).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+    expect(JSON.stringify(tree.toJSON())).not.toContain('삭제할 카페');
+  } finally { remove.mockRestore(); alert.mockRestore(); await act(() => tree.unmount()); }
+});
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));

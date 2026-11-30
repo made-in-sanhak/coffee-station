@@ -12,7 +12,11 @@ export function localDateKey(date: Date) {
 }
 
 export function purchaseDateKey(value: string) {
-  return localDateKey(new Date(value));
+  return koreanDateKey(new Date(value));
+}
+
+export function koreanDateKey(date: Date) {
+  return new Date(date.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 }
 
 export function monthCells(year: number, month: number): Array<number | null> {

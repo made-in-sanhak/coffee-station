@@ -51,6 +51,23 @@ beforeEach(() => {
     accessToken: 'token',
   });
 });
+
+test('lost payment responses keep the original checkout payment key on retries', async () => {
+  mockData['/api/orders/one'] = order;
+  jest.mocked(api.get).mockResolvedValue(order);
+  jest.mocked(api.post).mockRejectedValue(new Error('response lost'));
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<PaymentFailureScreen navigation={nav as any}
+    route={{ params: { orderId: 'one', paymentRequestKey: 'checkout-key' } } as any} />); });
+  try {
+    await act(async () => button(tree, '카카오페이로 다시 결제하기').props.onPress());
+    await act(async () => button(tree, '카카오페이로 다시 결제하기').props.onPress());
+    expect(api.post).toHaveBeenCalledTimes(2);
+    for (const call of jest.mocked(api.post).mock.calls) {
+      expect(call).toEqual(['/api/orders/one/pay', { idempotencyKey: 'checkout-key-payment' }]);
+    }
+  } finally { await act(() => tree.unmount()); }
+});
 test('new owner orders exclude accepted orders and the making tab shows only accepted orders', async () => {
   mockData['/api/owner/orders'] = [
     { ...order, id: 'paid', menuName: '신규 커피', status: 'PAID' },

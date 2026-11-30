@@ -114,7 +114,7 @@ export default function OrderScreen({
         requestNote,
       });
       await saveLastOrder(account!, result.orderId);
-      navigation.replace('PaymentPending', result);
+      navigation.replace('PaymentPending', { ...result, paymentRequestKey: key.current });
       await Linking.openURL(result.paymentUrl);
     } catch (e) {
       const message =
@@ -123,6 +123,7 @@ export default function OrderScreen({
         navigation.replace('PaymentFailure', {
           orderId: attempt.current.orderId,
           reason: message,
+          paymentRequestKey: key.current ?? undefined,
         });
       else setError(message);
     } finally {

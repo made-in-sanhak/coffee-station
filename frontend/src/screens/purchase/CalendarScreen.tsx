@@ -20,6 +20,7 @@ import {
   averagePerCup,
   couponStatus,
   localDateKey,
+  koreanDateKey,
   monthCells,
   moveMonth,
   purchaseDateKey,
@@ -34,9 +35,9 @@ import {
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 type PurchaseStatistics = ReceiptRewardStatistics & { reviewCount?: number };
 const time = (value: string) => {
-  const date = new Date(value);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(
-    date.getMinutes(),
+  const date = new Date(Date.parse(value) + 9 * 3600_000);
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(
+    date.getUTCMinutes(),
   ).padStart(2, '0')}`;
 };
 
@@ -44,16 +45,17 @@ export default function CalendarScreen({
   navigation,
 }: RootStackScreenProps<'Calendar'>) {
   const now = new Date();
+  const today = koreanDateKey(now);
   const user = useSessionStore(state => state.user);
   const local = usePersonalStore(state => state.purchases);
   const removePurchase = usePersonalStore(state => state.removePurchase);
   const personalError = usePersonalStore(state => state.error);
   const hydratePersonal = usePersonalStore(state => state.hydrate);
   const [{ year, month }, setMonth] = useState({
-    year: now.getFullYear(),
-    month: now.getMonth(),
+    year: Number(today.slice(0, 4)),
+    month: Number(today.slice(5, 7)) - 1,
   });
-  const [selectedKey, setSelectedKey] = useState(localDateKey(now));
+  const [selectedKey, setSelectedKey] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());
@@ -139,6 +141,12 @@ export default function CalendarScreen({
       ) {
         await api.delete(`/api/purchases/${encodeURIComponent(record.id)}`);
         remoteDeleted.current.add(record.id);
+      }
+      if (!record.id.startsWith('local-')) {
+        setDeletedIds(previous => [...previous, record.id]);
+        resource.reload();
+        statistics.reload();
+        return;
       }
       await removePurchase(record.id);
       setDeletedIds(previous => [...previous, record.id]);
@@ -294,7 +302,7 @@ export default function CalendarScreen({
                 const key = localDateKey(new Date(year, month, day));
                 const dayRecords = recordsOnDate(purchases, key);
                 const isSelected = key === selectedKey;
-                const future = key > localDateKey(now);
+                const future = key > today;
                 return (
                   <Pressable
                     key={day}

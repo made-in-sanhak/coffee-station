@@ -89,6 +89,8 @@ export default function ReceiptReviewScreen({
     setError(null);
     try {
       let records: Purchase[];
+      if (local && idempotencyKey.current)
+        throw new Error('서버 저장 결과를 확인해야 합니다. 로그인 후 같은 요청으로 다시 시도해 주세요.');
       if (local) {
         const inputs = receiptPurchaseInputs(form, draft, true);
         records = await Promise.all(
@@ -128,7 +130,9 @@ export default function ReceiptReviewScreen({
           ? cause.message
           : '기록을 저장하지 못했습니다. 다시 시도해 주세요.',
       );
-      setOfferLocal(!local && !savedRemote.current);
+      // A failed response does not prove that the server rolled the batch back.
+      // Retry the same key instead of creating a second set of local records.
+      setOfferLocal(false);
     } finally {
       busyRef.current = false;
       setSaving(false);
@@ -161,7 +165,7 @@ export default function ReceiptReviewScreen({
             accessibilityRole="button"
             accessibilityLabel="매장명 수정"
             testID="receipt-edit-store"
-            disabled={saving || !!savedRemote.current}
+            disabled={saving || !!idempotencyKey.current}
             onPress={() => setEditing('store')}
             style={s.row}
           >
@@ -175,7 +179,7 @@ export default function ReceiptReviewScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="결제 일시 수정"
-            disabled={saving || !!savedRemote.current}
+            disabled={saving || !!idempotencyKey.current}
             onPress={() => setEditing('date')}
             style={s.row}
           >
@@ -193,7 +197,7 @@ export default function ReceiptReviewScreen({
               accessibilityLabel={`${index + 1}번째 메뉴 수정`}
               key={index}
               testID={`receipt-edit-item-${index}`}
-              disabled={saving || !!savedRemote.current}
+              disabled={saving || !!idempotencyKey.current}
               onPress={() => setEditing(index)}
               style={st.menu}
             >
@@ -221,7 +225,7 @@ export default function ReceiptReviewScreen({
           ))}
           <Pressable
             accessibilityRole="button"
-            disabled={saving || !!savedRemote.current}
+            disabled={saving || !!idempotencyKey.current}
             onPress={addItem}
             style={st.addMenu}
           >

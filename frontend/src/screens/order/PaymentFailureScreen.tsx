@@ -30,7 +30,7 @@ export default function PaymentFailureScreen({
     [busy, setBusy] = useState(false);
   const working = useRef(false);
   const attempt = useRef<{ orderId?: string }>({});
-  const key = useRef<string | null>(null);
+  const key = useRef<string | null>(route.params?.paymentRequestKey ?? null);
   async function retry() {
     if (!order.data || !account || working.current) return;
     working.current = true;
@@ -72,7 +72,7 @@ export default function PaymentFailureScreen({
       });
       if (!account) throw new Error('로그인 정보를 확인해 주세요.');
       await saveLastOrder(account, result.orderId);
-      navigation.replace('PaymentPending', result);
+      navigation.replace('PaymentPending', { ...result, paymentRequestKey: key.current });
       await Linking.openURL(result.paymentUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : '다시 결제하지 못했습니다.');

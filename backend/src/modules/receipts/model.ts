@@ -24,8 +24,16 @@ function amount(value: unknown): number | null {
 function purchaseTime(payment: Record<string, unknown>): string {
   const date = object(object(payment.date).formatted);
   const time = object(object(payment.time).formatted);
+  const clockPart = (value: unknown, max: number) =>
+    (typeof value === 'string' || typeof value === 'number') &&
+    /^\d{1,2}$/.test(String(value)) &&
+    Number(value) <= max;
+  const { hour, minute, second = 0 } = time;
+  if (!clockPart(hour, 23) || !clockPart(minute, 59) || !clockPart(second, 59)) {
+    return '';
+  }
   const pad = (value: unknown) => String(value ?? '').padStart(2, '0');
-  const local = `${date.year}-${pad(date.month)}-${pad(date.day)}T${pad(time.hour)}:${pad(time.minute)}:${pad(time.second ?? 0)}`;
+  const local = `${date.year}-${pad(date.month)}-${pad(date.day)}T${pad(hour)}:${pad(minute)}:${pad(second)}`;
   const stamp = new Date(`${local}+09:00`);
   if (
     !Number.isFinite(stamp.getTime()) ||

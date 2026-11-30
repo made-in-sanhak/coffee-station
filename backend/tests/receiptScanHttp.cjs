@@ -8,6 +8,7 @@ const { test } = require('node:test');
 process.env.NODE_ENV = 'test';
 const { app } = require('../dist/app');
 const { scanReceipt } = require('../dist/routes/receipts');
+const { parseReceipt } = require('../dist/modules/receipts/model');
 
 test('receipt image scans are blocked before parsing when disabled', async () => {
   const server = app.listen(0, '127.0.0.1');
@@ -42,6 +43,29 @@ const receipt = { images: [{ inferResult: 'SUCCESS', receipt: { result: {
     { name: field('무료 샷'), count: field('1'), price: { price: field('0') } },
   ] }],
 } } }] };
+
+test('leaves the purchase time empty if OCR did not read a valid hour and minute', () => {
+  const parseWithTime = time => {
+    const response = structuredClone(receipt);
+    response.images[0].receipt.result.paymentInfo.time = time;
+    return parseReceipt(response).purchasedAt;
+  };
+
+  for (const time of [
+    undefined,
+    { formatted: { hour: '12' } },
+    { formatted: { minute: '30' } },
+    { formatted: { hour: '', minute: '30' } },
+    { formatted: { hour: '24', minute: '30' } },
+    { formatted: { hour: '12', minute: '60' } },
+  ]) {
+    assert.equal(parseWithTime(time), '', JSON.stringify(time));
+  }
+  assert.equal(
+    parseWithTime({ formatted: { hour: 0, minute: '00' } }),
+    '2026-11-28T15:00:00.000Z',
+  );
+});
 
 test('photo uploads use the receipt model and concurrent scans share one attempt', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'coffee-ocr-test-'));

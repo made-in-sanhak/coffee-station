@@ -6,8 +6,18 @@ import {
   receiptPurchaseInputs,
 } from './receiptForm';
 
+test('purchase edit display and edited input use Korea time across the month boundary', () => {
+  const draft = { storeName: '매장', purchasedAt: '2026-02-28T15:15:00Z', total: 3000, verified: false,
+    items: [{ menuName: '커피', quantity: 1, unitPrice: 3000, caffeineMg: null }] };
+  const form = receiptDraftToForm(draft);
+  expect(form.purchasedAt).toBe('2026-03-01 00:15');
+  expect(parseReceiptForm(form).purchasedAt).toBe('2026-02-28T15:15:00.000Z');
+  form.purchasedAt = '2026-03-01 00:30';
+  expect(parseReceiptForm(form).purchasedAt).toBe('2026-02-28T15:30:00.000Z');
+});
+
 test('manual receipt starts without fabricated store, menu, amount or caffeine', () => {
-  const draft = createManualDraft(new Date(2026, 9, 13, 8, 42));
+  const draft = createManualDraft(new Date('2026-10-12T23:42:00Z'));
   expect(draft.storeName).toBe('');
   expect(draft.purchasedAt).toBe('2026-10-13 08:42');
   expect(draft.items[0]).toMatchObject({

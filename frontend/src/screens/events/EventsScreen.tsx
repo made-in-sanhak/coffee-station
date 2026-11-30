@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,7 +14,7 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { useSessionStore } from '../../store/sessionStore';
 import { Asset, Badge, P, Row, Txt, s } from '../owner/ownerUi';
 import TimeDealPromotion from './TimeDealPromotion';
-import { selectPromotion } from './promotionModel';
+import { eventAvailable, selectPromotion } from './promotionModel';
 
 export default function EventsScreen({
   navigation,
@@ -35,7 +36,9 @@ export default function EventsScreen({
   );
   const selectedCafe = cafes.data?.find(c => c.id === deal?.cafeId);
   const availableEvents = (events.data ?? []).filter(
-    e => !e.dealId || selectPromotion([e], deals.data ?? [], now).deal,
+    e =>
+      eventAvailable(e, now) &&
+      (!e.dealId || selectPromotion([e], deals.data ?? [], now).deal),
   );
   const matchingEvents = availableEvents.filter(e =>
     [
@@ -221,18 +224,33 @@ export default function EventsScreen({
           </Pressable>
         </Row>
       </View>
+      {(events.loading || deals.loading) && (
+        <ActivityIndicator
+          accessibilityLabel="이벤트 불러오는 중"
+          color={P.green}
+        />
+      )}
+      {deals.error && (
+        <View style={styles.pad}>
+          <Empty message={deals.error} onRetry={deals.reload} />
+        </View>
+      )}
       {events.error && (
         <View style={styles.pad}>
           <Empty message={events.error} onRetry={events.reload} />
         </View>
       )}
-      {!events.loading && !events.error && !events.data?.length && (
-        <View style={styles.pad}>
-          <Txt size={13} color={P.muted}>
-            진행 중인 이벤트가 없습니다.
-          </Txt>
-        </View>
-      )}
+      {!events.loading &&
+        !deals.loading &&
+        !events.error &&
+        !deals.error &&
+        !matchingEvents.length && (
+          <View style={styles.pad}>
+            <Txt size={13} color={P.muted}>
+              진행 중인 이벤트가 없습니다.
+            </Txt>
+          </View>
+        )}
       {matchingEvents
         .filter(e => !!query.trim() || !deal || e.id !== event?.id)
         .map(e => (
@@ -240,13 +258,22 @@ export default function EventsScreen({
             <Pressable
               accessibilityRole="button"
               disabled={!e.dealId && !e.cafeId}
-              onPress={() =>
-                e.dealId
-                  ? navigation.navigate('Order', { dealId: e.dealId })
-                  : e.cafeId
-                  ? navigation.navigate('CafeDetail', { cafeId: e.cafeId })
-                  : undefined
-              }
+              onPress={() => {
+                if (!eventAvailable(e, Date.now())) {
+                  setNow(Date.now());
+                  return;
+                }
+                if (e.dealId) {
+                  if (
+                    !selectPromotion([e], deals.data ?? [], Date.now()).deal
+                  ) {
+                    setNow(Date.now());
+                    return;
+                  }
+                  navigation.navigate('Order', { dealId: e.dealId });
+                } else if (e.cafeId)
+                  navigation.navigate('CafeDetail', { cafeId: e.cafeId });
+              }}
               style={styles.eventCard}
             >
               <Txt size={17} bold>

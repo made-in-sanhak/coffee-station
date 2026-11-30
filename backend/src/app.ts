@@ -18,6 +18,8 @@ import ownerManagementRouter from './modules/ownerManagement/router';
 
 import meetupsRouter from './modules/meetups/router';
 
+import purchasesRouter, { purchaseStatisticsRouter } from './modules/purchases/router';
+
 export const app = express();
 
 // ALB(프록시 1단) 뒤에서 실행되므로 X-Forwarded-For 의 마지막 1단계만 신뢰합니다.
@@ -52,6 +54,8 @@ app.use('/stores', storesRouter);
 app.use('/auth', authRouter);
 app.use('/api/auth', sessionRouter);
 app.use('/api/users', usersRouter);
+app.use('/api/users', purchaseStatisticsRouter);
+app.use('/api/purchases', purchasesRouter);
 
 // 아래 두 줄은 항상 맨 마지막에 둡니다.
 app.use(notFound);

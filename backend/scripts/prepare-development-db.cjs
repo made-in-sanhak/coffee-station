@@ -222,6 +222,9 @@ async function prepareDevelopmentDatabase({
     const needsManagement = !initial.has('owner_menu_changes') || !initial.has('owner_price_request_resolutions') || !(await seen(managementId));
     const meetupId = '009_meetups';
     const needsMeetups = !initial.has('meetups') || !initial.has('meetup_members') || !initial.has('meetup_messages') || !(await seen(meetupId));
+    const purchaseId = '010_user_purchases';
+    const purchaseTables = ['user_purchases', 'purchase_batches'];
+    const needsPurchases = purchaseTables.some(t => !initial.has(t)) || !(await seen(purchaseId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
@@ -238,6 +241,7 @@ async function prepareDevelopmentDatabase({
         needsOwner ||
         needsManagement ||
         needsMeetups ||
+        needsPurchases ||
         !authReady ||
         needsPrices ||
         needsCaffeineOptions ||
@@ -277,6 +281,7 @@ async function prepareDevelopmentDatabase({
     await run(ownerId, await file('migrations/007_owner_invites.sql'), needsOwner);
     await run(managementId, await file('migrations/008_owner_management.sql'), needsManagement);
     await run(meetupId, await file('migrations/009_meetups.sql'), needsMeetups);
+    await run(purchaseId, await file('migrations/010_user_purchases.sql'), needsPurchases);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,
@@ -289,7 +294,7 @@ async function prepareDevelopmentDatabase({
       await run(reviewId, importSql);
     } else if (needsImport) await run(importId, importSql);
     const existing = new Set(await tables(conn));
-    for (const name of [...baseTables, ...featureTables, ...caffeineTables, menuCaffeineTable, ...quotaTables, 'auth_login_flows'])
+    for (const name of [...baseTables, ...featureTables, ...caffeineTables, menuCaffeineTable, ...quotaTables, ...purchaseTables, 'auth_login_flows'])
       if (!existing.has(name))
         throw new Error('필수 기능 테이블 누락: ' + name);
     const [counts] = await conn.query(

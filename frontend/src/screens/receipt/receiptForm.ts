@@ -14,14 +14,10 @@ export interface ReceiptForm {
   items: ReceiptFormItem[];
 }
 
-const pad = (value: number) => String(value).padStart(2, '0');
-
 export function createManualDraft(now = new Date()): ReceiptForm {
   return {
     storeName: '',
-    purchasedAt: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
-      now.getDate(),
-    )} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+    purchasedAt: new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 16).replace('T', ' '),
     items: [
       {
         name: '',
@@ -87,16 +83,16 @@ function parsePaymentDate(value: string) {
   );
   if (!match) return null;
   const [, y, m, d, h, min] = match.map(Number);
-  const date = new Date(y, m - 1, d, h, min);
+  const local = new Date(Date.UTC(y, m - 1, d, h, min));
   if (
-    date.getFullYear() !== y ||
-    date.getMonth() !== m - 1 ||
-    date.getDate() !== d ||
-    date.getHours() !== h ||
-    date.getMinutes() !== min
+    local.getUTCFullYear() !== y ||
+    local.getUTCMonth() !== m - 1 ||
+    local.getUTCDate() !== d ||
+    local.getUTCHours() !== h ||
+    local.getUTCMinutes() !== min
   )
     return null;
-  return date;
+  return new Date(local.getTime() - 9 * 3600_000);
 }
 
 const numeric = (value: string) => Number(value.replace(/,/g, '').trim());

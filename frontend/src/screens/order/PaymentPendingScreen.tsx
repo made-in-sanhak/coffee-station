@@ -66,12 +66,13 @@ export default function PaymentPendingScreen({
     if (destination === 'PaymentFailure')
       navigation.replace('PaymentFailure', {
         orderId,
+        paymentRequestKey: route.params.paymentRequestKey,
         reason:
           order.data.status === 'CANCELLED'
             ? '결제가 취소되었어요.'
             : '결제가 승인되지 않았어요.',
       });
-  }, [navigation, order.data, orderId]);
+  }, [navigation, order.data, orderId, route.params.paymentRequestKey]);
   async function reopen() {
     const url = order.data?.paymentUrl ?? route.params.paymentUrl;
     if (!url || !trustedPaymentUrl(url)) {

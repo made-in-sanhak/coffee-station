@@ -7,7 +7,15 @@ import {
   recordsOnDate,
   couponStatus,
   purchaseSourceLabel,
+  purchaseDateKey,
 } from './purchaseMath';
+
+test('purchase month and day use Korea time at the UTC month boundary', () => {
+  const record = { purchasedAt: '2026-02-28T15:15:00Z', totalAmount: 3000, totalCups: 1 };
+  expect(purchaseDateKey(record.purchasedAt)).toBe('2026-03-01');
+  expect(summarizePurchases([record], 2026, 2).totalAmount).toBe(3000);
+  expect(summarizePurchases([record], 2026, 1).totalAmount).toBe(0);
+});
 
 test('calendar starts on Sunday and handles leap years and year boundaries', () => {
   expect(monthCells(2026, 9).slice(0, 5)).toEqual([null, null, null, null, 1]);

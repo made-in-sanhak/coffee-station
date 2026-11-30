@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text } from 'react-native';
+import { api } from '../../app/api';
 import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
 import { usePersonalStore } from '../../store/personalStore';
@@ -8,8 +9,35 @@ import CalendarScreen from './CalendarScreen';
 
 const mockUseResource = jest.fn();
 jest.mock('../../app/api', () => ({
+  api: { delete: jest.fn() },
   useResource: (...args: unknown[]) => mockUseResource(...args),
 }));
+
+test('confirmed server deletion removes totals without writing unreadable device storage', async () => {
+  const record = { id: 'server-delete', cafeName: '삭제할 카페', menuName: '커피', quantity: 1,
+    unitPrice: 3000, total: 3000, purchasedAt: new Date().toISOString(), source: 'manual', verified: false, caffeineMg: null };
+  useSessionStore.setState({ user: { id: 'delete-user', nickname: '회원', role: 'USER', profileImageUrl: null } });
+  const remove = jest.spyOn(usePersonalStore.getState(), 'removePurchase').mockRejectedValue(new Error('unreadable'));
+  const alert = jest.spyOn(Alert, 'alert');
+  const reload = jest.fn();
+  jest.mocked(api.delete).mockResolvedValue(null);
+  mockUseResource.mockImplementation((path: string) => ({ data: path === '/api/purchases' ? [record] : undefined, reload }));
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => { tree = Renderer.create(<CalendarScreen navigation={{ navigate: jest.fn() } as any} route={{} as any} />); });
+    const row = tree.root.findAll(node => typeof node.props.onPress === 'function' && JSON.stringify(node.props.accessibilityLabel ?? '').includes('삭제할 카페'))[0];
+    if (row) await act(() => row.props.onPress());
+    else {
+      const pressable = tree.root.findAll(node => typeof node.props.onPress === 'function' && node.props.testID === 'purchase-server-delete')[0];
+      await act(() => pressable.props.onPress());
+    }
+    const actions = alert.mock.calls.at(-1)![2]!;
+    await act(async () => { await actions.find(action => action.text === '기록 삭제')!.onPress!(); });
+    expect(remove).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+    expect(JSON.stringify(tree.toJSON())).not.toContain('삭제할 카페');
+  } finally { remove.mockRestore(); alert.mockRestore(); await act(() => tree.unmount()); }
+});
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
@@ -26,7 +54,7 @@ test.each(['local', 'server'])(
       12,
     );
     const record: Purchase = {
-      id: 'purchase-test',
+      id: source === 'local' ? 'local-purchase-test' : 'purchase-test',
       cafeName: '기록 카페',
       menuName: '아메리카노',
       quantity: 2,
@@ -113,7 +141,11 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
     refreshToken: 'refresh',
   });
   usePersonalStore.setState({ purchases: [] });
-  const coupon = (id: string, expiresAt: string, usedAt: string | null = null) => ({
+  const coupon = (
+    id: string,
+    expiresAt: string,
+    usedAt: string | null = null,
+  ) => ({
     id,
     title: '쿠폰',
     type: 'FIXED',
@@ -150,15 +182,57 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
   expect(statValues(tree)['작성 리뷰']).toBe('7개');
   expect(statValues(tree)['한 잔 평균']).toBe('—');
   const shortcut = tree.root.findAll(
-    node => node.props.testID === 'calendar-coupon-shortcut' && node.props.accessibilityLabel,
+    node =>
+      node.props.testID === 'calendar-coupon-shortcut' &&
+      node.props.accessibilityLabel,
   )[0];
   expect(shortcut.props.accessibilityLabel).toContain('사용 가능 쿠폰 2장');
   await act(() => shortcut.props.onPress());
   expect(navigate).toHaveBeenLastCalledWith('Coupons');
   const fab = tree.root.findAll(
-    node => node.props.testID === 'calendar-receipt-fab' && typeof node.props.onPress === 'function',
+    node =>
+      node.props.testID === 'calendar-receipt-fab' &&
+      typeof node.props.onPress === 'function',
   )[0];
   await act(() => fab.props.onPress());
   expect(navigate).toHaveBeenLastCalledWith('Receipt');
+  await act(() => tree.unmount());
+});
+
+test('cached server purchases from the personal store cannot leak into an anonymous calendar', async () => {
+  const today = new Date();
+  useSessionStore.setState({
+    user: null,
+    accessToken: null,
+    refreshToken: null,
+  });
+  usePersonalStore.setState({
+    purchases: [
+      {
+        id: 'server-old-account',
+        cafeName: '다른 계정 카페',
+        menuName: '커피',
+        quantity: 1,
+        unitPrice: 3000,
+        total: 3000,
+        purchasedAt: today.toISOString(),
+        caffeineMg: null,
+        source: 'manual',
+        verified: false,
+      },
+    ],
+  });
+  mockUseResource.mockReturnValue({ data: undefined, error: null });
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <CalendarScreen
+        navigation={{ navigate: jest.fn(), goBack: jest.fn() } as any}
+        route={{} as any}
+      />,
+    );
+  });
+  expect(JSON.stringify(tree.toJSON())).not.toContain('다른 계정 카페');
+  expect(statValues(tree)['이번 달 지출']).toBe('0원');
   await act(() => tree.unmount());
 });

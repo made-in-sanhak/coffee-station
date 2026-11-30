@@ -192,6 +192,10 @@ test(
       }
       const [[nutrition]] = await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine');
       assert.equal(Number(nutrition.n), 466);
+      const [[purchaseTables]] = await conn.query(
+        'SELECT (SELECT COUNT(*) FROM user_purchases) purchases, (SELECT COUNT(*) FROM purchase_batches) batches',
+      );
+      assert.deepEqual(purchaseTables, { purchases: 0, batches: 0 });
       const reviews = await (
         await fetch(url + '/api/reviews?cafeId=9001')
       ).json();

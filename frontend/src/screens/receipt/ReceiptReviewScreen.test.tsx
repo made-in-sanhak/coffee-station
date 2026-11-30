@@ -1,6 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { api } from '../../app/api';
+import { ApiError } from '../../api/client';
 import type { Purchase, ReceiptDraft } from '../../app/domain';
 import { native } from '../../app/native';
 import { usePersonalStore } from '../../store/personalStore';
@@ -60,6 +61,23 @@ test('an OCR sample cannot be saved as a purchase', async () => {
   await act(() => tree.unmount());
 });
 
+test('a rejected input unlocks editing and uses a new key for the corrected batch', async () => {
+  useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  (native.randomHex as jest.Mock).mockResolvedValueOnce('rejected-key').mockResolvedValueOnce('corrected-key');
+  (api.post as jest.Mock).mockRejectedValue(new ApiError(400, '입력값 확인'));
+  const { tree } = await render({ ...draft, scanned: true, storeName: '가'.repeat(101) });
+  try {
+    await act(async () => control(tree, 'receipt-save').props.onPress());
+    expect(control(tree, 'receipt-edit-store').props.disabled).toBe(false);
+    await act(() => control(tree, 'receipt-edit-store').props.onPress());
+    await act(() => control(tree, 'receipt-store-field').props.onChangeText('수정 매장'));
+    await act(() => control(tree, 'receipt-editor-done').props.onPress());
+    await act(async () => control(tree, 'receipt-save').props.onPress());
+    expect((api.post as jest.Mock).mock.calls[0][1].idempotencyKey).toBe('rejected-key');
+    expect((api.post as jest.Mock).mock.calls[1][1]).toMatchObject({ idempotencyKey: 'corrected-key', items: [expect.objectContaining({ cafeName: '수정 매장' })] });
+  } finally { await act(() => tree.unmount()); }
+});
+
 test.each([3000, 0])('OCR total %i requires confirmation again after an item changes', async total => {
   const { tree, replace } = await render({
     ...draft,
@@ -115,7 +133,7 @@ test('anonymous save persists personal manual purchase without fabricated verifi
   await act(() => tree.unmount());
 });
 
-test('server failure leaves receipt editable and only explicit fallback creates an unverified local record', async () => {
+test('lost server response retries the original key without offering duplicate local records', async () => {
   useSessionStore.setState({
     user: {
       id: 'user',
@@ -140,12 +158,11 @@ test('server failure leaves receipt editable and only explicit fallback creates 
       expect.objectContaining({ receiptId: 'receipt-id', source: 'ocr' }),
     ],
   });
-  await act(async () => control(tree, 'receipt-save-local').props.onPress());
-  expect(usePersonalStore.getState().purchases[0]).toMatchObject({
-    source: 'manual',
-    verified: false,
-  });
-  expect(usePersonalStore.getState().purchases[0].receiptId).toBeUndefined();
+  expect(control(tree, 'receipt-save-local')).toBeUndefined();
+  expect(control(tree, 'receipt-edit-store').props.disabled).toBe(true);
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  expect((api.post as jest.Mock).mock.calls[1]).toEqual((api.post as jest.Mock).mock.calls[0]);
+  expect(usePersonalStore.getState().purchases).toHaveLength(0);
   await act(() => tree.unmount());
 });
 

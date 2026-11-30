@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 import { api, useResource } from '../../app/api';
 import { Button, Card, Chip, Empty, Screen, formatMoney } from '../../app/ui';
 import type { Order, OwnerDashboard } from '../../app/domain';
@@ -13,19 +13,37 @@ export default function OwnerOrdersScreen({
   const orders = useResource<Order[]>('/api/owner/orders', {
     cafeId: route.params?.cafeId,
   });
-  const dashboard = useResource<OwnerDashboard>('/api/owner/dashboard');
+  const dashboard = useResource<OwnerDashboard>('/api/owner/dashboard', {
+    cafeId: route.params?.cafeId,
+  });
   const [tab, setTab] = useState('new'),
     [busy, setBusy] = useState<string | null>(null),
     [error, setError] = useState<string | null>(null);
+  const working = useRef(false);
+  const [focused, setFocused] = useState(navigation.isFocused?.() !== false);
   useEffect(() => {
+    const focus = navigation.addListener?.('focus', () => {
+      setFocused(true);
+      orders.reload();
+      dashboard.reload();
+    });
+    const blur = navigation.addListener?.('blur', () => setFocused(false));
+    return () => {
+      focus?.();
+      blur?.();
+    };
+  }, [navigation, orders.reload, dashboard.reload]);
+  useEffect(() => {
+    if (!focused) return;
     const timer = setInterval(orders.reload, 4000);
     return () => clearInterval(timer);
-  }, [orders.reload]);
+  }, [orders.reload, focused]);
   async function transition(
     order: Order,
     action: 'accept' | 'reject' | 'ready' | 'complete',
   ) {
-    if (busy) return;
+    if (working.current || order.cancellationPending) return;
+    working.current = true;
     setBusy(order.id);
     setError(null);
     try {
@@ -37,6 +55,7 @@ export default function OwnerOrdersScreen({
     } catch (e) {
       setError(e instanceof Error ? e.message : '주문을 변경하지 못했습니다.');
     } finally {
+      working.current = false;
       setBusy(null);
     }
   }
@@ -45,7 +64,7 @@ export default function OwnerOrdersScreen({
       list.filter(o => o.status === status).length;
   const visible = list.filter(o =>
     tab === 'new'
-      ? ['PAID', 'ACCEPTED'].includes(o.status)
+      ? o.status === 'PAID'
       : tab === 'making'
       ? o.status === 'ACCEPTED'
       : tab === 'ready'
@@ -62,11 +81,15 @@ export default function OwnerOrdersScreen({
         {[
           [
             '오늘 주문',
-            dashboard.data ? `${dashboard.data.todayOrders}건` : '확인 중',
+            typeof dashboard.data?.todayOrders === 'number'
+              ? `${dashboard.data.todayOrders}건`
+              : '확인 불가',
           ],
           [
             '오늘 매출',
-            dashboard.data ? formatMoney(dashboard.data.todaySales) : '확인 중',
+            typeof dashboard.data?.todaySales === 'number'
+              ? formatMoney(dashboard.data.todaySales)
+              : '확인 불가',
           ],
           ['정산 예정', '수수료 차감 후'],
         ].map(([label, value]) => (
@@ -109,6 +132,15 @@ export default function OwnerOrdersScreen({
           </View>
         ))}
       </Row>
+      {orders.loading && (
+        <ActivityIndicator
+          accessibilityLabel="주문 불러오는 중"
+          color={P.green}
+        />
+      )}
+      {dashboard.error && (
+        <Empty message={dashboard.error} onRetry={dashboard.reload} />
+      )}
       {(orders.error || error) && (
         <Empty message={error ?? orders.error!} onRetry={orders.reload} />
       )}
@@ -216,7 +248,7 @@ export default function OwnerOrdersScreen({
               label="픽업 준비 완료 알림 보내기"
               variant="quiet"
               loading={busy === o.id}
-              disabled={!!busy}
+              disabled={!!busy || !!o.cancellationPending}
               onPress={() => {
                 void transition(o, 'ready');
               }}
@@ -226,7 +258,7 @@ export default function OwnerOrdersScreen({
             <Button
               label="픽업 완료"
               loading={busy === o.id}
-              disabled={!!busy}
+              disabled={!!busy || !!o.cancellationPending}
               onPress={() => {
                 void transition(o, 'complete');
               }}

@@ -49,9 +49,9 @@ export type RootStackParamList = {
   Owner: undefined;
   OwnerMenus: { cafeId?: string; mode?: 'event'; refreshedAt?: number } | undefined;
   Order: { dealId: string };
-  PaymentPending: { orderId: string; paymentUrl?: string };
+  PaymentPending: { orderId: string; paymentUrl?: string; paymentRequestKey?: string };
   OrderComplete: { orderId: string };
-  PaymentFailure: { orderId?: string; reason?: string } | undefined;
+  PaymentFailure: { orderId?: string; reason?: string; paymentRequestKey?: string } | undefined;
   OwnerOrders: { cafeId?: string } | undefined;
   Events: undefined;
   OAuthLogin: {

@@ -56,7 +56,7 @@ export default function ReceiptScreen({
     navigation.navigate('ReceiptReview', {
       draft: {
         storeName: '',
-        purchasedAt: new Date(form.purchasedAt.replace(' ', 'T')).toISOString(),
+        purchasedAt: new Date(form.purchasedAt.replace(' ', 'T') + '+09:00').toISOString(),
         total: 0,
         items: [{ menuName: '', quantity: 1, unitPrice: 0, caffeineMg: null }],
         verified: false,

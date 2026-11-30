@@ -1,5 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Plus } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import type { Coupon, Purchase } from '../../app/domain';
@@ -13,6 +20,7 @@ import {
   averagePerCup,
   couponStatus,
   localDateKey,
+  koreanDateKey,
   monthCells,
   moveMonth,
   purchaseDateKey,
@@ -27,9 +35,9 @@ import {
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 type PurchaseStatistics = ReceiptRewardStatistics & { reviewCount?: number };
 const time = (value: string) => {
-  const date = new Date(value);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(
-    date.getMinutes(),
+  const date = new Date(Date.parse(value) + 9 * 3600_000);
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(
+    date.getUTCMinutes(),
   ).padStart(2, '0')}`;
 };
 
@@ -37,16 +45,17 @@ export default function CalendarScreen({
   navigation,
 }: RootStackScreenProps<'Calendar'>) {
   const now = new Date();
+  const today = koreanDateKey(now);
   const user = useSessionStore(state => state.user);
   const local = usePersonalStore(state => state.purchases);
   const removePurchase = usePersonalStore(state => state.removePurchase);
   const personalError = usePersonalStore(state => state.error);
   const hydratePersonal = usePersonalStore(state => state.hydrate);
   const [{ year, month }, setMonth] = useState({
-    year: now.getFullYear(),
-    month: now.getMonth(),
+    year: Number(today.slice(0, 4)),
+    month: Number(today.slice(5, 7)) - 1,
   });
-  const [selectedKey, setSelectedKey] = useState(localDateKey(now));
+  const [selectedKey, setSelectedKey] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());
@@ -65,13 +74,13 @@ export default function CalendarScreen({
     () =>
       [
         ...new Map(
-          [...local, ...(resource.data ?? [])].map(record => [
-            record.id,
-            record,
-          ]),
+          [
+            ...local.filter(record => record.id.startsWith('local-')),
+            ...(user ? resource.data ?? [] : []),
+          ].map(record => [record.id, record]),
         ).values(),
       ].filter(record => !deletedIds.includes(record.id)),
-    [local, resource.data, deletedIds],
+    [local, resource.data, deletedIds, user],
   );
   const stats = summarizePurchases(
     purchases.map(record => ({
@@ -101,12 +110,18 @@ export default function CalendarScreen({
   const availableCoupons = (user ? coupons.data ?? [] : []).filter(
     coupon => couponStatus(coupon) === 'available',
   ).length;
+  const couponCountLabel =
+    user && (coupons.error || coupons.loading)
+      ? '확인 필요'
+      : `${availableCoupons}장`;
   const progress = user ? receiptCouponProgress(statistics.data) : undefined;
   const couponSummary = !user
     ? '로그인하면 영수증 인증으로 쿠폰을 받아요 · 눌러서 쿠폰 보기'
     : progress === undefined
     ? '눌러서 쿠폰 보기'
-    : `다음 쿠폰까지 영수증 ${RECEIPTS_PER_COUPON - progress}회 · 눌러서 쿠폰 보기`;
+    : `다음 쿠폰까지 영수증 ${
+        RECEIPTS_PER_COUPON - progress
+      }회 · 눌러서 쿠폰 보기`;
   const cells = monthCells(year, month);
   const weeks = Array.from({ length: cells.length / 7 }, (_, index) =>
     cells.slice(index * 7, index * 7 + 7),
@@ -126,6 +141,12 @@ export default function CalendarScreen({
       ) {
         await api.delete(`/api/purchases/${encodeURIComponent(record.id)}`);
         remoteDeleted.current.add(record.id);
+      }
+      if (!record.id.startsWith('local-')) {
+        setDeletedIds(previous => [...previous, record.id]);
+        resource.reload();
+        statistics.reload();
+        return;
       }
       await removePurchase(record.id);
       setDeletedIds(previous => [...previous, record.id]);
@@ -147,18 +168,33 @@ export default function CalendarScreen({
       )}\n${purchaseSourceLabel(record)}`,
       [
         { text: '닫기', style: 'cancel' },
-        ...(record.id.startsWith('local-') && record.source === 'manual' && !record.verified ? [{
-          text: '기록 수정',
-          onPress: () => navigation.navigate('ReceiptReview', {
-            localPurchaseId: record.id,
-            draft: {
-              storeName: record.cafeName, purchasedAt: record.purchasedAt,
-              total: record.total, verified: false,
-              items: [{ menuName: record.menuName, quantity: record.quantity,
-                unitPrice: record.unitPrice, caffeineMg: record.caffeineMg }],
-            },
-          }),
-        }] : []),
+        ...(record.id.startsWith('local-') &&
+        record.source === 'manual' &&
+        !record.verified
+          ? [
+              {
+                text: '기록 수정',
+                onPress: () =>
+                  navigation.navigate('ReceiptReview', {
+                    localPurchaseId: record.id,
+                    draft: {
+                      storeName: record.cafeName,
+                      purchasedAt: record.purchasedAt,
+                      total: record.total,
+                      verified: false,
+                      items: [
+                        {
+                          menuName: record.menuName,
+                          quantity: record.quantity,
+                          unitPrice: record.unitPrice,
+                          caffeineMg: record.caffeineMg,
+                        },
+                      ],
+                    },
+                  }),
+              },
+            ]
+          : []),
         ...(record.cafeId
           ? [
               {
@@ -266,7 +302,7 @@ export default function CalendarScreen({
                 const key = localDateKey(new Date(year, month, day));
                 const dayRecords = recordsOnDate(purchases, key);
                 const isSelected = key === selectedKey;
-                const future = key > localDateKey(now);
+                const future = key > today;
                 return (
                   <Pressable
                     key={day}
@@ -304,7 +340,7 @@ export default function CalendarScreen({
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`쿠폰함, 사용 가능 쿠폰 ${availableCoupons}장. ${couponSummary}`}
+          accessibilityLabel={`쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}`}
           testID="calendar-coupon-shortcut"
           onPress={() => navigation.navigate('Coupons')}
           style={({ pressed }) => [st.couponShortcut, pressed && st.pressed]}
@@ -312,7 +348,7 @@ export default function CalendarScreen({
           <RewardAsset name="ticket" />
           <View style={[s.flex, s.gap2]}>
             <Text style={st.couponTitle}>
-              쿠폰함 · 사용 가능 쿠폰 {availableCoupons}장
+              쿠폰함 · 사용 가능 쿠폰 {couponCountLabel}
             </Text>
             <Text style={st.couponSummary}>{couponSummary}</Text>
           </View>
@@ -359,6 +395,12 @@ export default function CalendarScreen({
             {error || resource.error}
           </Text>
         )}
+        {resource.loading && (
+          <ActivityIndicator
+            accessibilityLabel="서버 구매 기록 불러오는 중"
+            color={tokens.green}
+          />
+        )}
         {resource.error && (
           <Button
             label="서버 기록 다시 불러오기"
@@ -366,7 +408,6 @@ export default function CalendarScreen({
             onPress={resource.reload}
           />
         )}
-
       </View>
     </Screen>
   );

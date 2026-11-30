@@ -1,4 +1,3 @@
-
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -27,50 +26,61 @@ type PersistedPreferenceState = Pick<
   'isCompleted' | 'preferences'
 >;
 
-export const usePreferenceStore = create<PreferenceState>()(
-  persist(
-    (set, get) => ({
-      isCompleted: false,
-      preferences: null,
-      hasHydrated: false,
+const storage = createJSONStorage<PersistedPreferenceState>(
+  () => AsyncStorage,
+)!;
+const storageName = 'coffee-station-preferences';
+let publishSavedPreferences: (value: PersistedPreferenceState) => void;
 
-      completeSetup: preferences =>
-        set({
-          isCompleted: true,
-          preferences,
-        }),
+const preferenceCreator = persist<
+  PreferenceState,
+  [],
+  [],
+  PersistedPreferenceState
+>(
+  set => ({
+    isCompleted: false,
+    preferences: null,
+    hasHydrated: false,
 
-      savePreferences: async preferences => {
-        const { isCompleted, preferences: previous } = get();
-        try {
-          await set({ isCompleted: true, preferences });
-        } catch (error) {
-          // The persist middleware applies state before writing it to AsyncStorage.
-          await Promise.resolve(set({ isCompleted, preferences: previous })).catch(() => {});
-          throw error;
-        }
-      },
-
-      resetPreferences: () =>
-        set({
-          isCompleted: false,
-          preferences: null,
-        }),
-
-      setHasHydrated: value => set({ hasHydrated: value }),
-    }),
-    {
-      name: 'coffee-station-preferences',
-      storage: createJSONStorage(() => AsyncStorage),
-
-      partialize: (state): PersistedPreferenceState => ({
-        isCompleted: state.isCompleted,
-        preferences: state.preferences,
+    completeSetup: preferences =>
+      set({
+        isCompleted: true,
+        preferences,
       }),
 
-      onRehydrateStorage: () => state => {
-        state?.setHasHydrated(true);
-      },
+    savePreferences: async preferences => {
+      const state = { isCompleted: true, preferences };
+      await storage.setItem(storageName, { state, version: 0 });
+      // Publish only after durable storage succeeds, without a second persist write.
+      publishSavedPreferences(state);
     },
-  ),
+
+    resetPreferences: () =>
+      set({
+        isCompleted: false,
+        preferences: null,
+      }),
+
+    setHasHydrated: value => set({ hasHydrated: value }),
+  }),
+  {
+    name: storageName,
+    storage,
+
+    partialize: (state): PersistedPreferenceState => ({
+      isCompleted: state.isCompleted,
+      preferences: state.preferences,
+    }),
+
+    onRehydrateStorage: () => state => {
+      state?.setHasHydrated(true);
+    },
+  },
 );
+
+const createPreferences: typeof preferenceCreator = (set, get, api) => {
+  publishSavedPreferences = set;
+  return preferenceCreator(set, get, api);
+};
+export const usePreferenceStore = create<PreferenceState>()(createPreferences);

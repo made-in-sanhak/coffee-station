@@ -66,8 +66,8 @@ export default function RecommendScreen({
     setRequest(previous => ({
       ...previous,
       budget: preferences.priceMax,
-      purposes: [...preferences.purposes],
-      tastes: [...preferences.tastes],
+      purposes: preferences.purposes.filter(value => value === '드라이브스루'),
+      tastes: preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
       travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
     }));
   }, [preferences, personalReady, onboarded]);

@@ -5,6 +5,7 @@ import { usePersonalStore } from '../src/store/personalStore';
 import RootNavigator from '../src/navigation/RootNavigator';
 import { useAuthStore } from '../src/store/authStore';
 import { usePreferenceStore } from '../src/store/preferenceStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Native stack presentation is outside Jest. Keep real navigator/store logic,
 // and inspect the route definitions and actual preference completion callbacks.
@@ -80,5 +81,39 @@ test('release launch exposes no development MVP route', async () => {
   } finally {
     if (tree) await act(() => tree!.unmount());
     (globalThis as typeof globalThis & {__DEV__: boolean}).__DEV__ = previous;
+  }
+});
+
+test.each(['save', 'skip'])('onboarding %s waits for storage and stays retryable after failure', async action => {
+  useAuthStore.getState().setSession(fixture);
+  let tree!: Renderer.ReactTestRenderer;
+  let form!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<RootNavigator />); });
+  const navigation = { replace: jest.fn(), isFocused: () => true };
+  const element = tree.root.findByProps({ name: 'Preference' }).props.children({ navigation });
+  await act(() => { form = Renderer.create(element); });
+  let rejectWrite!: (error: Error) => void;
+  const write = jest.spyOn(AsyncStorage, 'setItem').mockImplementationOnce(() =>
+    new Promise<void>((_resolve, reject) => { rejectWrite = reject; }));
+  const submit = () => action === 'skip'
+    ? form.root.findByType(PreferenceScreen).props.onSkip()
+    : form.root.findByType(PreferenceScreen).props.onStart({ brands: ['아메리카노'], size: 'Large', orderMethod: '매장 이용', cafeType: '', tastes: [] });
+  try {
+    let pending!: Promise<void>;
+    await act(async () => { pending = submit(); await Promise.resolve(); });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(usePreferenceStore.getState().isCompleted).toBe(false);
+    expect(routes(tree)[0]).toBe('Preference');
+    expect(navigation.replace).not.toHaveBeenCalled();
+    await act(async () => { rejectWrite(new Error('disk full')); await pending; });
+    expect(routes(tree)[0]).toBe('Preference');
+    expect(form.root.findByType(PreferenceScreen).props.saveError).toContain('다시 시도');
+    await act(async () => { await submit(); });
+    expect(usePreferenceStore.getState().isCompleted).toBe(true);
+    expect(routes(tree)[0]).toBe('Map');
+    expect(write).toHaveBeenCalledTimes(2);
+  } finally {
+    write.mockRestore();
+    await act(() => { form.unmount(); tree.unmount(); });
   }
 });

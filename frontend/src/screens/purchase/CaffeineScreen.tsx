@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { caffeineDailyPath, previewIntakes, saveIntakes, type CaffeineDay } from '../../api/caffeine';
 import { useResource } from '../../app/api';
 import type { Cafe, Menu } from '../../app/domain';
@@ -9,7 +9,8 @@ import { Button, Card, Empty, Field, Notice, Screen, tokens } from '../../app/ui
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useSessionStore } from '../../store/sessionStore';
 import { readableError } from '../community/socialModel';
-import { koreanLocalDateTime, makeCaffeineDraft, toCaffeineInput, type CaffeineDraft } from './caffeineDraft';
+import { makeCaffeineDraft, toCaffeineInput, type CaffeineDraft } from './caffeineDraft';
+import { useKoreanDate } from './useKoreanDate';
 
 function IntakeEditor({ draft, change, remove }: {
   draft: CaffeineDraft;
@@ -104,29 +105,8 @@ function IntakeEditor({ draft, change, remove }: {
 export default function CaffeineScreen({ navigation }: RootStackScreenProps<'Caffeine'>) {
   const loggedIn = useSessionStore(state => !!state.accessToken);
   const focused = useIsFocused();
-  const [date, setDate] = useState(() => koreanLocalDateTime().slice(0, 10));
+  const date = useKoreanDate(focused && loggedIn);
   const daily = useResource<CaffeineDay>(caffeineDailyPath, { date }, loggedIn);
-
-  useEffect(() => {
-    if (!focused || !loggedIn) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const refreshDate = () => {
-      clearTimeout(timer);
-      const now = Date.now();
-      const today = koreanLocalDateTime(now).slice(0, 10);
-      setDate(today);
-      const nextMidnight = Date.parse(today + 'T00:00:00+09:00') + 24 * 3600_000;
-      timer = setTimeout(refreshDate, nextMidnight - now);
-    };
-    refreshDate();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') refreshDate();
-    });
-    return () => {
-      clearTimeout(timer);
-      subscription.remove();
-    };
-  }, [focused, loggedIn]);
   const [message, setMessage] = useState('');
   const [drafts, setDrafts] = useState<Array<{ id: number; draft: CaffeineDraft }>>([]);
   const [unresolved, setUnresolved] = useState<string[]>([]);

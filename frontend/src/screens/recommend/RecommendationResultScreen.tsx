@@ -30,6 +30,8 @@ import {
   socialStyles as s,
 } from '../community/SocialParts';
 import { readableError } from '../community/socialModel';
+import { koreanLocalDateTime } from '../purchase/caffeineDraft';
+import { useKoreanDate } from '../purchase/useKoreanDate';
 import { recommendationHeading, requestLabels } from './recommendModel';
 import { toProductConditions } from './recommendContract';
 
@@ -42,7 +44,8 @@ function MenuCaffeine({ menuId, onDecaf }: { menuId: string; onDecaf?: () => voi
     setError(null);
     setAssessment(null);
     try {
-      setAssessment(await assessMenuCaffeine(menuId));
+      const response = await assessMenuCaffeine(menuId);
+      if (response.date === koreanLocalDateTime().slice(0, 10)) setAssessment(response);
     } catch (reason) {
       setError(readableError(reason));
     } finally {
@@ -77,6 +80,7 @@ export default function RecommendationResultScreen({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const account = useSessionStore(state => state.user?.id);
+  const date = useKoreanDate(!!account);
   const { request } = route.params;
   const requestKey = JSON.stringify(route.params.request);
 
@@ -253,7 +257,7 @@ export default function RecommendationResultScreen({
                 </View>
               )}
               {account && item.matchedMenu && (
-                <MenuCaffeine key={`${account}:${item.matchedMenu.id}`} menuId={item.matchedMenu.id}
+                <MenuCaffeine key={`${account}:${item.matchedMenu.id}:${date}`} menuId={item.matchedMenu.id}
                   onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(true)} />
               )}
               {index === 0 && (

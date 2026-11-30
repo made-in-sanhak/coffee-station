@@ -121,7 +121,8 @@ export default function ReceiptReviewScreen({
       }
       if (localPurchaseId) await updateLocalPurchase(records[0]);
       else await addPurchases(records);
-      navigation.replace('Calendar');
+      if (localPurchaseId) navigation.goBack();
+      else navigation.replace('Calendar');
     } catch (cause) {
       setError(
         cause instanceof Error

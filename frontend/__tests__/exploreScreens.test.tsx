@@ -534,6 +534,9 @@ test('completed preferences apply the saved size and refresh map prices when the
     expect(JSON.stringify(tree.toJSON())).toContain('3,500');
     await act(() => usePersonalStore.setState({ preferences: { ...DEFAULT_PREFERENCES, menus: ['아이스 아메리카노'], sizes: ['Regular'] } }));
     expect(JSON.stringify(tree.toJSON())).toContain('2,500');
+    await act(() => byLabel(tree, '전체 사이즈').props.onPress());
+    await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
+    expect(tree.root.findAll(node => node.props.label === '전체 사이즈' && node.props.selected === true).length).toBeGreaterThan(0);
   } finally { await act(() => tree.unmount()); }
 });
 

@@ -285,6 +285,9 @@ test('saved preferences preselect recommendation chips and later edits retain th
   const selected = () => tree.root.findAllByType(Chip).filter(node => node.props.selected).map(node => node.props.label);
   expect(selected()).toEqual(['5천원 이하', '디카페인', '차로 10분']);
   await act(() => input().props.onChangeText('입력 중인 문장'));
+  await act(() => tree.root.findAllByType(Chip).find(node => node.props.label === '3천원 이하')!.props.onPress());
+  await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
+  expect(selected()).toContain('3천원 이하');
   await act(() => usePersonalStore.setState({ preferences: {
     ...DEFAULT_PREFERENCES, priceMax: 3000, purposes: ['테이크아웃'], tastes: ['우유 들어간'],
   } }));

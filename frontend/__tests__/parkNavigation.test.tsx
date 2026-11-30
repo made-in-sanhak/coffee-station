@@ -6,6 +6,7 @@ import RootNavigator from '../src/navigation/RootNavigator';
 import { useAuthStore } from '../src/store/authStore';
 import { usePreferenceStore } from '../src/store/preferenceStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import ParkPreferencesRoute from '../src/integration/ParkPreferencesRoute';
 
 // Native stack presentation is outside Jest. Keep real navigator/store logic,
 // and inspect the route definitions and actual preference completion callbacks.
@@ -19,6 +20,21 @@ jest.mock('@react-navigation/native-stack', () => ({
 const fixture = { accessToken: 'mock-access-token', refreshToken: 'mock-refresh-token',
   user: { id: 1, nickname: '미리보기', profileImageUrl: null } };
 const routes = (tree: Renderer.ReactTestRenderer) => tree.root.findAll(node => typeof node.props.name === 'string').map(node => node.props.name);
+
+test('skip succeeds without reading or overwriting inaccessible personal records', async () => {
+  const hydrate = jest.spyOn(usePersonalStore.getState(), 'hydrate').mockRejectedValue(new Error('corrupt'));
+  const save = jest.spyOn(usePersonalStore.getState(), 'setPreferences').mockRejectedValue(new Error('unreadable'));
+  usePersonalStore.setState({ hydrated: false });
+  const navigation = { replace: jest.fn(), goBack: jest.fn(), isFocused: () => true };
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => { tree = Renderer.create(<ParkPreferencesRoute navigation={navigation} onboarding />); });
+    await act(async () => tree.root.findByType(PreferenceScreen).props.onSkip());
+    expect(hydrate).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(navigation.replace).toHaveBeenCalledWith('Map');
+  } finally { hydrate.mockRestore(); save.mockRestore(); await act(() => tree.unmount()); }
+});
 jest.mock('../src/app/native', () => ({ native: { secureGet: jest.fn(async () => null), secureSet: jest.fn(async () => {}) } }));
 
 beforeEach(() => {

@@ -53,6 +53,7 @@ export default function RecommendScreen({
   const recording = useRef(false);
   const submitting = useRef(false);
   const inputVersion = useRef(0);
+  const appliedPreferences = useRef<string | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -61,6 +62,9 @@ export default function RecommendScreen({
   }, []);
   useEffect(() => {
     if (!personalReady || !onboarded) return;
+    const signature = JSON.stringify(preferences);
+    if (appliedPreferences.current === signature) return;
+    appliedPreferences.current = signature;
     setProposal(null);
     inputVersion.current++;
     setRequest(previous => ({

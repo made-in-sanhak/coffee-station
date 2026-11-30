@@ -7,6 +7,7 @@ import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
 import { id, integer, object } from "../community/validation";
+import { menuCaffeineMgSql } from "../caffeine/menuCaffeine";
 import { getCafe, getCafeMenus } from "../cafes/directory";
 import {
   menuInput,
@@ -30,10 +31,12 @@ async function owned(db: Db, cafeId: string, userId: number, lock = false) {
 }
 const menuColumns = `CAST(p.price_id AS CHAR) id,CAST(p.cafe_id AS CHAR) cafeId,CAST(p.menu_id AS CHAR) menu_id,
   p.size,p.option_name,p.price,p.sale_status,p.source,m.standard_name,m.category,m.is_decaf,m.has_milk,
-  m.caffeine_regular_mg,m.caffeine_large_mg,m.caffeine_source,CAST(m.brand_id AS CHAR) brand_id`;
+  m.caffeine_regular_mg,m.caffeine_large_mg,m.caffeine_source,CAST(m.brand_id AS CHAR) brand_id,
+  ${menuCaffeineMgSql} AS caffeine_mg`;
 async function menuRow(db: Db, priceId: string, lock = false) {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT ${menuColumns} FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
+    LEFT JOIN menu_option_caffeine n ON n.price_id=p.price_id
     WHERE p.price_id=?${lock ? " FOR UPDATE" : ""}`,
     [priceId]
   );
@@ -100,6 +103,7 @@ async function insertDefinition(
 ) {
   const menuId = String(randomInt(1, 2 ** 47 - 1));
   const large = sizeKey(input.size) === "large";
+  const legacyCaffeine = Number.isInteger(input.caffeineMg) ? input.caffeineMg : null;
   await conn.execute(
     `INSERT INTO menus(menu_id,brand_id,standard_name,category,is_decaf,has_milk,
     caffeine_regular_mg,caffeine_large_mg,caffeine_source) VALUES(?,?,?,?,?,?,?,?,?)`,
@@ -110,12 +114,21 @@ async function insertDefinition(
       input.category,
       input.decaf ? 1 : 0,
       previous ? Number(previous.has_milk) : 0,
-      large ? (previous?.caffeine_regular_mg == null ? null : Number(previous.caffeine_regular_mg)) : input.caffeineMg,
-      large ? input.caffeineMg : (previous?.caffeine_large_mg == null ? null : Number(previous.caffeine_large_mg)),
+      large ? (previous?.caffeine_regular_mg == null ? null : Number(previous.caffeine_regular_mg)) : legacyCaffeine,
+      large ? legacyCaffeine : (previous?.caffeine_large_mg == null ? null : Number(previous.caffeine_large_mg)),
       "OWNER",
     ]
   );
   return menuId;
+}
+
+async function writeOptionCaffeine(conn: PoolConnection, priceId: string, caffeineMg: number | null) {
+  await conn.execute(
+    `INSERT INTO menu_option_caffeine(price_id,caffeine_mg,serving_ml,source_url,verified_at)
+     VALUES(?,?,NULL,NULL,CURRENT_DATE)
+     ON DUPLICATE KEY UPDATE caffeine_mg=?,serving_ml=NULL,source_url=NULL,verified_at=CURRENT_DATE`,
+    [priceId, caffeineMg, caffeineMg]
+  );
 }
 
 export async function priceRequests(
@@ -211,6 +224,7 @@ router.post("/cafes/:cafeId/menus", requireAuth, body, async (req, res) => {
         input.available ? "ON_SALE" : "SOLD_OUT",
       ]
     );
+    if (input.caffeineMg !== null) await writeOptionCaffeine(conn, priceId, input.caffeineMg);
     await audit(
       conn,
       cafeId,
@@ -257,10 +271,10 @@ router.patch("/menus/:priceId", requireAuth, body, async (req, res) => {
       );
     const input = menuInput(values, current);
     const identityChanged =
-      nameKey(input.name) !== nameKey(String(current.standard_name)) ||
+      nameKey(input.name) !== nameKey(String(current.standard_name).replace(/^(?:아이스\s+|디카페인\s*)+/, "")) ||
       input.decaf !== Boolean(Number(current.is_decaf)) ||
-      sizeKey(input.size) !== sizeKey(String(current.size)) ||
-      input.temperature !== String(current.option_name);
+      sizeKey(input.size) !== sizeKey(String(current.size).trim()) ||
+      input.temperature !== String(current.option_name).trim().toUpperCase();
     if (identityChanged) {
       await noDuplicate(conn, cafeId, input, priceId);
       await conn.execute(
@@ -301,6 +315,10 @@ router.patch("/menus/:priceId", requireAuth, body, async (req, res) => {
         cafeId,
       ]
     );
+    const suppliedCaffeine = values.caffeineMg !== undefined;
+    if (identityChanged || (suppliedCaffeine && input.caffeineMg !== current.caffeine_mg)) {
+      await writeOptionCaffeine(conn, priceId, suppliedCaffeine ? input.caffeineMg : null);
+    }
     await audit(
       conn,
       cafeId,

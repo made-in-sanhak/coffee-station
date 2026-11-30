@@ -31,7 +31,7 @@ test('chip search needs no proposal and chat confirmation uses the signed condit
       latitude: '37.62', longitude: '126.83', rating_avg: '0', review_count: 0,
       has_drive_thru: 0, price_id: '101', menu_name: '디카페인 아메리카노',
       category: 'COFFEE', size: '기본', option_name: 'ICE',
-      price: 3000, source: 'DEMO', price_scope: 'STORE', option_rank: 1,
+      price: 3000, source: 'DEMO', price_scope: 'STORE', option_rank: 1, caffeine_mg: 5,
     }]];
   };
   const server = app.listen(0, '127.0.0.1');
@@ -44,7 +44,9 @@ test('chip search needs no proposal and chat confirmation uses the signed condit
       body: JSON.stringify(body),
     });
 
-    assert.equal((await post('/search', { conditions: { maxPrice: 3000 } })).status, 200);
+    const search = await post('/search', { conditions: { maxPrice: 3000 } });
+    assert.equal(search.status, 200);
+    assert.equal((await search.json()).data.items[0].matchedMenu.caffeineMg, 5);
     assert.equal(geminiCalls, 0);
     const prepared = await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' });
     assert.equal(prepared.status, 200);

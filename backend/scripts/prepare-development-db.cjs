@@ -174,11 +174,17 @@ async function prepareDevelopmentDatabase({
     const base = await file('schema.sql'),
       community = await file('migrations/006_community_schema.sql');
     const prices = seed ? await file('seeds/haengsin.sql') : '';
+    const caffeineOptions = seed ? await file('seeds/haengsin_caffeine.sql') : '';
     const reviews = await file('seeds/haengsin_reviews.sql'),
       importSql = await file('migrations/003_import_generated_reviews.sql');
     const baseId = 'dev-base-v1',
       communityId = '006_community_schema',
+      caffeineId = '007_caffeine_intakes',
+      menuCaffeineId = '008_menu_option_caffeine',
+      ownerCaffeineId = '010_owner_option_caffeine',
+      quotaId = '001_recommendation_quota',
       priceId = 'dev-haengsin-' + digest(prices),
+      caffeineOptionsId = 'dev-caffeine-options-' + digest(caffeineOptions),
       reviewId = 'dev-reviews-' + digest(prices + reviews + importSql);
     const authReady = await authMigrationApplied(conn);
     const seen = async id =>
@@ -203,6 +209,13 @@ async function prepareDevelopmentDatabase({
       baseTables.some(t => !initial.has(t)) || !(await seen(baseId));
     const needsCommunity =
       featureTables.some(t => !initial.has(t)) || !(await seen(communityId));
+    const caffeineTables = ['caffeine_intakes', 'caffeine_intake_batches'];
+    const needsCaffeine = caffeineTables.some(t => !initial.has(t)) || !(await seen(caffeineId));
+    const menuCaffeineTable = 'menu_option_caffeine';
+    const needsMenuCaffeine = !initial.has(menuCaffeineTable) || !(await seen(menuCaffeineId));
+    const needsOwnerCaffeine = needsMenuCaffeine || !(await seen(ownerCaffeineId));
+    const quotaTables = ['recommendation_quota_users', 'recommendation_quota_attempts'];
+    const needsQuota = quotaTables.some(t => !initial.has(t)) || !(await seen(quotaId));
     const ownerId = '007_owner_invites';
     const needsOwner = !initial.has('owner_invites') || !initial.has('owner_invite_attempts') || !(await seen(ownerId));
     const managementId = '008_owner_management';
@@ -211,17 +224,23 @@ async function prepareDevelopmentDatabase({
     const needsMeetups = !initial.has('meetups') || !initial.has('meetup_members') || !initial.has('meetup_messages') || !(await seen(meetupId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
+    const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
     const importId = 'dev-import-' + digest(importSql),
       needsImport = !seed && !(await seen(importId));
     if (
       original.length &&
       (needsBase ||
         needsCommunity ||
+        needsCaffeine ||
+        needsMenuCaffeine ||
+        needsOwnerCaffeine ||
+        needsQuota ||
         needsOwner ||
         needsManagement ||
         needsMeetups ||
         !authReady ||
         needsPrices ||
+        needsCaffeineOptions ||
         needsReviews ||
         needsImport)
     ) {
@@ -251,6 +270,10 @@ async function prepareDevelopmentDatabase({
       log('DB 적용: 005_unified_auth');
     }
     await run(communityId, community, needsCommunity);
+    if (needsCaffeine) await run(caffeineId, await file('migrations/' + caffeineId + '.sql'));
+    if (needsMenuCaffeine) await run(menuCaffeineId, await file('migrations/' + menuCaffeineId + '.sql'));
+    if (needsOwnerCaffeine) await run(ownerCaffeineId, await file('migrations/' + ownerCaffeineId + '.sql'));
+    if (needsQuota) await run(quotaId, await file('migrations/' + quotaId + '.sql'));
     await run(ownerId, await file('migrations/007_owner_invites.sql'), needsOwner);
     await run(managementId, await file('migrations/008_owner_management.sql'), needsManagement);
     await run(meetupId, await file('migrations/009_meetups.sql'), needsMeetups);
@@ -259,13 +282,14 @@ async function prepareDevelopmentDatabase({
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,
       needsPrices,
     );
+    await run(caffeineOptionsId, caffeineOptions, needsCaffeineOptions);
     if (needsReviews) {
       await conn.query(await file('migrations/001_generated_reviews.sql'));
       await conn.query(reviews);
       await run(reviewId, importSql);
     } else if (needsImport) await run(importId, importSql);
     const existing = new Set(await tables(conn));
-    for (const name of [...baseTables, ...featureTables, 'auth_login_flows'])
+    for (const name of [...baseTables, ...featureTables, ...caffeineTables, menuCaffeineTable, ...quotaTables, 'auth_login_flows'])
       if (!existing.has(name))
         throw new Error('필수 기능 테이블 누락: ' + name);
     const [counts] = await conn.query(

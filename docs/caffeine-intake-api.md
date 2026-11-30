@@ -83,7 +83,7 @@
 
 ## 4. 구현 순서와 완료 기준
 
-로컬 `npm.cmd run dev`는 섭취 기록과 AI 호출 제한 테이블을 적용한다. 별도로 DB를 관리하는 환경에서는 [섭취 기록 마이그레이션](../backend/sql/migrations/007_caffeine_intakes.sql)과 [AI 호출 제한 마이그레이션](../backend/sql/migrations/001_recommendation_quota.sql)을 적용한다. 자연어 미리보기는 `EXTRACTION_MODE=gemini`에서 기존 Gemini 키·모델을 사용한다. 기본 모드에서는 직접 입력 안내를 반환한다.
+로컬 `npm.cmd run dev`는 섭취 기록, 메뉴별 함량, AI 호출 제한을 적용한다. 수동으로 구성하는 DB는 [메뉴 함량 마이그레이션과 시드 실행 순서](../backend/sql/migrations/README.md#메뉴-옵션별-카페인-008-010)를 따른다. 별도로 DB를 관리하는 환경에서는 [섭취 기록 마이그레이션](../backend/sql/migrations/007_caffeine_intakes.sql)과 [AI 호출 제한 마이그레이션](../backend/sql/migrations/001_recommendation_quota.sql)을 적용한다. 자연어 미리보기는 `EXTRACTION_MODE=gemini`에서 기존 Gemini 키·모델을 사용한다. 기본 모드에서는 직접 입력 안내를 반환한다.
 
 | 순서 | 작업 | 완료 기준 |
 | --- | --- | --- |

@@ -271,12 +271,14 @@ export function Button({
 export function Chip({
   label,
   selected,
+  disabled = false,
   onPress,
   style,
   testID,
 }: {
   label: string;
   selected?: boolean;
+  disabled?: boolean;
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -285,8 +287,9 @@ export function Chip({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ selected: !!selected }}
-      onPress={onPress}
+      accessibilityState={{ selected: !!selected, disabled }}
+      disabled={disabled}
+      onPress={disabled ? undefined : onPress}
       style={[styles.chip, selected && styles.selectedChip, style]}
     >
       <Text style={[styles.chipLabel, selected && styles.selectedChipLabel]}>

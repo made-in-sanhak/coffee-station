@@ -65,6 +65,9 @@ export default function OrderScreen({
   const attempt = useRef<PaymentAttempt>({}),
     key = useRef<string | null>(null),
     working = useRef(false);
+  const [recovery, setRecovery] = useState<{ quote: OrderQuote; deal: Deal }>();
+  const editingLocked = busy || !!recovery;
+  const canEdit = () => !working.current && !attempt.current.input;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -78,7 +81,7 @@ export default function OrderScreen({
         quantity,
         couponId: coupon?.id,
       }),
-    enabled: !!deal.data && !!token,
+    enabled: !!deal.data && !!token && !recovery,
     retry: false,
   });
   const valid =
@@ -87,17 +90,16 @@ export default function OrderScreen({
     Date.parse(deal.data.startsAt) <= now &&
     Date.parse(deal.data.endsAt) > now;
   async function pay() {
+    const confirmedQuote = recovery?.quote ?? quote.data;
     if (
       !terms ||
       !token ||
       !account ||
       !privacy ||
-      !quote.data ||
-      quote.data.paymentAvailable === false ||
-      quote.isFetching ||
-      !!quote.error ||
-      !!deal.error ||
-      !valid ||
+      !confirmedQuote ||
+      confirmedQuote.paymentAvailable === false ||
+      (!recovery &&
+        (quote.isFetching || !!quote.error || !!deal.error || !valid)) ||
       working.current
     )
       return;
@@ -106,10 +108,12 @@ export default function OrderScreen({
     setError(null);
     try {
       key.current ??= await native.randomHex(20);
+      if (!recovery)
+        setRecovery({ quote: { ...confirmedQuote }, deal: { ...deal.data! } });
       const result = await beginPayment(api, attempt.current, {
         dealId,
         quantity,
-        expectedTotal: quote.data.total,
+        expectedTotal: confirmedQuote.total,
         couponId: coupon?.id,
         idempotencyKey: key.current,
         termsAccepted: true,
@@ -134,9 +138,11 @@ export default function OrderScreen({
         });
       else {
         setError(message);
+        if (!attempt.current.input) setRecovery(undefined);
         if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
           // This create request was rejected before reserving stock.
           attempt.current = {};
+          setRecovery(undefined);
           key.current = null;
           setTerms(false);
           setPrivacy(false);
@@ -149,7 +155,7 @@ export default function OrderScreen({
       setBusy(false);
     }
   }
-  if (!deal.data)
+  if (!deal.data && !recovery)
     return (
       <Screen navigation={navigation} title="주문하기">
         {deal.loading ? (
@@ -162,8 +168,8 @@ export default function OrderScreen({
         )}
       </Screen>
     );
-  const d = deal.data,
-    q = quote.data;
+  const d = recovery?.deal ?? deal.data!,
+    q = recovery?.quote ?? quote.data;
   const original = q?.originalSubtotal ?? d.originalPrice * quantity;
   const dealDiscount =
     q?.dealDiscount ?? Math.max(0, (d.originalPrice - d.price) * quantity);
@@ -177,6 +183,14 @@ export default function OrderScreen({
       contentStyle={{ paddingTop: 8, gap: 12 }}
     >
       <ClockBanner endsAt={d.endsAt} />
+      {recovery && (
+        <Txt size={13} color={P.muted}>
+          기존 주문 {quantity}개 · {formatMoney(recovery.quote.total)}의 처리
+          결과를 확인하고 있어요. 중복 주문을 막기 위해
+          수량·픽업·요청사항·쿠폰을 고정했어요. 아래 버튼으로 같은 주문을 다시
+          확인해 주세요.
+        </Txt>
+      )}
       {deal.error && <Empty message={deal.error} onRetry={deal.reload} />}
       {!token && (
         <Button
@@ -184,7 +198,7 @@ export default function OrderScreen({
           onPress={() => navigation.navigate('Login')}
         />
       )}
-      {!valid && (
+      {!recovery && !valid && (
         <Empty message="판매가 종료되었거나 재고가 부족한 타임딜이에요." />
       )}
       <Card>
@@ -214,7 +228,10 @@ export default function OrderScreen({
                 key={value}
                 label={value === 10 ? '바로 (약 10분)' : `${value}분 후`}
                 selected={pickupMinutes === value}
-                onPress={() => setPickup(value)}
+                disabled={editingLocked}
+                onPress={() => {
+                  if (canEdit()) setPickup(value);
+                }}
               />
             ))}
           </Row>
@@ -255,8 +272,10 @@ export default function OrderScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="수량 줄이기"
-              disabled={quantity <= 1}
-              onPress={() => setQuantity(v => Math.max(1, v - 1))}
+              disabled={editingLocked || quantity <= 1}
+              onPress={() => {
+                if (canEdit()) setQuantity(v => Math.max(1, v - 1));
+              }}
               style={styles.step}
             >
               <Txt>−</Txt>
@@ -267,8 +286,10 @@ export default function OrderScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="수량 늘리기"
-              disabled={quantity >= Math.min(d.stock, 20)}
-              onPress={() => setQuantity(v => Math.min(d.stock, 20, v + 1))}
+              disabled={editingLocked || quantity >= Math.min(d.stock, 20)}
+              onPress={() => {
+                if (canEdit()) setQuantity(v => Math.min(d.stock, 20, v + 1));
+              }}
               style={styles.step}
             >
               <Txt>+</Txt>
@@ -282,7 +303,10 @@ export default function OrderScreen({
             placeholder="예) 얼음 적게, 포크 2개 주세요"
             placeholderTextColor={P.muted}
             value={requestNote}
-            onChangeText={setNote}
+            editable={!editingLocked}
+            onChangeText={value => {
+              if (canEdit()) setNote(value);
+            }}
             maxLength={300}
             style={styles.note}
           />
@@ -291,7 +315,10 @@ export default function OrderScreen({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="쿠폰 선택"
-        onPress={() => setCouponOpen(true)}
+        disabled={editingLocked}
+        onPress={() => {
+          if (canEdit()) setCouponOpen(true);
+        }}
       >
         <Card>
           <Row>
@@ -325,7 +352,7 @@ export default function OrderScreen({
               {total}
             </Txt>
           </Row>
-          {quote.error && (
+          {!recovery && quote.error && (
             <Empty
               message={quote.error.message}
               onRetry={() => {
@@ -397,7 +424,11 @@ export default function OrderScreen({
         </Txt>
       )}
       <Button
-        label={`카카오페이로 ${total} 결제하기`}
+        label={
+          recovery
+            ? `카카오페이로 ${total} 기존 주문 다시 확인`
+            : `카카오페이로 ${total} 결제하기`
+        }
         variant="kakao"
         disabled={
           !token ||
@@ -405,10 +436,8 @@ export default function OrderScreen({
           !privacy ||
           !q ||
           q.paymentAvailable === false ||
-          quote.isFetching ||
-          !!quote.error ||
-          !!deal.error ||
-          !valid ||
+          (!recovery &&
+            (quote.isFetching || !!quote.error || !!deal.error || !valid)) ||
           busy
         }
         loading={busy}
@@ -435,7 +464,9 @@ export default function OrderScreen({
                 <Button
                   label="쿠폰 적용 안 함"
                   variant="outline"
+                  disabled={editingLocked}
                   onPress={() => {
+                    if (!canEdit()) return;
                     setCoupon(undefined);
                     setCouponOpen(false);
                   }}
@@ -466,7 +497,9 @@ export default function OrderScreen({
                         key={c.id}
                         label={c.title}
                         variant="outline"
+                        disabled={editingLocked}
                         onPress={() => {
+                          if (!canEdit()) return;
                           setCoupon(c);
                           setCouponOpen(false);
                         }}

@@ -60,9 +60,13 @@ KAKAOPAY_CALLBACK_BASE_URL=https://결제복귀용_등록도메인
 
 공식 규격: [온라인 결제](https://developers.kakaopay.com/docs/payment/online/common), [단건 결제](https://developers.kakaopay.com/docs/payment/online/single-payment), [주문 조회](https://developers.kakaopay.com/docs/payment/online/payment-detail), [결제 취소](https://developers.kakaopay.com/docs/payment/online/cancellation).
 
-최종 확인: 프런트 56 suites / 323 tests 통과, 백엔드 기본 131 tests 통과(환경 의존 11개 제외), 별도 MySQL 주문·결제 테스트 14개 통과, 기존 점주 관리·초대 통합 검사 통과. Android debug 빌드·설치 성공. 에뮬레이터 화면 확인은 사용자가 직접 진행한다.
+최종 확인: 프런트 56 suites / 324 tests 통과, 백엔드 기본 131 tests 통과(환경 의존 11개 제외), 별도 MySQL 주문·결제 테스트 14개 통과, 기존 점주 관리·초대 통합 검사 통과. Android debug 빌드·설치 성공. 에뮬레이터 화면 확인은 사용자가 직접 진행한다.
 
 ## PR #63 리뷰 반영
 - 승인 응답 유실 → 만료 시 AUTH_PASSWORD → 늦은 SUCCESS_PAYMENT 순서를 통합 검증했다. 미확정 상태는 계속 추적하고 최종 성공은 전액 환불하며, 반복 작업자·콜백에서 환불과 재고 복원이 중복되지 않는다. 최종 실패도 한 번만 재고를 복원한다.
 - 견적 2,500원 → 판매가 2,900원 변경 → 기존 견적으로 주문 시 재고 예약·주문 생성 없이 409를 반환한다. 새 금액 확인·재동의 후 주문하며, 이후 가격이 다시 바뀌어도 기존 요청 키는 원래 주문을 복구한다. 앱의 주문 생성 응답 유실 재시도도 원래 견적과 요청 키를 유지한다.
-- 검증: 프런트 타입 검사 및 56 suites / 323 tests, 백엔드 기본 131 tests(환경 의존 11개 제외), 별도 임시 MySQL 통합 14 tests 통과. 실제 결제사 호출은 하지 않았다.
+- 검증: 프런트 타입 검사 및 56 suites / 324 tests, 백엔드 기본 131 tests(환경 의존 11개 제외), 별도 임시 MySQL 통합 14 tests 통과. 실제 결제사 호출은 하지 않았다.
+
+## 주문 복구 화면 리뷰 반영
+주문 생성 응답이 불확실한 동안 최초 견적과 매장 정보를 화면에 고정하고 수량·픽업·요청사항·쿠폰 편집을 막는다. 결제 버튼은 최초 금액과 기존 주문 재확인임을 표시한다. 조회 캐시가 갱신돼도 화면과 요청은 원래 주문을 유지한다. 생성이 명확히 거절된 400/409일 때만 고정을 해제하고 새 금액 확인·재동의 흐름으로 돌아간다.
+회귀 검증: 생성 응답 유실 전후 편집 차단, 2개로 변경 시도, 견적 캐시 5,000원 갱신 시 최초 1개·2,500원 표시 유지, 같은 요청·키로 주문 복구 및 결제 준비. 백엔드 변경은 없다.

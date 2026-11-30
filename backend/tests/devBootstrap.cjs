@@ -253,12 +253,46 @@ test(
       assert.equal(dailyResponse.status, 200);
       const { data: daily } = await dailyResponse.json();
       assert.equal(daily.knownCaffeineMg, 656);
+      assert.equal(daily.remainingCaffeineMg, 0);
+      assert.equal(daily.overReferenceMg, 256);
       assert.equal(daily.unknownCount, 1);
       assert.equal(daily.items.length, 4);
       const [[storedIntakes]] = await conn.query(
         "SELECT COUNT(*) AS n FROM caffeine_intakes WHERE user_id = 999 AND consumed_on = '2026-11-30'",
       );
       assert.equal(Number(storedIntakes.n), 4);
+      const assessmentDate = '2026-12-01';
+      const baseline = await fetch(url + '/api/caffeine/intakes/batch', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          idempotencyKey: 'paik-caffeine-assessment',
+          items: batch.items.slice(0, 2).map(item => ({ ...item, consumedAt: assessmentDate + 'T00:00:00+09:00' })),
+        }),
+      });
+      assert.equal(baseline.status, 200);
+      const assess = async menuId => {
+        const response = await fetch(url + '/api/caffeine/assessment?date=' + assessmentDate + '&menuId=' + menuId, { headers });
+        assert.equal(response.status, 200);
+        return (await response.json()).data;
+      };
+      const warning = await assess(batch.items[2].menuId);
+      assert.equal(warning.knownCaffeineMg, 363);
+      assert.equal(warning.remainingCaffeineMg, 37);
+      assert.equal(warning.projectedCaffeineMg, 656);
+      assert.equal(warning.status, 'ABOVE_REFERENCE');
+      const recommendations = await fetch(url + '/api/recommendations/search', {
+        method: 'POST', headers, body: JSON.stringify({ conditions: { ...warning.recommendationConditions, knownCaffeineOnly: true } }),
+      });
+      assert.equal(recommendations.status, 200);
+      const decafItems = (await recommendations.json()).data.items;
+      assert.ok(decafItems.length > 0);
+      assert.ok(decafItems.every(item => typeof item.matchedMenu.caffeineMg === 'number'));
+      const decafIce = paikMenus.find(m => m.name === '디카페인 아메리카노' && m.size === 'Regular' && m.temperature === 'ICE');
+      const alternative = await assess(decafIce.id);
+      assert.equal(alternative.projectedCaffeineMg, 364.2);
+      assert.equal(alternative.status, 'BELOW_REFERENCE');
+      const afterAssessment = await fetch(url + '/api/caffeine/daily?date=' + assessmentDate, { headers });
+      assert.equal((await afterAssessment.json()).data.items.length, 2);
       await conn.query(
         "INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content) VALUES('manual-review',9001,999,'user-content',4,'KEEP ME')",
       );
@@ -312,24 +346,25 @@ test(
         "SELECT COALESCE(MAX(menu_id), 0) + 1 id FROM menus",
       );
       const legacyId = legacy[0].id;
+      const legacyName = '디카페인 기존 함량 테스트';
       await conn.execute(
-        "INSERT INTO menus (menu_id, standard_name, category, caffeine_regular_mg, caffeine_large_mg) VALUES (?, 'Legacy caffeine fixture', 'COFFEE', 100, 200)",
-        [legacyId],
+        "INSERT INTO menus (menu_id, standard_name, category, is_decaf, caffeine_regular_mg, caffeine_large_mg) VALUES (?, ?, 'DECAF', 1, 4, 7)",
+        [legacyId, legacyName],
       );
       await conn.execute(
         `INSERT INTO menu_prices (price_id, cafe_id, menu_id, size, option_name, price, source, verified_at)
-         SELECT ids.max_id + sizes.offset_id, 9007, ?, sizes.size, 'ICE', 2000, 'DEMO', CURRENT_DATE()
+         SELECT ids.max_id + sizes.offset_id, 9007, ?, sizes.size, 'ICE', 1, 'DEMO', CURRENT_DATE()
          FROM (SELECT MAX(price_id) max_id FROM menu_prices) ids
          CROSS JOIN (SELECT 1 offset_id, 'Tall' size UNION ALL SELECT 2, 'Jumbo' UNION ALL SELECT 3, ' Large ') sizes`,
         [legacyId],
       );
       const updatedMenus = (await (await fetch(url + '/api/cafes/9007/menus')).json()).data;
       const legacyOptions = ['Tall', 'Jumbo', ' Large '].map(size => {
-        const menu = updatedMenus.find(m => m.name === 'Legacy caffeine fixture' && m.size === size);
+        const menu = updatedMenus.find(m => m.name === legacyName && m.size === size);
         assert.ok(menu, size);
         return menu;
       });
-      assert.deepEqual(legacyOptions.map(menu => menu.caffeineMg), [null, null, 200]);
+      assert.deepEqual(legacyOptions.map(menu => menu.caffeineMg), [null, null, 7]);
       const legacySaved = await fetch(url + '/api/caffeine/intakes/batch', {
         method: 'POST', headers, body: JSON.stringify({
           idempotencyKey: 'legacy-size-fallback', items: legacyOptions.map(menu => ({
@@ -341,6 +376,24 @@ test(
       assert.equal(legacySaved.status, 200);
       const legacyIntakes = (await legacySaved.json()).data;
       assert.deepEqual(legacyIntakes.map(item => item.caffeineMg), legacyOptions.map(menu => menu.caffeineMg));
+      const largeOption = legacyOptions[2];
+      const knownDecaf = async () => {
+        const response = await fetch(url + '/api/recommendations/search', {
+          method: 'POST', headers,
+          body: JSON.stringify({ conditions: { maxPrice: 1, tastes: ['DECAF'], knownCaffeineOnly: true } }),
+        });
+        assert.equal(response.status, 200);
+        const { data } = await response.json();
+        return data.items.map(({ matchedMenu }) => [matchedMenu.id, matchedMenu.caffeineMg]);
+      };
+      assert.deepEqual(await knownDecaf(), [[largeOption.id, 7]]);
+      await conn.execute(
+        'INSERT INTO menu_option_caffeine (price_id, caffeine_mg, verified_at) VALUES (?, NULL, CURRENT_DATE())',
+        [largeOption.id],
+      );
+      assert.deepEqual(await knownDecaf(), []);
+      await conn.execute('UPDATE menu_option_caffeine SET caffeine_mg = 0 WHERE price_id = ?', [largeOption.id]);
+      assert.deepEqual(await knownDecaf(), [[largeOption.id, 0]]);
       // Recreate the upgrade state with the price seed already recorded and no official caffeine rows.
       const editedPriceId = batch.items[1].menuId;
       await conn.query('DELETE FROM menu_option_caffeine WHERE source_url IS NOT NULL');

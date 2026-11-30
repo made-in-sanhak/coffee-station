@@ -178,6 +178,47 @@ test('recommendation failure offers retry and never invents cafe results', async
   await act(() => tree!.unmount());
 });
 
+test('a recommendation shows the caffeine warning and decaf option until Korean midnight', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-11-30T23:59:59+09:00'));
+  useSessionStore.setState({
+    accessToken: 'test-session',
+    user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
+  });
+  jest.mocked(api.post).mockResolvedValueOnce({ mode: 'rules', items: [{
+    cafe: { id: '9007', name: '빽다방 행신역점' }, reasons: [],
+    matchedMenu: { id: '102', name: '빽사이즈 아메리카노', price: 3000 },
+  }] });
+  const assessment = {
+    date: '2026-11-30',
+    projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
+    unknownCount: 1, recommendationConditions: { tastes: ['DECAF'] },
+  };
+  jest.mocked(api.get).mockResolvedValueOnce(assessment);
+  const push = jest.fn();
+  const props = { ...recommendationProps, navigation: { ...recommendationProps.navigation, push } };
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+    await act(async () => button(tree, '예상 카페인 확인').props.onPress());
+    expect(api.get).toHaveBeenCalledWith('/api/caffeine/assessment', { menuId: '102' });
+    expect(rendered(tree)).toContain('오늘 기록 기준 예상 656mg');
+    expect(rendered(tree)).toContain('함량 미확인 기록 1건');
+    await act(() => button(tree, '디카페인 대안 보기').props.onPress());
+    expect(push).toHaveBeenCalledWith('RecommendationResult', {
+      request: { ...request, tastes: ['디카페인'], knownCaffeineOnly: true },
+    });
+    await act(() => { jest.advanceTimersByTime(1000); });
+    expect(rendered(tree)).not.toMatch(/656mg|400mg 초과|디카페인 대안 보기/);
+    jest.mocked(api.get).mockResolvedValueOnce(assessment);
+    await act(async () => button(tree, '예상 카페인 확인').props.onPress());
+    expect(rendered(tree)).not.toMatch(/656mg|400mg 초과|디카페인 대안 보기/);
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+  }
+});
+
 function SavedMeetupHarness() {
   const state = useSavedMeetup('meetup-1');
   return <View testID="saved-meetup-state" {...state} />;

@@ -100,7 +100,12 @@ test.each(['local', 'server'])(
     await act(() => dayButton!.props.onPress());
     const rendered = JSON.stringify(tree.toJSON());
     expect(rendered).toContain('기록 카페');
-    expect(rendered).not.toMatch(/카페인|mg/);
+    expect(rendered).not.toContain('mg');
+    const caffeine = tree.root.findAll(
+      node => node.props.label === '카페인 관리' && typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => caffeine.props.onPress());
+    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
     expect(rendered).not.toContain('나의 차고');
     const editPreferences = tree.root.findAll(
       node =>

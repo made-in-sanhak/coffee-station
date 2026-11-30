@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '../../app/api';
+import { assessMenuCaffeine, type CaffeineAssessment } from '../../api/caffeine';
 import type {
   RecommendationItem,
   RecommendationResult,
@@ -21,6 +22,7 @@ import {
   tokens,
 } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
+import { useSessionStore } from '../../store/sessionStore';
 import {
   Badge,
   SocialIcon,
@@ -28,8 +30,46 @@ import {
   socialStyles as s,
 } from '../community/SocialParts';
 import { readableError } from '../community/socialModel';
+import { koreanLocalDateTime } from '../purchase/caffeineDraft';
+import { useKoreanDate } from '../purchase/useKoreanDate';
 import { recommendationHeading, requestLabels } from './recommendModel';
 import { toProductConditions } from './recommendContract';
+
+function MenuCaffeine({ menuId, onDecaf }: { menuId: string; onDecaf?: () => void }) {
+  const [assessment, setAssessment] = useState<CaffeineAssessment | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const check = async () => {
+    setLoading(true);
+    setError(null);
+    setAssessment(null);
+    try {
+      const response = await assessMenuCaffeine(menuId);
+      if (response.date === koreanLocalDateTime().slice(0, 10)) setAssessment(response);
+    } catch (reason) {
+      setError(readableError(reason));
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <View style={styles.caffeine}>
+      <Button label={assessment ? '예상 섭취량 다시 확인' : '예상 카페인 확인'}
+        variant="outline" loading={loading} onPress={check} />
+      {error && <Notice>{error}</Notice>}
+      {assessment && <Notice>
+        {assessment.projectedCaffeineMg === null ? '메뉴 함량 미확인'
+          : `오늘 기록 기준 예상 ${assessment.projectedCaffeineMg}mg`}
+        {assessment.status === 'ABOVE_REFERENCE' ? ` · 기준 ${assessment.adultReferenceMg}mg 초과` : ''}
+        {assessment.status === 'AT_REFERENCE' ? ' · 기준 도달' : ''}
+        {assessment.unknownCount > 0 ? ` · 함량 미확인 기록 ${assessment.unknownCount}건` : ''}
+      </Notice>}
+      {assessment?.recommendationConditions?.tastes.includes('DECAF') && onDecaf && (
+        <Button label="디카페인 대안 보기" variant="soft" onPress={onDecaf} />
+      )}
+    </View>
+  );
+}
 
 export default function RecommendationResultScreen({
   navigation,
@@ -39,6 +79,9 @@ export default function RecommendationResultScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const account = useSessionStore(state => state.user?.id);
+  const date = useKoreanDate(!!account);
+  const { request } = route.params;
   const requestKey = JSON.stringify(route.params.request);
 
   useEffect(() => {
@@ -103,6 +146,15 @@ export default function RecommendationResultScreen({
       cafeId: item.cafe.id,
       cafe: item.cafe,
     });
+  const openKnownCaffeineResults = (decaf = false) =>
+    navigation.push('RecommendationResult', {
+      request: {
+        ...request,
+        query: '',
+        knownCaffeineOnly: true,
+        tastes: decaf ? [...new Set([...request.tastes, '디카페인'])] : request.tastes,
+      },
+    });
 
   return (
     <Screen
@@ -132,6 +184,8 @@ export default function RecommendationResultScreen({
       )}
       {result && (
         <>
+          {account && (request.knownCaffeineOnly ? <Notice>함량이 확인된 메뉴만 표시하고 있어요.</Notice> :
+            <Button label="함량 확인된 메뉴 보기" variant="outline" onPress={() => openKnownCaffeineResults()} />)}
           {(route.params.request.latitude === undefined ||
             route.params.request.longitude === undefined) && (
             <Notice>
@@ -202,6 +256,10 @@ export default function RecommendationResultScreen({
                   <Text style={[s.body, s.grow]}>{item.reasons.join(' ')}</Text>
                 </View>
               )}
+              {account && item.matchedMenu && (
+                <MenuCaffeine key={`${account}:${item.matchedMenu.id}:${date}`} menuId={item.matchedMenu.id}
+                  onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(true)} />
+              )}
               {index === 0 && (
                 <>
                   {!!item.cafe.tags?.length && (
@@ -248,6 +306,7 @@ export default function RecommendationResultScreen({
 }
 
 const styles = StyleSheet.create({
+  caffeine: { gap: 8 },
   content: { gap: 14, paddingTop: 8, paddingBottom: 24 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   loading: { alignItems: 'center', gap: 12, paddingVertical: 48 },

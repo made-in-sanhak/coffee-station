@@ -4,6 +4,7 @@ export interface ProductConditions {
   maxPrice: number | null;
   purpose: 'DRIVE_THRU' | null;
   tastes: Array<'DECAF' | 'MILK'>;
+  knownCaffeineOnly?: boolean;
   lat?: number;
   lng?: number;
 }
@@ -12,12 +13,13 @@ export function productConditions(value: unknown): ProductConditions {
   const fail = (): never => { throw new AppError(422, '추천 조건을 확인해 주세요.'); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).some(key => !['maxPrice', 'purpose', 'tastes', 'lat', 'lng'].includes(key))) return fail();
+  if (Object.keys(v).some(key => !['maxPrice', 'purpose', 'tastes', 'lat', 'lng', 'knownCaffeineOnly'].includes(key))) return fail();
   const maxPrice = v.maxPrice ?? null;
   const purpose = v.purpose ?? null;
   const tastes = v.tastes ?? [];
   if (maxPrice !== null && (!Number.isSafeInteger(maxPrice) || Number(maxPrice) < 0)
     || purpose !== null && purpose !== 'DRIVE_THRU'
+    || v.knownCaffeineOnly !== undefined && typeof v.knownCaffeineOnly !== 'boolean'
     || !Array.isArray(tastes) || tastes.length > 2
     || tastes.some(item => item !== 'DECAF' && item !== 'MILK')
     || new Set(tastes).size !== tastes.length
@@ -26,5 +28,6 @@ export function productConditions(value: unknown): ProductConditions {
     || v.lng !== undefined && (typeof v.lng !== 'number' || !Number.isFinite(v.lng) || Math.abs(v.lng) > 180)) return fail();
   return { maxPrice: maxPrice as number | null, purpose: purpose as ProductConditions['purpose'],
     tastes: tastes as ProductConditions['tastes'],
+    ...(v.knownCaffeineOnly === true ? { knownCaffeineOnly: true } : {}),
     ...(v.lat === undefined ? {} : {lat: v.lat as number, lng: v.lng as number}) };
 }

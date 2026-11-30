@@ -37,6 +37,7 @@ export async function searchProducts(
   if (c.purpose === "DRIVE_THRU") filters.push("f.has_drive_thru = 1");
   if (c.tastes.includes("DECAF")) filters.push("m.is_decaf = 1");
   if (c.tastes.includes("MILK")) filters.push("m.has_milk = 1");
+  if (c.knownCaffeineOnly) filters.push(`${menuCaffeineMgSql} >= 0`);
   let rows: Row[];
   try {
     rows = await query(

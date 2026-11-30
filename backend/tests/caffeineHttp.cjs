@@ -22,7 +22,9 @@ test('caffeine API confirms records, separates unknown from zero and isolates ac
     if (sql.includes('FOR UPDATE')) return [[]];
     if (sql.includes('recommendation_quota')) return [[]];
     if (sql.includes('FROM menu_prices')) {
-      return [a === '101' ? [{ menuName: '라떼', size: 'Regular', temperature: 'ICE', caffeineMg: 75 }] : []];
+      const amounts = { 101: 75, 102: 250, 103: 251, 104: null };
+      return [Object.hasOwn(amounts, a)
+        ? [{ menuName: '라떼', size: 'Regular', temperature: 'ICE', caffeineMg: amounts[a] }] : []];
     }
     if (sql.startsWith('SELECT request_hash')) return [[batches.get(a + b)].filter(Boolean)];
     if (sql.startsWith('INSERT INTO caffeine_intake_batches')) {
@@ -118,6 +120,23 @@ test('caffeine API confirms records, separates unknown from zero and isolates ac
     assert.equal(daily.data.knownCaffeineMg, 150);
     assert.equal(daily.data.unknownCount, 1);
     assert.equal(daily.data.items.length, 3);
+    assert.equal(daily.data.remainingCaffeineMg, 250);
+    assert.equal(daily.data.overReferenceMg, 0);
+    for (const [menuId, projectedCaffeineMg, status] of [
+      ['101', 225, 'BELOW_REFERENCE'], ['102', 400, 'AT_REFERENCE'],
+      ['103', 401, 'ABOVE_REFERENCE'], ['104', null, 'UNKNOWN'],
+    ]) {
+      const assessment = await call('/assessment?date=2026-11-30&menuId=' + menuId);
+      assert.equal(assessment.status, 200);
+      assert.equal(assessment.data.projectedCaffeineMg, projectedCaffeineMg);
+      assert.equal(assessment.data.status, status);
+      assert.equal(assessment.data.unknownCount, 1);
+      assert.deepEqual(assessment.data.recommendationConditions,
+        status === 'ABOVE_REFERENCE' ? { tastes: ['DECAF'] } : null);
+    }
+    assert.equal((await call('/assessment?menuId=99')).status, 404);
+    assert.equal((await call('/assessment?menuId=0')).status, 400);
+    assert.equal((await call('/assessment?menuId=101', 'GET', undefined, 0)).status, 401);
     assert.equal((await call('/daily?date=2026-11-29')).data.items.length, 0);
     assert.equal((await call('/daily?date=2026-11-30', 'GET', undefined, 8)).data.items.length, 0);
     const deletePath = '/intakes/' + result.data[0].id;

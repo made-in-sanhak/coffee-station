@@ -8,6 +8,7 @@ export type LoginReturnTarget =
   | { name: 'ReviewWrite'; params: { cafeId?: string } | undefined }
   | { name: 'ReviewDetail'; params: { reviewId: string } }
   | { name: 'MeetupCreate'; params: undefined }
+  | { name: 'Caffeine'; params: undefined }
   | { name: 'MeetupDetail'; params: { meetupId: string } };
 
 export type RootStackParamList = {
@@ -45,6 +46,7 @@ export type RootStackParamList = {
   Receipt: undefined;
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
   Calendar: undefined;
+  Caffeine: undefined;
   Coupons: undefined;
   Owner: undefined;
   OwnerMenus: { cafeId?: string; mode?: 'event'; refreshedAt?: number } | undefined;

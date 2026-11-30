@@ -13,6 +13,10 @@ import { newRefreshToken, signAccessToken, assertAccessTokenSigner } from '../au
 
 export const DEV_OWNER_IDENTITY = 'dev-owner-local';
 export const DEV_CAFE_ID = 990101;
+export const DEV_CAFE_NAME = 'Made_In_Sanhak';
+// Synthetic local test marker on the station forecourt, away from seeded cafe markers.
+export const DEV_CAFE_LOCATION = { latitude: 37.61255, longitude: 126.83415 };
+const DEV_CAFE_ADDRESS = '행신역 앞 · 로컬 개발 전용 · 실제 매장 아님';
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 export function inviteCode(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Z0-9]{6}$/.test(value.trim().toUpperCase()))
@@ -47,13 +51,18 @@ developmentOwnerRouter.post('/dev/owner', json({ limit: '4kb' }), async (req, re
   await transaction(async conn => {
     await conn.query('SELECT user_id FROM users WHERE user_id=? FOR UPDATE', [user.id]);
     const [existing] = await conn.query<RowDataPacket[]>('SELECT name,owner_id FROM cafes WHERE cafe_id=? FOR UPDATE', [DEV_CAFE_ID]);
-    if (existing.length && (existing[0].name !== '개발용 점주 테스트 매장' ||
+    if (existing.length && (!['개발용 점주 테스트 매장', DEV_CAFE_NAME].includes(existing[0].name) ||
         (existing[0].owner_id !== null && Number(existing[0].owner_id) !== user.id)))
       throw new AppError(409, '개발용 매장 ID가 이미 사용 중입니다.');
     if (!existing.length) {
       await conn.query(`INSERT INTO cafes(cafe_id,name,address,latitude,longitude)
-        VALUES(?,'개발용 점주 테스트 매장','로컬 개발 전용 · 실제 매장 아님',37.6148,126.8345)`, [DEV_CAFE_ID]);
+        VALUES(?,?,?,?,?)`, [DEV_CAFE_ID, DEV_CAFE_NAME, DEV_CAFE_ADDRESS, DEV_CAFE_LOCATION.latitude, DEV_CAFE_LOCATION.longitude]);
     }
+    // Upgrade old development installations while preserving their cafe ID, menus and orders.
+    if (existing.length) await conn.query(
+      'UPDATE cafes SET name=?,address=?,latitude=?,longitude=?,updated_at=CURRENT_TIMESTAMP WHERE cafe_id=?',
+      [DEV_CAFE_NAME, DEV_CAFE_ADDRESS, DEV_CAFE_LOCATION.latitude, DEV_CAFE_LOCATION.longitude, DEV_CAFE_ID],
+    );
     const [count] = await conn.query<RowDataPacket[]>('SELECT COUNT(*) n FROM menu_prices WHERE cafe_id=?', [DEV_CAFE_ID]);
     if (!Number(count[0].n)) {
       const [prices] = await conn.query<RowDataPacket[]>("SELECT menu_id,size,option_name,price,sale_status FROM menu_prices WHERE cafe_id=9003 AND sale_status<>'DELETED' ORDER BY price_id LIMIT 1000");

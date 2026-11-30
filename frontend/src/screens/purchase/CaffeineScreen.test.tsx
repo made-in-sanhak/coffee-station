@@ -34,7 +34,7 @@ test('a blank time uses the draft’s Korean time and preserves the selected dat
   expect(() => toCaffeineInput({ ...input, time: '25:00' })).toThrow();
 });
 
-test('confirms a precise menu option before saving and retries with the same batch key', async () => {
+test('locks the draft and retries the exact batch after a save response is lost', async () => {
   useSessionStore.setState({
     user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
     accessToken: 'test-token',
@@ -78,7 +78,16 @@ test('confirms a precise menu option before saving and retries with the same bat
     await press('아메리카노 · Regular ICE');
     await press('확인 후 저장');
     expect(JSON.stringify(tree.toJSON())).toContain('저장 응답을 받지 못했어요.');
-    await press('확인 후 저장');
+    const quantity = tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === '수량(잔)')!;
+    expect(quantity.props.editable).toBe(false);
+    await enter('수량(잔)', '3');
+    await enter('날짜', '2026-11-30');
+    for (const label of ['직접 입력', '이 음료 빼기', '메뉴 옵션 변경']) {
+      const button = tree.root.findAll(node => node.props.label === label && node.props.disabled === true);
+      expect(button.length).toBeGreaterThan(0);
+    }
+    expect(quantity.props.value).toBe('2');
+    await press('저장 결과 다시 확인');
     expect(mockPost.mock.calls[1]).toEqual(['/api/caffeine/intakes/batch', {
       idempotencyKey: 'batch-key',
       items: [{ source: 'naturalLanguage', menuName: '아메리카노', menuId: '102', quantity: 2, consumedAt: '2026-11-29T09:00:00+09:00' }],

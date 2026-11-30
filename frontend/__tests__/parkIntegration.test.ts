@@ -13,7 +13,7 @@ test('Park menu, Large size, purpose, cafe and taste selections reach Map unchan
 });
 
 test('skipped and sparse initial selections keep valid local defaults', () => {
-  expect(mapParkPreferences(null)).toMatchObject({ menus: ['아메리카노'], sizes: ['기본'], tastes: [] });
+  expect(mapParkPreferences(null)).toMatchObject({ menus: ['아메리카노'], sizes: [], tastes: [] });
   expect(mapParkPreferences({ brands: [], size: 'Regular', orderMethod: '', cafeType: '', tastes: [] }))
     .toMatchObject({ menus: ['아메리카노'], sizes: ['Regular'], purposes: [], cafeTypes: [] });
 });

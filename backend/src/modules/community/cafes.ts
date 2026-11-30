@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
 import { transaction } from '../../config/transaction';
+import { menuCaffeineMgSql } from '../caffeine/menuCaffeine';
 import { menuRevision } from '../ownerManagement/menuModel';
 import { ok } from '../../common/response';
 import { AppError } from '../../common/AppError';
@@ -32,7 +33,9 @@ cafeFeaturesRouter.post('/:id/price-requests',async(req,res)=>{
   const [cafes]=await conn.execute<RowDataPacket[]>('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE',[cafeId]);
   if(!cafes.length)throw new AppError(404,'매장을 찾을 수 없습니다.');
   const [rows]=await conn.execute<RowDataPacket[]>(`SELECT p.*,m.standard_name,m.category,m.is_decaf,
-   m.caffeine_regular_mg,m.caffeine_large_mg FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
+   m.caffeine_regular_mg,m.caffeine_large_mg,${menuCaffeineMgSql} AS caffeine_mg
+   FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
+   LEFT JOIN menu_option_caffeine n ON n.price_id=p.price_id
    WHERE p.price_id=? AND p.cafe_id=? AND p.sale_status<>'DELETED' FOR UPDATE`,[priceId,cafeId]);
   if(!rows.length)throw new AppError(404,'해당 매장의 메뉴 옵션을 찾을 수 없습니다.');
   if(body.revision!==menuRevision(rows[0]))throw new AppError(409,'메뉴가 변경됐습니다. 다시 불러온 뒤 제보해 주세요.');

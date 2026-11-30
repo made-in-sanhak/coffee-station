@@ -124,7 +124,8 @@ export default function ReceiptReviewScreen({
       }
       if (localPurchaseId) await updateLocalPurchase(records[0]);
       else await addPurchases(records);
-      navigation.replace('Calendar');
+      if (localPurchaseId) navigation.goBack();
+      else navigation.replace('Calendar');
     } catch (cause) {
       // Input validation rejects the batch before it can commit. Other errors
       // can hide a committed response and must retain the request identity.

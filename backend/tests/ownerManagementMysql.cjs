@@ -23,6 +23,8 @@ test(
         "schema.sql",
         "migrations/006_community_schema.sql",
         "migrations/008_owner_management.sql",
+        "migrations/007_caffeine_intakes.sql",
+        "migrations/010_owner_option_caffeine.sql",
       ]) {
         const sql = await fs.readFile(
           path.join(__dirname, "../sql", file),
@@ -98,6 +100,61 @@ test(
       return result.data.find((item) => item.id === priceId);
     };
     try {
+      await t.test("owner changes keep menu, recommendation and saved intake caffeine consistent", async () => {
+        const { env } = require("../dist/config/env");
+        const { searchProducts } = require("../dist/modules/recommendations/productSearch");
+        const previousMode = env.catalogMode;
+        env.catalogMode = "mysql-seed";
+        try {
+          await pool.query(
+            "INSERT INTO cafes(cafe_id,owner_id,name,address,latitude,longitude) VALUES(108,?,'카페인 회귀 매장','주소',37.6,126.8)",
+            [owner.id],
+          );
+          await pool.query(
+            "INSERT INTO menu_prices(price_id,cafe_id,menu_id,size,option_name,price,source,verified_at) VALUES(108,108,1,'Regular','ICE',1000,'DEMO',CURRENT_DATE)",
+          );
+          await pool.query(
+            "INSERT INTO menu_option_caffeine(price_id,caffeine_mg,serving_ml,source_url,verified_at) VALUES(108,166,660,'https://example.com/nutrition',CURRENT_DATE)",
+          );
+          const patch = data => request("/api/owner/menus/108", "PATCH", data);
+          const verify = async expected => {
+            const menus = await request("/api/cafes/108/menus");
+            assert.equal(menus.status, 200);
+            const item = menus.data.find(row => row.id === "108");
+            assert.equal(item.caffeineMg, expected);
+            const results = await searchProducts({ maxPrice: 2000 });
+            assert.equal(results.items.find(row => row.cafe.id === "108").matchedMenu.caffeineMg, expected);
+            const saved = await request("/api/caffeine/intakes/batch", "POST", {
+              idempotencyKey: randomUUID(),
+              items: [{
+                source: "manual", menuId: "108", menuName: item.name,
+                consumedAt: "2026-11-29T12:00:00+09:00", quantity: 1,
+              }],
+            });
+            assert.equal(saved.status, 200);
+            assert.equal(saved.data[0].caffeineMg, expected);
+            return item;
+          };
+          const official = await verify(166);
+          assert.equal((await patch({ price: 1100, revision: official.revision })).status, 200);
+          const unchanged = await verify(166);
+          assert.equal((await patch({ caffeineMg: 123.45, revision: unchanged.revision })).status, 200);
+          const updated = await verify(123.45);
+          assert.equal((await patch({ temperature: "HOT", revision: updated.revision })).status, 200);
+          const invalidated = await verify(null);
+          assert.equal((await patch({ size: "Tall", caffeineMg: 0, revision: invalidated.revision })).status, 200);
+          const zero = await verify(0);
+          assert.equal((await patch({ caffeineMg: null, revision: zero.revision })).status, 200);
+          await verify(null);
+          const [[stored]] = await pool.query(
+            "SELECT caffeine_mg,serving_ml,source_url FROM menu_option_caffeine WHERE price_id=108",
+          );
+          assert.deepEqual(stored, { caffeine_mg: null, serving_ml: null, source_url: null });
+          await pool.execute("UPDATE menu_prices SET sale_status='DELETED' WHERE price_id=108");
+        } finally {
+          env.catalogMode = previousMode;
+        }
+      });
       await t.test(
         "renaming preserves milk metadata and MILK search results for both shared branches",
         async () => {

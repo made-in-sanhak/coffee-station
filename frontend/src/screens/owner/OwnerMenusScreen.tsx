@@ -108,17 +108,7 @@ export default function OwnerMenusScreen({
         const original = menus.data?.find(menu => menu.id === id);
         if (!original)
           throw new Error('메뉴 정보가 변경되었습니다. 다시 불러와 주세요.');
-        const input: MenuInput = {
-          name: original.name,
-          category: original.category,
-          size: original.size,
-          temperature: original.temperature,
-          price: original.price,
-          caffeineMg: original.caffeineMg,
-          available: original.available,
-          revision: original.revision,
-          ...value,
-        };
+        const input = { ...value, revision: original.revision };
         await api.patch<Menu>(
           `/api/owner/menus/${encodeURIComponent(id)}`,
           input,
@@ -145,12 +135,15 @@ export default function OwnerMenusScreen({
       if (!Number.isInteger(editor.price) || editor.price < 1)
         throw new Error('가격은 1원 이상의 정수로 입력해 주세요.');
       const { id, ...data } = editor;
-      if (id)
+      if (id) {
+        const original = menus.data?.find(menu => menu.id === id);
+        if (!original)
+          throw new Error('메뉴 정보가 변경되었습니다. 다시 불러와 주세요.');
         await api.patch<Menu>(
           `/api/owner/menus/${encodeURIComponent(id)}`,
-          data,
+          { ...data, caffeineMg: data.caffeineMg === original.caffeineMg ? undefined : data.caffeineMg },
         );
-      else
+      } else
         await api.post<Menu>(
           `/api/owner/cafes/${encodeURIComponent(cafeId)}/menus`,
           data,

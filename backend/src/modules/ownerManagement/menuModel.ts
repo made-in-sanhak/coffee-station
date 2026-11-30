@@ -18,6 +18,7 @@ export function menuRevision(row: MenuRow): string {
           ? null
           : Number(row.caffeine_regular_mg),
         row.caffeine_large_mg == null ? null : Number(row.caffeine_large_mg),
+        row.caffeine_mg == null ? null : Number(row.caffeine_mg),
       ])
     )
     .digest("hex");
@@ -81,6 +82,9 @@ export function menuInput(body: Record<string, unknown>, current?: MenuRow) {
     body.caffeineMg === undefined
       ? current?.[caffeineKey] ?? null
       : body.caffeineMg;
+  if (caffeine != null && (typeof caffeine !== "number" || !Number.isFinite(caffeine)
+    || caffeine < 0 || caffeine > 2000 || Number(caffeine.toFixed(3)) !== caffeine))
+    throw new AppError(400, "카페인 함량을 확인해 주세요.");
   const available =
     body.available === undefined
       ? current?.sale_status !== "SOLD_OUT"
@@ -108,7 +112,7 @@ export function menuInput(body: Record<string, unknown>, current?: MenuRow) {
       1,
       1000000
     ),
-    caffeineMg: caffeine == null ? null : integer(caffeine, "카페인", 0, 2000),
+    caffeineMg: caffeine ?? null,
     available,
   };
 }

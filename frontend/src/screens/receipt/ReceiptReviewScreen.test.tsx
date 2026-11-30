@@ -29,12 +29,13 @@ const control = (tree: Renderer.ReactTestRenderer, id: string) =>
   tree.root.findAll(node => node.props.testID === id)[0];
 const render = async (value = draft, localPurchaseId?: string) => {
   const replace = jest.fn();
+  const goBack = jest.fn();
   let tree!: Renderer.ReactTestRenderer;
   const props = {
     navigation: {
       replace,
       navigate: jest.fn(),
-      goBack: jest.fn(),
+      goBack,
       canGoBack: () => true,
     },
     route: { params: { draft: value, localPurchaseId } },
@@ -42,7 +43,7 @@ const render = async (value = draft, localPurchaseId?: string) => {
   await act(() => {
     tree = Renderer.create(<ReceiptReviewScreen {...props} />);
   });
-  return { tree, replace };
+  return { tree, replace, goBack };
 };
 
 beforeEach(() => {
@@ -229,13 +230,15 @@ test('logged-in manual input saves locally without contacting the server', async
 test('editing a saved local record keeps its ID and updates the durable purchase once', async () => {
   const existing: Purchase = { id: 'local-existing', cafeName: draft.storeName, menuName: '아메리카노', quantity: 1, unitPrice: 2000, total: 2000, caffeineMg: null, source: 'manual', verified: false, purchasedAt: draft.purchasedAt };
   usePersonalStore.setState({ purchases: [existing] });
-  const { tree } = await render(draft, existing.id);
+  const { tree, replace, goBack } = await render(draft, existing.id);
   await act(() => control(tree, 'receipt-edit-item-0').props.onPress());
   await act(() => control(tree, 'receipt-menu-field').props.onChangeText('콜드브루'));
   await act(() => control(tree, 'receipt-editor-done').props.onPress());
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect(api.post).not.toHaveBeenCalled();
   expect(usePersonalStore.getState().purchases).toEqual([{ ...existing, menuName: '콜드브루' }]);
+  expect(goBack).toHaveBeenCalledTimes(1);
+  expect(replace).not.toHaveBeenCalled();
   expect(JSON.parse((native.secureSet as jest.Mock).mock.calls[0][1]).purchases).toEqual([{ ...existing, menuName: '콜드브루' }]);
   await act(() => tree.unmount());
 });

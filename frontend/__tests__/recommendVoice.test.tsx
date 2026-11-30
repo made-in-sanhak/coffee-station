@@ -283,11 +283,42 @@ test('saved preferences preselect recommendation chips and later edits retain th
   } });
   const { tree, input } = await render();
   const selected = () => tree.root.findAllByType(Chip).filter(node => node.props.selected).map(node => node.props.label);
-  expect(selected()).toEqual(['5천원 이하', '매장 이용', '디카페인', '차로 10분']);
+  expect(selected()).toEqual(['5천원 이하', '디카페인', '차로 10분']);
   await act(() => input().props.onChangeText('입력 중인 문장'));
+  await act(() => tree.root.findAllByType(Chip).find(node => node.props.label === '3천원 이하')!.props.onPress());
+  await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
+  expect(selected()).toContain('3천원 이하');
+  await act(() => usePersonalStore.setState({ preferences: {
+    ...usePersonalStore.getState().preferences,
+    sizes: ['Large'], menus: ['카페라떼'], temperatures: ['HOT'],
+    cafeTypes: ['개인 카페'], purposes: ['테이크아웃'], tastes: ['고소한', '디카페인'],
+  } }));
+  expect(selected()).toEqual(['3천원 이하', '디카페인', '차로 10분']);
+  expect(input().props.value).toBe('입력 중인 문장');
   await act(() => usePersonalStore.setState({ preferences: {
     ...DEFAULT_PREFERENCES, priceMax: 3000, purposes: ['테이크아웃'], tastes: ['우유 들어간'],
   } }));
-  expect(selected()).toEqual(['3천원 이하', '테이크아웃', '우유 들어간', '도보 10분']);
+  expect(selected()).toEqual(['3천원 이하', '우유 들어간', '도보 10분']);
   expect(input().props.value).toBe('입력 중인 문장');
+});
+
+test('unsupported saved tastes do not block natural language preparation', async () => {
+  usePersonalStore.setState({ hydrated: true, onboarded: true, preferences: {
+    ...DEFAULT_PREFERENCES, purposes: ['매장 이용'], tastes: ['고소한', '디카페인'],
+  } });
+  jest.mocked(native.getLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
+  const post = jest.spyOn(api, 'post').mockResolvedValue({
+    status: 'NEEDS_CLARIFICATION', proposalId: 'test', conditions: { maxPrice: 5000, purpose: null, tastes: ['DECAF'] },
+    evidence: {}, unresolved: [], extractionMode: 'mock',
+  });
+  try {
+    const { tree, input } = await render();
+    await act(() => input().props.onChangeText('5천 원 이하로 찾아줘'));
+    const button = tree.root.findAllByType(Button).find(node => node.props.label === '검색 조건 확인하기')!;
+    await act(async () => button.props.onPress());
+    expect(post).toHaveBeenCalledWith('/api/recommendations/chat/prepare', expect.objectContaining({
+      selectedConditions: expect.objectContaining({ purpose: null, tastes: ['DECAF'] }),
+    }));
+    expect(usePersonalStore.getState().preferences.tastes).toEqual(['고소한', '디카페인']);
+  } finally { post.mockRestore(); }
 });

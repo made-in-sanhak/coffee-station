@@ -20,6 +20,11 @@ export default function ParkPreferencesRoute({ navigation, onboarding = false }:
     setSaving(true);
     setSaveError(null);
     try {
+      if (onboarding && next === null) {
+        await usePreferenceStore.getState().savePreferences(null);
+        if (navigation.isFocused()) navigation.replace('Map');
+        return;
+      }
       if (!usePersonalStore.getState().hydrated) await usePersonalStore.getState().hydrate();
       const { preferences: previous, setPreferences } = usePersonalStore.getState();
       await setPreferences(mapParkPreferences(next, previous));

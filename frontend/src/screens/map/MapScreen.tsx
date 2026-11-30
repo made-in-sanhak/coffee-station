@@ -40,6 +40,9 @@ const SORTS: { value: CafeSort; label: string }[] = [
 export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const preferences = usePersonalStore(state => state.preferences);
   const onboarded = usePersonalStore(state => state.onboarded);
+  const preferredMenu = preferences.menus[0] ?? '아이스 아메리카노';
+  const preferredSize = onboarded ? preferences.sizes[0] ?? null : null;
+  const preferredTemperature = preferences.temperatures[0] ?? 'ICE';
   const center = useExploreSession(state => state.center);
   const command = useExploreSession(state => state.command);
   const placeName = useExploreSession(state => state.placeName);
@@ -87,10 +90,10 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     useExploreSession.getState().setCafes(cafes);
   }, [cafes]);
   useEffect(() => {
-    setMenu(preferences.menus[0] ?? '아이스 아메리카노');
-  }, [preferences.menus]);
-  useEffect(() => { setSize(onboarded ? preferences.sizes[0] ?? null : null); }, [preferences.sizes, onboarded]);
-  useEffect(() => { setTemperature(preferences.temperatures[0] ?? 'ICE'); }, [preferences.temperatures]);
+    setMenu(preferredMenu);
+  }, [preferredMenu]);
+  useEffect(() => { setSize(preferredSize); }, [preferredSize]);
+  useEffect(() => { setTemperature(preferredTemperature); }, [preferredTemperature]);
   const visible = useMemo(
     () =>
       filterCafes(cafes.filter(cafe => cheapestMenu(cafe, menu, size, temperature) !== null), {

@@ -147,6 +147,18 @@ export default function CalendarScreen({
       )}\n${purchaseSourceLabel(record)}`,
       [
         { text: '닫기', style: 'cancel' },
+        ...(record.id.startsWith('local-') && record.source === 'manual' && !record.verified ? [{
+          text: '기록 수정',
+          onPress: () => navigation.navigate('ReceiptReview', {
+            localPurchaseId: record.id,
+            draft: {
+              storeName: record.cafeName, purchasedAt: record.purchasedAt,
+              total: record.total, verified: false,
+              items: [{ menuName: record.menuName, quantity: record.quantity,
+                unitPrice: record.unitPrice, caffeineMg: record.caffeineMg }],
+            },
+          }),
+        }] : []),
         ...(record.cafeId
           ? [
               {

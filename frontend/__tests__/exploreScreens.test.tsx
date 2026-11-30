@@ -8,6 +8,7 @@ import CafeDetailScreen from '../src/screens/cafe/CafeDetailScreen';
 import CompareScreen from '../src/screens/cafe/CompareScreen';
 import { DEFAULT_PREFERENCES } from '../src/app/domain';
 import { usePersonalStore } from '../src/store/personalStore';
+import { mapParkPreferences } from '../src/integration/parkPreferences';
 import { useKakaoSettingsStore } from '../src/store/kakaoSettingsStore';
 import {
   DEFAULT_MAP_CENTER,
@@ -518,4 +519,41 @@ test('cafe details retain the explored distance after fresh server data arrives'
   } finally {
     await act(() => tree!.unmount());
   }
+});
+
+
+test('completed preferences apply the saved size and refresh map prices when the size changes', async () => {
+  usePersonalStore.setState({ onboarded: true });
+  mockResources['/api/cafes'] = [{ id: '9010', name: '크기별 카페', address: '행신', latitude: 37.5, longitude: 127, menus: [
+    { id: 'large', cafeId: '9010', name: '아메리카노', size: 'Large', temperature: 'ICE', price: 3500, caffeineMg: null, available: true },
+    { id: 'regular', cafeId: '9010', name: '아메리카노', size: 'Regular', temperature: 'ICE', price: 2500, caffeineMg: null, available: true },
+  ] }];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    expect(JSON.stringify(tree.toJSON())).toContain('3,500');
+    await act(() => usePersonalStore.setState({ preferences: { ...DEFAULT_PREFERENCES, menus: ['아이스 아메리카노'], sizes: ['Regular'] } }));
+    expect(JSON.stringify(tree.toJSON())).toContain('2,500');
+    await act(() => byLabel(tree, '전체 사이즈').props.onPress());
+    await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
+    expect(tree.root.findAll(node => node.props.label === '전체 사이즈' && node.props.selected === true).length).toBeGreaterThan(0);
+  } finally { await act(() => tree.unmount()); }
+});
+
+test('skipping preferences keeps Regular and Large stores visible without a size filter', async () => {
+  const preferences = mapParkPreferences(null);
+  usePersonalStore.setState({ preferences, onboarded: true });
+  expect(preferences.sizes).toEqual([]);
+  mockResources['/api/cafes'] = ['Regular', 'Large'].map((size, index) => ({
+    id: String(index), name: `${size} 전용 카페`, address: '행신', latitude: 37.5, longitude: 127,
+    menus: [{ id: size, cafeId: String(index), name: '아메리카노', size, temperature: 'ICE',
+      price: 2000 + index * 500, caffeineMg: null, available: true }],
+  }));
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    const rendered = JSON.stringify(tree.toJSON());
+    expect(rendered).toContain('Regular 전용 카페');
+    expect(rendered).toContain('Large 전용 카페');
+  } finally { await act(() => tree.unmount()); }
 });

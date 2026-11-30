@@ -6,7 +6,6 @@ import MapScreen from '../screens/map/MapScreen';
 import PlaceSearchScreen from '../screens/map/PlaceSearchScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import KakaoLoginScreen from '../screens/auth/KakaoLoginScreen';
-import PreferenceScreen from '../screens/auth/PreferenceScreen';
 import ParkPreferencesRoute from '../integration/ParkPreferencesRoute';
 import NotificationScreen from '../screens/map/NotificationScreen';
 import { useAuthStore } from '../store/authStore';
@@ -50,7 +49,6 @@ export default function RootNavigator() {
   const sessionRevision = useAuthStore(state => state.sessionRevision);
   const isCompleted = usePreferenceStore(state => state.isCompleted);
   const hasHydrated = usePreferenceStore(state => state.hasHydrated);
-  const completeSetup = usePreferenceStore(state => state.completeSetup);
   if (!hasHydrated) return null;
   return (
     <Stack.Navigator
@@ -61,9 +59,7 @@ export default function RootNavigator() {
     >
       {isLoggedIn && <Stack.Group navigationKey={`app-${sessionRevision}`}>
         {!isCompleted && <Stack.Screen name="Preference">
-          {({ navigation }) => <PreferenceScreen
-            onSkip={() => { completeSetup(null); navigation.replace('Map'); }}
-            onStart={preferences => { completeSetup(preferences); navigation.replace('Map'); }} />}
+          {({ navigation }) => <ParkPreferencesRoute navigation={navigation} onboarding />}
         </Stack.Screen>}
         <Stack.Screen
           name="Map"

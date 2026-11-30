@@ -9,7 +9,7 @@ export function mapParkPreferences(
   return {
     ...base,
     menus: value?.brands.length ? [...value.brands] : [...DEFAULT_PREFERENCES.menus],
-    sizes: value?.size ? [value.size] : [...DEFAULT_PREFERENCES.sizes],
+    sizes: value?.size ? [value.size] : [],
     temperatures: [...base.temperatures],
     purposes: value?.orderMethod ? [value.orderMethod] : [],
     cafeTypes: value?.cafeType ? [value.cafeType] : [],

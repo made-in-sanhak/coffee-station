@@ -23,6 +23,7 @@ interface PersonalState extends PersonalData {
   setPreferences: (value: Preferences) => Promise<void>;
   addPurchase: (value: Purchase) => Promise<void>;
   addPurchases: (value: Purchase[]) => Promise<void>;
+  updateLocalPurchase: (value: Purchase) => Promise<void>;
   removePurchase: (id: string) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
 }
@@ -227,6 +228,16 @@ export const usePersonalStore = create<PersonalState>(set => ({
         ...next,
       ],
     }));
+  },
+  updateLocalPurchase: async input => {
+    const next = purchase(input);
+    await update(value => {
+      const existing = value.purchases.find(item => item.id === next.id);
+      if (!existing || !existing.id.startsWith('local-') || existing.verified ||
+          existing.source !== 'manual' || next.verified || next.source !== 'manual')
+        throw new Error('기기에 직접 입력한 기록만 수정할 수 있습니다.');
+      return { ...value, purchases: value.purchases.map(item => item.id === next.id ? { ...item, ...next } : item) };
+    });
   },
   removePurchase: async input => {
     const id = text(input);

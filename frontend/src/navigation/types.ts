@@ -43,7 +43,7 @@ export type RootStackParamList = {
   MeetupCreate: undefined;
   MeetupDetail: { meetupId: string };
   Receipt: undefined;
-  ReceiptReview: { draft: ReceiptDraft };
+  ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
   Calendar: undefined;
   Coupons: undefined;
   Owner: undefined;

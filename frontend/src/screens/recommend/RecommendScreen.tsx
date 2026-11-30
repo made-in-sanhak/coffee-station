@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Button, Chip, Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { api } from '../../app/api';
+import { usePersonalStore } from '../../store/personalStore';
 import {
   DEFAULT_PREFERENCES,
   type RecommendationRequest,
@@ -35,6 +36,9 @@ type RecommendationDraft = Pick<
 export default function RecommendScreen({
   navigation,
 }: RootStackScreenProps<'Recommend'>) {
+  const preferences = usePersonalStore(state => state.preferences);
+  const personalReady = usePersonalStore(state => state.hydrated);
+  const onboarded = usePersonalStore(state => state.onboarded);
   const [request, setRequest] = useState<RecommendationDraft>({
     budget: undefined,
     purposes: [],
@@ -49,12 +53,31 @@ export default function RecommendScreen({
   const recording = useRef(false);
   const submitting = useRef(false);
   const inputVersion = useRef(0);
+  const appliedPreferences = useRef<string | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!personalReady || !onboarded) return;
+    const savedCriteria = {
+      budget: preferences.priceMax,
+      purposes: preferences.purposes.filter(value => value === '드라이브스루'),
+      tastes: preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
+      travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
+    };
+    const signature = JSON.stringify(savedCriteria);
+    if (appliedPreferences.current === signature) return;
+    appliedPreferences.current = signature;
+    setProposal(null);
+    inputVersion.current++;
+    setRequest(previous => ({
+      ...previous,
+      ...savedCriteria,
+    }));
+  }, [preferences, personalReady, onboarded]);
   const voiceInput = async () => {
     if (recording.current || submitting.current) return;
     recording.current = true;
@@ -250,7 +273,7 @@ export default function RecommendScreen({
       <View style={styles.group}>
         <Text style={styles.label}>이용 목적</Text>
         <View style={styles.chips}>
-          {purposes.map(label => (
+          {[...new Set([...purposes, ...request.purposes])].map(label => (
             <Chip
               key={label}
               label={label}

@@ -205,6 +205,7 @@ export interface MeetupMessage {
   createdAt: string;
 }
 export interface Deal {
+  revision?: number;
   id: Id;
   cafeId: Id;
   cafeName: string;
@@ -232,6 +233,7 @@ export type OrderStatus =
   | 'CANCELLED'
   | 'FAILED';
 export interface OrderQuote {
+  paymentAvailable?: boolean;
   dealId: Id;
   quantity: number;
   unitPrice: number;

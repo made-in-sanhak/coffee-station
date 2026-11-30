@@ -228,8 +228,14 @@ export default function OwnerScreen({
               icon="event"
               title="이벤트 등록"
               caption={`진행 중 ${
-                d?.deals.filter(v => v.cafeId === cafe.id && v.active).length ??
-                0
+                d?.deals.filter(
+                  v =>
+                    v.cafeId === cafe.id &&
+                    v.active &&
+                    v.stock > 0 &&
+                    Date.parse(v.startsAt) <= Date.now() &&
+                    Date.parse(v.endsAt) > Date.now(),
+                ).length ?? 0
               }개`}
               onPress={() =>
                 navigation.navigate('OwnerMenus', {

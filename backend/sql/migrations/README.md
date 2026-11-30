@@ -53,3 +53,9 @@ CI의 Community and auth (features/migration)는 각각 독립 MySQL 8.4 DB에�
 010_user_purchases.sql은 직접 입력한 미인증 구매 기록과 계정별 중복 요청 키를 저장한다.
 로컬 npm run dev는 기존 DB를 백업하고 누락된 migration을 적용한다. 운영에서는 승인된 DB 배포 절차로 적용한다.
 API 계약과 범위는 docs/screen-flows-purchases.md를 참조한다.
+
+## 타임딜·주문·결제 (011)
+
+011_commerce.sql은 타임딜, 재고 예약 주문, 결제 진행 상태와 주문 이력을 추가한다. 기존 메뉴/회원/구매 기록은 변경하지 않는다.
+로컬 개발 시 기존 DB 백업 후 자동 적용한다. 운영에서는 API 배포 전 승인된 migration 절차로 적용한다.
+키·CID·콜백 도메인 설정과 검증 범위는 docs/deals-orders-kakaopay.md를 참조한다.

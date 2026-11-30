@@ -22,7 +22,7 @@ test(
       for (const file of [
         "schema.sql",
         "migrations/006_community_schema.sql",
-        "migrations/008_owner_management.sql",
+        "migrations/008_owner_management.sql", "migrations/011_commerce.sql",
         "migrations/007_caffeine_intakes.sql",
         "migrations/010_owner_option_caffeine.sql",
       ]) {

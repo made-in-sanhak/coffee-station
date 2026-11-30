@@ -3,9 +3,11 @@ import type { Order, OrderStatus } from '../../app/domain';
 export interface OrderInput {
   dealId: string;
   quantity: number;
+  expectedTotal?: number;
   couponId?: string;
   idempotencyKey: string;
   termsAccepted: true;
+  privacyAccepted?: true;
   pickupMinutes?: 10 | 20 | 30;
   requestNote?: string;
 }
@@ -13,6 +15,7 @@ interface Transport {
   post<T>(path: string, body?: unknown): Promise<T>;
 }
 export interface PaymentAttempt {
+  input?: OrderInput;
   orderId?: string;
   pending?: Promise<{ orderId: string; paymentUrl: string }>;
 }
@@ -83,12 +86,19 @@ async function preparePayment(
   input: OrderInput,
 ): Promise<{ orderId: string; paymentUrl: string }> {
   if (!state.orderId) {
-    const order = await transport.post<Order>('/api/orders', input);
+    // A lost create response may already have reserved stock. Reuse the exact
+    // confirmed request rather than attaching a refreshed quote to its key.
+    state.input ??= { ...input };
+    const order = await transport.post<Order>('/api/orders', state.input);
     state.orderId = order.id;
   }
   const result = await transport.post<{ orderId: string; paymentUrl: string }>(
     `/api/orders/${encodeURIComponent(state.orderId)}/pay`,
-    { idempotencyKey: `${input.idempotencyKey}-payment` },
+    {
+      idempotencyKey: `${
+        state.input?.idempotencyKey ?? input.idempotencyKey
+      }-payment`,
+    },
   );
   if (result.orderId !== state.orderId || !trustedPaymentUrl(result.paymentUrl))
     throw new Error('안전한 카카오페이 결제 주소를 확인하지 못했습니다.');

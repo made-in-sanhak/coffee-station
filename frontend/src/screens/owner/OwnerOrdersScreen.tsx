@@ -69,6 +69,8 @@ export default function OwnerOrdersScreen({
       ? o.status === 'ACCEPTED'
       : tab === 'ready'
       ? o.status === 'READY'
+      : tab === 'cancelled'
+      ? ['CANCELLED', 'FAILED'].includes(o.status)
       : o.status === 'PICKED_UP',
   );
   return (
@@ -122,6 +124,7 @@ export default function OwnerOrdersScreen({
           ['making', `제조 중 ${count('ACCEPTED')}`],
           ['ready', '픽업 대기'],
           ['done', '완료'],
+          ['cancelled', '취소'],
         ].map(([id, label]) => (
           <View key={id} style={s.grow}>
             <Chip
@@ -178,6 +181,10 @@ export default function OwnerOrdersScreen({
                 ? '제조 중'
                 : o.status === 'READY'
                 ? '픽업 대기'
+                : o.status === 'CANCELLED'
+                ? '취소됨'
+                : o.status === 'FAILED'
+                ? '결제 실패'
                 : '완료'}
             </Badge>
             <Txt size={11} color={P.muted} style={s.detailValue}>
@@ -211,7 +218,14 @@ export default function OwnerOrdersScreen({
               : '바로 (약 10분)'}
           </DetailRow>
           <DetailRow label="결제" color={P.green}>
-            카카오페이 결제 완료 · {formatMoney(o.total)}
+            {o.status === 'CANCELLED'
+              ? o.paidAt
+                ? '결제 취소 · 환불 완료'
+                : '결제 전 취소'
+              : o.status === 'FAILED'
+              ? '결제 실패'
+              : '카카오페이 결제 완료'}{' '}
+            · {formatMoney(o.total)}
           </DetailRow>
           {o.cancellationPending && (
             <Txt size={13} bold color={P.red}>

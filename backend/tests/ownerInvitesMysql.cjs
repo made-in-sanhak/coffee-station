@@ -11,7 +11,7 @@ test('owner invitations and developer login against isolated MySQL', { skip: !pr
   const path = require('node:path');
   const conn = await pool.getConnection();
   try {
-    for (const file of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_owner_invites.sql', 'migrations/008_owner_management.sql']) {
+    for (const file of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_owner_invites.sql', 'migrations/008_owner_management.sql', "migrations/011_commerce.sql"]) {
       const sql = await fs.readFile(path.join(__dirname, '../sql', file), 'utf8');
       for (const statement of sql.replace(/^\s*--.*$/gm, '').split(';').filter(value => value.trim())) await conn.query(statement);
     }
@@ -88,10 +88,16 @@ test('owner invitations and developer login against isolated MySQL', { skip: !pr
     });
     await t.test('developer session links only the test cafe and serves a real dashboard; production denies its JWT and refresh', async () => {
       const before = await pool.query('SELECT owner_id FROM cafes WHERE cafe_id=9003');
+      // A pre-existing development installation must migrate rather than collide with its reserved ID.
+      await pool.query("UPDATE cafes SET name='개발용 점주 테스트 매장',latitude=37.6148,longitude=126.8345 WHERE cafe_id=990101");
       assert.equal((await request('/auth/dev/owner', { code: 'WRONG1' })).status, 401);
       const login = await request('/auth/dev/owner', { code: 'DEVOWN' });
       assert.equal(login.status, 200, JSON.stringify(login));
       const token = login.data.accessToken;
+      const [profile] = await pool.query('SELECT name,latitude,longitude FROM cafes WHERE cafe_id=990101');
+      assert.equal(profile[0].name,'Made_In_Sanhak');
+      assert.equal(Number(profile[0].latitude),37.61255);
+      assert.equal(Number(profile[0].longitude),126.83415);
       assert.equal((await request('/api/owner/invites/verify', { code: 'DEVOWN' }, token)).data.cafe.id, '990101');
       const accepted = await request('/api/owner/invites/accept', { code: 'DEVOWN' }, token);
       assert.equal(accepted.status, 200); assert.equal(accepted.data.menuCount, 1);

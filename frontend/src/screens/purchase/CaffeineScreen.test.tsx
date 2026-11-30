@@ -1,5 +1,5 @@
 import React from 'react';
-import { TextInput } from 'react-native';
+import { AppState, TextInput } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { useSessionStore } from '../../store/sessionStore';
 import CaffeineScreen from './CaffeineScreen';
@@ -8,10 +8,15 @@ import { makeCaffeineDraft, toCaffeineInput } from './caffeineDraft';
 const mockUseResource = jest.fn();
 const mockPost = jest.fn();
 const mockReload = jest.fn();
+let mockFocused = true;
 const mockRandomHex = jest.fn(async () => 'batch-key');
 jest.mock('../../app/api', () => ({
   useResource: (...args: unknown[]) => mockUseResource(...args),
   api: { post: (...args: unknown[]) => mockPost(...args) },
+}));
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useIsFocused: () => mockFocused,
 }));
 jest.mock('../../app/native', () => ({
   native: { randomHex: () => mockRandomHex() },
@@ -84,5 +89,46 @@ test('confirms a precise menu option before saving and retries with the same bat
     expect(JSON.stringify(tree.toJSON())).toContain('1건을 저장했어요.');
   } finally {
     await act(() => tree.unmount());
+  }
+});
+
+test('updates the daily query and displayed total at Korean midnight and on return', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-11-30T14:59:59Z'));
+  const appState = jest.spyOn(AppState, 'addEventListener');
+  useSessionStore.setState({ accessToken: 'test-token' });
+  mockUseResource.mockImplementation((_path: string, { date }: { date: string }) => {
+    const total = date === '2026-11-30' ? 390 : 0;
+    return { data: {
+      date, knownCaffeineMg: total, adultReferenceMg: 400,
+      remainingCaffeineMg: 400 - total, overReferenceMg: 0, unknownCount: 0, items: [],
+    } };
+  });
+  const props = { navigation: { navigate: jest.fn() } } as unknown as React.ComponentProps<typeof CaffeineScreen>;
+  let tree: Renderer.ReactTestRenderer | undefined;
+  try {
+    await act(() => { tree = Renderer.create(<CaffeineScreen {...props} />); });
+    expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-11-30' }, true);
+    expect(JSON.stringify(tree!.toJSON())).toContain('기준까지 10mg');
+
+    await act(() => { jest.advanceTimersByTime(1000); });
+    expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-12-01' }, true);
+    expect(JSON.stringify(tree!.toJSON())).toContain('기준까지 400mg');
+
+    jest.setSystemTime(new Date('2026-12-01T15:10:00Z'));
+    await act(() => appState.mock.calls.at(-1)![1]('active'));
+    expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-12-02' }, true);
+
+    mockFocused = false;
+    await act(() => tree!.update(<CaffeineScreen {...props} />));
+    jest.setSystemTime(new Date('2026-12-02T15:10:00Z'));
+    mockFocused = true;
+    await act(() => tree!.update(<CaffeineScreen {...props} />));
+    expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-12-03' }, true);
+  } finally {
+    await act(() => tree?.unmount());
+    mockFocused = true;
+    appState.mockRestore();
+    jest.useRealTimers();
   }
 });

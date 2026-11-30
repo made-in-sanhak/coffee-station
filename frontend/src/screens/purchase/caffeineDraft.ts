@@ -11,8 +11,12 @@ export type CaffeineDraft = {
   defaultTime: string;
 };
 
+export function koreanLocalDateTime(timestamp = Date.now()) {
+  return new Date(timestamp + 9 * 3600_000).toISOString().slice(0, 19);
+}
+
 export function makeCaffeineDraft(candidate?: Partial<IntakeInput>, now = new Date()): CaffeineDraft {
-  const koreaNow = new Date(now.getTime() + 9 * 3600_000).toISOString();
+  const koreaNow = koreanLocalDateTime(now.getTime());
   return {
     source: candidate?.source ?? 'manual',
     menuName: candidate?.menuName ?? '',

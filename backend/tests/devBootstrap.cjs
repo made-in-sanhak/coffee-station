@@ -337,6 +337,34 @@ test(
       assert.equal(legacySaved.status, 200);
       const legacyIntakes = (await legacySaved.json()).data;
       assert.deepEqual(legacyIntakes.map(item => item.caffeineMg), legacyOptions.map(menu => menu.caffeineMg));
+      // Recreate the upgrade state with the price seed already recorded and no official caffeine rows.
+      const editedPriceId = batch.items[1].menuId;
+      await conn.query('DELETE FROM menu_option_caffeine WHERE source_url IS NOT NULL');
+      await conn.query("DELETE FROM app_migrations WHERE id LIKE 'dev-caffeine-options-%'");
+      await conn.query("UPDATE users SET role='OWNER' WHERE user_id=999");
+      await conn.query('UPDATE cafes SET owner_id=999 WHERE cafe_id=9007');
+      const ownerAuthorization = 'Bearer ' + signAccessToken({ userId: 999, role: 'OWNER', sessionId });
+      const edited = await fetch(url + '/api/owner/menus/' + editedPriceId, {
+        method: 'PATCH',
+        headers: { ...headers, Authorization: ownerAuthorization },
+        body: JSON.stringify({ name: '점주 수정 아메리카노', size: 'Tall', temperature: 'HOT', caffeineMg: 123.45 }),
+      });
+      assert.equal(edited.status, 200, await edited.text());
+      const upgraded = await prepareDevelopmentDatabase(opts);
+      assert.ok(upgraded.applied.some(id => id.startsWith('dev-caffeine-options-')));
+      assert.ok(!upgraded.applied.some(id => id.startsWith('dev-haengsin-')));
+      const [[official]] = await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine WHERE source_url IS NOT NULL');
+      assert.equal(Number(official.n), 465);
+      const [[ownerValue]] = await conn.execute(
+        'SELECT n.caffeine_mg, n.source_url, p.size, p.option_name, m.standard_name FROM menu_option_caffeine n JOIN menu_prices p ON p.price_id=n.price_id JOIN menus m ON m.menu_id=p.menu_id WHERE n.price_id=?',
+        [editedPriceId],
+      );
+      assert.equal(Number(ownerValue.caffeine_mg), 123.45);
+      assert.equal(ownerValue.source_url, null);
+      assert.equal(ownerValue.size, 'Tall');
+      assert.equal(ownerValue.option_name, 'HOT');
+      assert.equal(ownerValue.standard_name, '점주 수정 아메리카노');
+      assert.deepEqual((await prepareDevelopmentDatabase(opts)).applied, []);
       server.closeAllConnections();
       await new Promise(r => server.close(r));
       server = undefined;

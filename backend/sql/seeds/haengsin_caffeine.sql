@@ -483,8 +483,8 @@ INSERT INTO hs_caffeine_options VALUES
 (9008, '더벤티 행신역점', '말차프라페', 'Large', 'ICE', 0, 600, 72, 'https://www.theventi.co.kr/new2022/news/notice.html?bmain=view&uid=46'),
 (9008, '더벤티 행신역점', '말차프라페', 'Jumbo', 'ICE', 0, 960, 145, 'https://www.theventi.co.kr/new2022/news/notice.html?bmain=view&uid=46');
 
--- Resolve against the current IDs. Missing, ambiguous, or repeated matches abort
--- before the nutrition table is written.
+-- Skip original options that no longer exist after owner edits. Ambiguous or
+-- repeated matches still abort before the nutrition table is written.
 CREATE TEMPORARY TABLE hs_caffeine_resolved (
   price_id BIGINT NOT NULL PRIMARY KEY,
   serving_ml SMALLINT UNSIGNED NULL,
@@ -494,20 +494,24 @@ CREATE TEMPORARY TABLE hs_caffeine_resolved (
 );
 
 INSERT INTO hs_caffeine_resolved
-SELECT COALESCE((
-  SELECT p.price_id
-  FROM menu_prices p
-  JOIN cafes c ON c.cafe_id = p.cafe_id
-  JOIN menus m ON m.menu_id = p.menu_id
-  WHERE c.cafe_id = h.cafe_id AND c.name = h.cafe_name
-    AND m.standard_name = h.menu_name
-    AND ((h.is_shared AND m.brand_id IS NULL AND m.is_decaf = 0)
-      OR (NOT h.is_shared AND m.brand_id = c.brand_id))
-    AND CASE WHEN TRIM(p.size) = '기본' THEN 'regular' ELSE LOWER(TRIM(p.size)) END
-      = CASE WHEN h.size_label = '기본' THEN 'regular' ELSE LOWER(h.size_label) END
-    AND UPPER(TRIM(p.option_name)) = h.temperature
-), 0), h.serving_ml, h.caffeine_mg, h.source_url
-FROM hs_caffeine_options h;
+SELECT price_id, serving_ml, caffeine_mg, source_url
+FROM (
+  SELECT (
+    SELECT p.price_id
+    FROM menu_prices p
+    JOIN cafes c ON c.cafe_id = p.cafe_id
+    JOIN menus m ON m.menu_id = p.menu_id
+    WHERE c.cafe_id = h.cafe_id AND c.name = h.cafe_name
+      AND m.standard_name = h.menu_name
+      AND ((h.is_shared AND m.brand_id IS NULL AND m.is_decaf = 0)
+        OR (NOT h.is_shared AND m.brand_id = c.brand_id))
+      AND CASE WHEN TRIM(p.size) = '기본' THEN 'regular' ELSE LOWER(TRIM(p.size)) END
+        = CASE WHEN h.size_label = '기본' THEN 'regular' ELSE LOWER(h.size_label) END
+      AND UPPER(TRIM(p.option_name)) = h.temperature
+  ) AS price_id, h.serving_ml, h.caffeine_mg, h.source_url
+  FROM hs_caffeine_options h
+) matched
+WHERE price_id IS NOT NULL;
 
 INSERT INTO menu_option_caffeine (price_id, serving_ml, caffeine_mg, source_url, verified_at)
 SELECT h.price_id, h.serving_ml, h.caffeine_mg, h.source_url, '2026-11-29'

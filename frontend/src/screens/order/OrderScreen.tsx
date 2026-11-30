@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
+import { ApiError } from '../../api/client';
 import { Button, Card, Chip, Empty, Screen, formatMoney } from '../../app/ui';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
@@ -29,7 +30,7 @@ import {
   Txt,
   s,
 } from '../owner/ownerUi';
-import { beginPayment } from './orderFlow';
+import { beginPayment, type PaymentAttempt } from './orderFlow';
 import { saveLastOrder } from './lastOrder';
 
 export default function OrderScreen({
@@ -61,7 +62,7 @@ export default function OrderScreen({
     [privacyOpen, setPrivacyOpen] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
-  const attempt = useRef<{ orderId?: string }>({}),
+  const attempt = useRef<PaymentAttempt>({}),
     key = useRef<string | null>(null),
     working = useRef(false);
   const [now, setNow] = useState(Date.now());
@@ -108,6 +109,7 @@ export default function OrderScreen({
       const result = await beginPayment(api, attempt.current, {
         dealId,
         quantity,
+        expectedTotal: quote.data.total,
         couponId: coupon?.id,
         idempotencyKey: key.current,
         termsAccepted: true,
@@ -130,7 +132,18 @@ export default function OrderScreen({
           reason: message,
           paymentRequestKey: key.current ?? undefined,
         });
-      else setError(message);
+      else {
+        setError(message);
+        if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
+          // This create request was rejected before reserving stock.
+          attempt.current = {};
+          key.current = null;
+          setTerms(false);
+          setPrivacy(false);
+          deal.reload();
+          void quote.refetch();
+        }
+      }
     } finally {
       working.current = false;
       setBusy(false);

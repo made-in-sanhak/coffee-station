@@ -7,7 +7,7 @@
 - 주문 생성 시 트랜잭션으로 재고를 확보한다. 같은 회원/요청 키는 동일한 주문을 반환하고 다른 내용이면 409다. 종료·실패 시 stock_reserved를 확인해 한 번만 복원한다.
 - 타임딜 재고·내용 수정은 revision을 확인한다. 주문으로 재고가 바뀐 뒤 오래된 편집 화면으로 덮어쓰는 요청은 409로 막는다.
 - 주문 상태: PENDING_PAYMENT → PAID → ACCEPTED → READY → PICKED_UP. 취소·실패는 CANCELLED/FAILED다. 점주 화면에 취소 이력을 분리한다.
-- 결제 대기 15분 만료 시 주문 실패/재고 복원. 결제 완료 뒤 3분 동안 미수락이면 환불한다. 서버 작업자가 15초마다 최대 50건을 처리하고, 단건 조회·처리에서도 만료를 확인한다.
+- 결제 대기 15분 만료 시 일반 미결제 주문은 실패/재고 복원. 승인 요청의 결과가 미확정(APPROVING/거래번호가 있는 UNKNOWN)이면 종료하지 않고 계속 결제사 조회로 대사한다. 뒤늦은 승인 성공은 전액 환불하고, 최종 실패 또는 환불 확인 후에만 재고를 복원한다. 결제 완료 뒤 3분 동안 미수락이면 환불한다. 서버 작업자가 15초마다 최대 50건을 처리하고, 단건 조회·처리에서도 만료를 확인한다.
 - 주문별 MySQL GET_LOCK으로 서버가 여러 개여도 동일 주문의 승인·취소·수락을 직렬화한다. 외부 요청 전에 결제 진행 상태를 DB에 기록하고, 재시작/응답 유실 시 결제사 조회로 복구한다.
 - 승인 결과의 거래번호·회원·주문번호·금액을 검증한다. 환불 확인 전에는 재고를 복원하거나 취소 완료로 표시하지 않는다.
 - 점주 대시보드: 선택 매장의 타임딜, 오늘 결제 주문 수, 오늘 순매출(환불 완료 제외), 신규 대기 주문 수. 실제 정산·수수료 계산은 범위 밖이다.
@@ -23,7 +23,8 @@
 | 결제 복귀 | GET /api/payments/kakaopay/{approve,cancel,fail} |
 
 타임딜 생성: 기존 DealInput에 idempotencyKey(8~100자의 영문/숫자/_/-)를 추가한다. 수정은 revision이 필요하다. DELETE는 이력 삭제 없이 비공개로 종료한다.
-주문 생성: dealId, quantity(1~20), idempotencyKey, termsAccepted:true, privacyAccepted:true, pickupMinutes(10/20/30), requestNote(최대300자). 쿠폰 연동은 별도이므로 couponId 요청은 거절한다.
+주문 생성: dealId, quantity(1~20), expectedTotal(확인한 견적 총액), idempotencyKey, termsAccepted:true, privacyAccepted:true, pickupMinutes(10/20/30), requestNote(최대300자). 쿠폰 연동은 별도이므로 couponId 요청은 거절한다.
+주문 생성은 재고 예약 전에 expectedTotal과 서버 계산 금액을 비교하고 다르면 409를 반환한다. 앱은 새 견적을 조회하고 주문 확인·개인정보 제공 동의를 다시 받는다. 기존 요청 키는 가격 변경 후에도 원래 주문을 복구하며, 응답 유실 재시도는 확인한 금액과 원래 요청을 그대로 유지한다.
 결제 준비: idempotencyKey(최대120자). 프런트는 주문 키에 -payment를 붙이고 재시도에서도 같은 키를 유지한다.
 
 ## 카카오페이 키를 받으면 할 일
@@ -59,4 +60,9 @@ KAKAOPAY_CALLBACK_BASE_URL=https://결제복귀용_등록도메인
 
 공식 규격: [온라인 결제](https://developers.kakaopay.com/docs/payment/online/common), [단건 결제](https://developers.kakaopay.com/docs/payment/online/single-payment), [주문 조회](https://developers.kakaopay.com/docs/payment/online/payment-detail), [결제 취소](https://developers.kakaopay.com/docs/payment/online/cancellation).
 
-최종 확인: 프런트 56 suites / 321 tests 통과, 백엔드 기본 131 tests 통과(환경 의존 11개 제외), 별도 MySQL 주문·결제 테스트 11개 통과, 기존 점주 관리·초대 통합 검사 통과. Android debug 빌드·설치 성공. 에뮬레이터 화면 확인은 사용자가 직접 진행한다.
+최종 확인: 프런트 56 suites / 323 tests 통과, 백엔드 기본 131 tests 통과(환경 의존 11개 제외), 별도 MySQL 주문·결제 테스트 14개 통과, 기존 점주 관리·초대 통합 검사 통과. Android debug 빌드·설치 성공. 에뮬레이터 화면 확인은 사용자가 직접 진행한다.
+
+## PR #63 리뷰 반영
+- 승인 응답 유실 → 만료 시 AUTH_PASSWORD → 늦은 SUCCESS_PAYMENT 순서를 통합 검증했다. 미확정 상태는 계속 추적하고 최종 성공은 전액 환불하며, 반복 작업자·콜백에서 환불과 재고 복원이 중복되지 않는다. 최종 실패도 한 번만 재고를 복원한다.
+- 견적 2,500원 → 판매가 2,900원 변경 → 기존 견적으로 주문 시 재고 예약·주문 생성 없이 409를 반환한다. 새 금액 확인·재동의 후 주문하며, 이후 가격이 다시 바뀌어도 기존 요청 키는 원래 주문을 복구한다. 앱의 주문 생성 응답 유실 재시도도 원래 견적과 요청 키를 유지한다.
+- 검증: 프런트 타입 검사 및 56 suites / 323 tests, 백엔드 기본 131 tests(환경 의존 11개 제외), 별도 임시 MySQL 통합 14 tests 통과. 실제 결제사 호출은 하지 않았다.

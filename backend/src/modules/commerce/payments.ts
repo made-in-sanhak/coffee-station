@@ -174,6 +174,10 @@ export async function maintainOrder(conn: PoolConnection, r: RowDataPacket) {
     if (r.tid) {
       r = await reconcile(conn, r);
       if (r.status === "PENDING_PAYMENT") {
+        // An approval request can finish after a timeout while lookup still says
+        // AUTH_PASSWORD. Keep the reservation and durable reconciliation state
+        // until the provider reports a final result; late success is refunded.
+        if (["APPROVING", "UNKNOWN"].includes(r.payment_state)) return r;
         await closeUnpaid(conn, r, "PAYMENT_EXPIRED", "FAILED");
         return orderRow(conn, r.id);
       }
@@ -322,7 +326,10 @@ export async function cancelOrder(
     if (r.status === "PENDING_PAYMENT") {
       if (r.tid) {
         r = await reconcile(conn, r);
-        if (r.payment_state === "APPROVING" && r.status === "PENDING_PAYMENT")
+        if (
+          ["APPROVING", "UNKNOWN"].includes(r.payment_state) &&
+          r.status === "PENDING_PAYMENT"
+        )
           throw new AppError(409, "결제 승인 결과를 확인하고 있습니다.");
       }
       if (r.status === "PENDING_PAYMENT") {

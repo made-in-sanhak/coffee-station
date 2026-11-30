@@ -121,6 +121,7 @@ test(
         return request("/api/orders", "POST", user, {
           dealId,
           quantity: 1,
+          expectedTotal: 2500 * (patch.quantity ?? 1),
           termsAccepted: true,
           privacyAccepted: true,
           idempotencyKey: randomUUID(),
@@ -395,6 +396,78 @@ test(
         }
       );
       await t.test(
+        "stale quotes reject before reservation and same-key retries recover the original order after price changes",
+        async () => {
+          configured();
+          const d = await deal({ stock: 2 });
+          const quote = await request("/api/orders/quote", "POST", buyer, {
+            dealId: d.id,
+            quantity: 1,
+          });
+          const key = randomUUID();
+          const changed = await request(
+            "/api/owner/deals/" + d.id,
+            "PATCH",
+            owner,
+            { ...base, stock: 2, price: 2900, revision: d.revision }
+          );
+          assert.equal(changed.status, 200, JSON.stringify(changed));
+          const stale = await order(d.id, buyer, {
+            idempotencyKey: key,
+            expectedTotal: quote.data.total,
+          });
+          assert.equal(stale.status, 409, JSON.stringify(stale));
+          assert.equal((await readDeal(d)).stock, 2);
+          const [none] = await pool.query(
+            "SELECT COUNT(*) n FROM commerce_orders WHERE user_id=? AND request_key=?",
+            [buyer.id, key]
+          );
+          assert.equal(none[0].n, 0);
+          const fresh = await request("/api/orders/quote", "POST", buyer, {
+            dealId: d.id,
+            quantity: 1,
+          });
+          const created = await order(d.id, buyer, {
+            idempotencyKey: key,
+            expectedTotal: fresh.data.total,
+          });
+          assert.equal(created.status, 201, JSON.stringify(created));
+          assert.equal(created.data.total, 2900);
+          const reserved = await readDeal(d);
+          assert.equal(
+            (
+              await request("/api/owner/deals/" + d.id, "PATCH", owner, {
+                ...base,
+                stock: reserved.stock,
+                price: 2400,
+                revision: reserved.revision,
+              })
+            ).status,
+            200
+          );
+          const replay = await order(d.id, buyer, {
+            idempotencyKey: key,
+            expectedTotal: fresh.data.total,
+          });
+          assert.equal(replay.status, 201, JSON.stringify(replay));
+          assert.equal(replay.data.id, created.data.id);
+          assert.equal(replay.data.total, 2900);
+          assert.equal((await readDeal(d)).stock, 1);
+          await prepare(created.data);
+          assert.equal(provider.get("T" + created.data.id).amount.total, 2900);
+          assert.equal(
+            (
+              await request(
+                "/api/orders/" + created.data.id + "/cancel",
+                "POST",
+                buyer
+              )
+            ).status,
+            200
+          );
+        }
+      );
+      await t.test(
         "payment preparation and approval replay safely; owner lifecycle enforces transitions and ownership",
         async () => {
           const d = await deal(),
@@ -512,6 +585,109 @@ test(
             "PAID"
           );
           assert.equal(approveCalls, before);
+        }
+      );
+      await t.test(
+        "expired uncertain approvals remain tracked until late success is refunded exactly once",
+        async () => {
+          const d = await deal({ stock: 1 }),
+            o = (await order(d.id)).data;
+          await prepare(o);
+          const tid = "T" + o.id,
+            normal = paymentGateway.approve;
+          const callback =
+            "/api/payments/kakaopay/approve?orderId=" +
+            o.id +
+            "&state=" +
+            callbacks.get(o.id) +
+            "&pg_token=test";
+          try {
+            paymentGateway.approve = async () => {
+              provider.set(tid, {
+                ...provider.get(tid),
+                status: "AUTH_PASSWORD",
+              });
+              throw new (require("../dist/common/AppError").AppError)(
+                502,
+                "approval timeout"
+              );
+            };
+            assert.equal((await request(callback, "GET", null)).status, 502);
+          } finally {
+            paymentGateway.approve = normal;
+          }
+          await pool.query(
+            "UPDATE commerce_orders SET expires_at=? WHERE id=?",
+            [new Date(Date.now() - 1000), o.id]
+          );
+          const beforeCancel = cancelCalls,
+            beforeApprove = approveCalls;
+          for (let i = 0; i < 2; i++) await payments.sweepOrders();
+          const pending = await request("/api/orders/" + o.id, "GET", buyer);
+          assert.equal(
+            pending.data.status,
+            "PENDING_PAYMENT",
+            JSON.stringify(pending)
+          );
+          const [tracking] = await pool.query(
+            "SELECT state FROM commerce_payments WHERE order_id=?",
+            [o.id]
+          );
+          assert.equal(tracking[0].state, "APPROVING");
+          assert.equal((await readDeal(d)).stock, 0);
+          assert.equal(
+            (await request("/api/orders/" + o.id + "/cancel", "POST", buyer))
+              .status,
+            409
+          );
+          assert.equal((await request(callback, "GET", null)).status, 409);
+          provider.set(tid, {
+            ...provider.get(tid),
+            status: "SUCCESS_PAYMENT",
+          });
+          await payments.sweepOrders();
+          assert.equal(
+            (await request("/api/orders/" + o.id, "GET", buyer)).data.status,
+            "CANCELLED"
+          );
+          assert.equal(provider.get(tid).status, "CANCEL_PAYMENT");
+          assert.equal(provider.get(tid).canceled_amount.total, o.total);
+          assert.equal(cancelCalls, beforeCancel + 1);
+          assert.equal((await readDeal(d)).stock, 1);
+          await payments.sweepOrders();
+          await approve(o);
+          assert.equal(cancelCalls, beforeCancel + 1);
+          assert.equal(approveCalls, beforeApprove);
+          assert.equal((await readDeal(d)).stock, 1);
+        }
+      );
+      await t.test(
+        "uncertain expired approvals release stock only after the provider confirms failure",
+        async () => {
+          const d = await deal({ stock: 1 }),
+            o = (await order(d.id)).data;
+          await prepare(o);
+          const tid = "T" + o.id;
+          await pool.query(
+            "UPDATE commerce_payments SET state='APPROVING' WHERE order_id=?",
+            [o.id]
+          );
+          await pool.query(
+            "UPDATE commerce_orders SET expires_at=? WHERE id=?",
+            [new Date(Date.now() - 1000), o.id]
+          );
+          provider.set(tid, { ...provider.get(tid), status: "AUTH_PASSWORD" });
+          await payments.sweepOrders();
+          assert.equal((await readDeal(d)).stock, 0);
+          provider.set(tid, { ...provider.get(tid), status: "FAIL_PAYMENT" });
+          await payments.sweepOrders();
+          assert.equal(
+            (await request("/api/orders/" + o.id, "GET", buyer)).data.status,
+            "FAILED"
+          );
+          assert.equal((await readDeal(d)).stock, 1);
+          await payments.sweepOrders();
+          assert.equal((await readDeal(d)).stock, 1);
         }
       );
       await t.test(

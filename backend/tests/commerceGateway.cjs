@@ -142,6 +142,7 @@ test("commerce input enforces timezone, real dates, quantity and both mandatory 
   const input = {
     dealId: "12345678-1234-1234-1234-123456789012",
     quantity: 1,
+    expectedTotal: 2500,
     termsAccepted: true,
     privacyAccepted: true,
   };
@@ -151,6 +152,10 @@ test("commerce input enforces timezone, real dates, quantity and both mandatory 
     { privacyAccepted: false },
     { quantity: 21 },
     { quantity: 1.5 },
+    { expectedTotal: undefined },
+    { expectedTotal: -1 },
+    { expectedTotal: 1.5 },
+    { expectedTotal: 20000001 },
     { pickupMinutes: 15 },
     { couponId: "unavailable" },
   ])

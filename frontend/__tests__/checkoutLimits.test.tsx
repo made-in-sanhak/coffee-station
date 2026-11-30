@@ -5,6 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import OrderScreen from '../src/screens/order/OrderScreen';
 import { useSessionStore } from '../src/store/sessionStore';
 
+jest.mock('../src/app/native', () => ({
+  native: { randomHex: jest.fn(async () => 'request-key') },
+}));
+
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
@@ -123,6 +127,106 @@ test('a failed quote refresh cannot authorize payment using a cached amount', as
       ),
     ).toBe(true);
     expect(JSON.stringify(tree.toJSON())).toContain('금액 조회 실패');
+  } finally {
+    await act(() => tree.unmount());
+    client.clear();
+    api.post.mockReset();
+  }
+});
+
+test('a rejected stale price refreshes the quote and requires both consents again', async () => {
+  const { api } = require('../src/app/api');
+  const { ApiError } = require('../src/api/client');
+  const { native } = require('../src/app/native');
+  useSessionStore.setState({
+    user: {
+      id: 'quote-buyer',
+      nickname: '회원',
+      profileImageUrl: null,
+      role: 'USER',
+    },
+    accessToken: 'token',
+  });
+  let price = 2500,
+    creates = 0;
+  native.randomHex
+    .mockResolvedValueOnce('quote-old-key')
+    .mockResolvedValueOnce('quote-new-key');
+  api.post.mockImplementation(async (path: string) => {
+    if (path === '/api/orders/quote')
+      return { total: price, paymentAvailable: true };
+    if (path === '/api/orders') {
+      if (++creates === 1) {
+        price = 2900;
+        throw new ApiError(
+          409,
+          '결제 금액이 변경됐습니다. 새 금액을 확인하고 다시 동의해 주세요.',
+        );
+      }
+      return { id: 'new-order' };
+    }
+    throw new Error('provider not contacted by this test');
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const navigation = { navigate: jest.fn(), replace: jest.fn() };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(
+      <QueryClientProvider client={client}>
+        <OrderScreen
+          navigation={navigation as any}
+          route={{ params: { dealId: 'deal' } } as any}
+        />
+      </QueryClientProvider>,
+    );
+    await new Promise<void>(r => setTimeout(r, 30));
+  });
+  const check = (label: string) =>
+    tree.root.findAll(
+      n => n.props.label === label && typeof n.props.onPress === 'function',
+    )[0];
+  const agree = () => {
+    check('주문 내용을 확인했으며 결제에 동의합니다 (필수)').props.onPress();
+    check('개인정보 제3자 제공 동의 — 카페 (필수)').props.onPress();
+  };
+  const pay = () =>
+    tree.root.findAll(
+      n =>
+        typeof n.props.label === 'string' &&
+        n.props.label.startsWith('카카오페이로') &&
+        typeof n.props.onPress === 'function',
+    )[0];
+  try {
+    await act(() => agree());
+    await act(async () => {
+      await pay().props.onPress();
+      await new Promise<void>(r => setTimeout(r, 30));
+    });
+    expect(creates).toBe(1);
+    expect(
+      check('주문 내용을 확인했으며 결제에 동의합니다 (필수)').props.checked,
+    ).toBe(false);
+    expect(check('개인정보 제3자 제공 동의 — 카페 (필수)').props.checked).toBe(
+      false,
+    );
+    expect(pay().props.disabled).toBe(true);
+    expect(pay().props.label).toContain('2,900');
+    expect(navigation.replace).not.toHaveBeenCalled();
+    await act(() => agree());
+    await act(async () => pay().props.onPress());
+    const created = api.post.mock.calls.filter(
+      (call: any[]) => call[0] === '/api/orders',
+    );
+    expect(created[0][1]).toMatchObject({
+      expectedTotal: 2500,
+      idempotencyKey: 'quote-old-key',
+    });
+    expect(created[1][1]).toMatchObject({
+      expectedTotal: 2900,
+      idempotencyKey: 'quote-new-key',
+    });
   } finally {
     await act(() => tree.unmount());
     client.clear();

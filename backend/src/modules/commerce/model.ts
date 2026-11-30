@@ -200,6 +200,7 @@ export function orderInput(value: unknown) {
   return {
     dealId: uuid(v.dealId),
     quantity: integer(v.quantity, "수량", 1, 20),
+    expectedTotal: integer(v.expectedTotal, "확인한 결제 금액", 1, 20000000),
     pickupMinutes: pickup,
     requestNote: text(v.requestNote ?? "", "요청사항", 300, true),
     termsAccepted: true,
@@ -209,8 +210,10 @@ export function orderInput(value: unknown) {
 export async function createOrder(userId: number, value: unknown) {
   const v = object(value),
     input = orderInput(v),
-    key = requestKey(v.idempotencyKey),
-    hash = fingerprint(input);
+    key = requestKey(v.idempotencyKey);
+  // Price confirmation gates new reservations, not recovery of an existing key.
+  const { expectedTotal, ...identity } = input;
+  const hash = fingerprint(identity);
   return transaction(async (conn) => {
     // Serialize this account's request identities before reserving stock.
     await conn.query("SELECT user_id FROM users WHERE user_id=? FOR UPDATE", [
@@ -227,6 +230,11 @@ export async function createOrder(userId: number, value: unknown) {
     }
     const d = await dealRow(conn, input.dealId, true);
     saleable(d, input.quantity);
+    if (d.price * input.quantity !== expectedTotal)
+      throw new AppError(
+        409,
+        "결제 금액이 변경됐습니다. 새 금액을 확인하고 다시 동의해 주세요."
+      );
     const orderId = randomUUID(),
       now = new Date();
     await conn.query(

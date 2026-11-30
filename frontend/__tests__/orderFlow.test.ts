@@ -148,3 +148,41 @@ describe('server-confirmed payment flow', () => {
     ).toBe('12:30');
   });
 });
+
+test('lost order creation responses replay the original confirmed quote and payment key', async () => {
+  const state = {};
+  const requests: Array<{ path: string; body: any }> = [];
+  let attempts = 0;
+  const transport = {
+    post: async <T>(path: string, body?: unknown) => {
+      requests.push({ path, body });
+      if (path === '/api/orders') {
+        if (++attempts === 1) throw new Error('lost create response');
+        return { id: 'original-order' } as T;
+      }
+      return {
+        orderId: 'original-order',
+        paymentUrl: 'https://online-payment.kakaopay.com/pay/test',
+      } as T;
+    },
+  };
+  const input = {
+    dealId: 'deal',
+    quantity: 1,
+    expectedTotal: 2500,
+    idempotencyKey: 'original-key',
+    termsAccepted: true as const,
+    privacyAccepted: true as const,
+  };
+  await expect(beginPayment(transport, state, input)).rejects.toThrow(
+    'lost create',
+  );
+  await beginPayment(transport, state, {
+    ...input,
+    expectedTotal: 2900,
+    idempotencyKey: 'refreshed-key',
+  });
+  expect(requests[0].body).toEqual(input);
+  expect(requests[1].body).toEqual(input);
+  expect(requests[2].body).toEqual({ idempotencyKey: 'original-key-payment' });
+});

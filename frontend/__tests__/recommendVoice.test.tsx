@@ -289,6 +289,13 @@ test('saved preferences preselect recommendation chips and later edits retain th
   await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
   expect(selected()).toContain('3천원 이하');
   await act(() => usePersonalStore.setState({ preferences: {
+    ...usePersonalStore.getState().preferences,
+    sizes: ['Large'], menus: ['카페라떼'], temperatures: ['HOT'],
+    cafeTypes: ['개인 카페'], purposes: ['테이크아웃'], tastes: ['고소한', '디카페인'],
+  } }));
+  expect(selected()).toEqual(['3천원 이하', '디카페인', '차로 10분']);
+  expect(input().props.value).toBe('입력 중인 문장');
+  await act(() => usePersonalStore.setState({ preferences: {
     ...DEFAULT_PREFERENCES, priceMax: 3000, purposes: ['테이크아웃'], tastes: ['우유 들어간'],
   } }));
   expect(selected()).toEqual(['3천원 이하', '우유 들어간', '도보 10분']);

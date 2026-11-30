@@ -62,17 +62,20 @@ export default function RecommendScreen({
   }, []);
   useEffect(() => {
     if (!personalReady || !onboarded) return;
-    const signature = JSON.stringify(preferences);
+    const savedCriteria = {
+      budget: preferences.priceMax,
+      purposes: preferences.purposes.filter(value => value === '드라이브스루'),
+      tastes: preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
+      travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
+    };
+    const signature = JSON.stringify(savedCriteria);
     if (appliedPreferences.current === signature) return;
     appliedPreferences.current = signature;
     setProposal(null);
     inputVersion.current++;
     setRequest(previous => ({
       ...previous,
-      budget: preferences.priceMax,
-      purposes: preferences.purposes.filter(value => value === '드라이브스루'),
-      tastes: preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
-      travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
+      ...savedCriteria,
     }));
   }, [preferences, personalReady, onboarded]);
   const voiceInput = async () => {

@@ -2,6 +2,7 @@ import { app } from './app';
 import { env } from './config/env';
 import { pool } from './config/db';
 import type { Server } from 'node:http';
+import { startOrderMaintenance } from './modules/commerce/payments';
 // Development only. A failed setup never leaves an apparently healthy API listening.
 export async function startServer(): Promise<Server> {
   if (env.nodeEnv === 'development' && env.devDbAutoSetup) {
@@ -19,6 +20,8 @@ export async function startServer(): Promise<Server> {
       console.log(
         `🚀 coffee-station backend: http://localhost:${env.port} (${env.nodeEnv})`,
       );
+      const stopMaintenance = startOrderMaintenance();
+      server.once('close', stopMaintenance);
       resolve(server);
     });
     server.once('error', reject);

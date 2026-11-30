@@ -18,6 +18,8 @@ import {
 } from "./menuModel";
 import { ownerStatistics } from "./statistics";
 
+import { commerceDashboard } from '../commerce/dashboard';
+
 type Db = typeof pool | PoolConnection;
 async function owned(db: Db, cafeId: string, userId: number, lock = false) {
   const [rows] = await db.execute<RowDataPacket[]>(
@@ -195,6 +197,7 @@ export async function ownerDashboard(userId: number, selected?: unknown) {
     todaySales: 0,
     todayOrders: 0,
     waitingOrders: 0,
+    ...(cafeId ? await commerceDashboard(cafeId) : {}),
     ...stats,
     priceRequests: requests.items,
     priceRequestCount: requests.total,

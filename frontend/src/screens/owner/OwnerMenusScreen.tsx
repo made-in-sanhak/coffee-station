@@ -8,6 +8,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { native } from '../../app/native';
+import { koreanDealTime, parseDealTime } from './dealForm';
 import { api, useResource } from '../../app/api';
 import { Button, Card, Empty, Field, Screen, formatMoney } from '../../app/ui';
 import type {
@@ -44,7 +46,7 @@ export default function OwnerMenusScreen({
     undefined,
     !!cafeId,
   );
-  const deals = useResource<Deal[]>('/api/owner/deals');
+  const deals = useResource<Deal[]>('/api/owner/deals', { cafeId }, !!cafeId);
   const [search, setSearch] = useState(''),
     [changes, setChanges] = useState<Record<string, Partial<MenuInput>>>({});
   const [editor, setEditor] = useState<Draft | null>(null),
@@ -52,6 +54,7 @@ export default function OwnerMenusScreen({
     [busy, setBusy] = useState(false);
   const [dealEditor, setDealEditor] = useState<{
     id?: string;
+    revision?: number;
     menuId: string;
     price: string;
     stock: string;
@@ -60,12 +63,14 @@ export default function OwnerMenusScreen({
     active: boolean;
   } | null>(null);
   const eventEntry = useRef<string | null>(null);
+  const dealWorking = useRef(false);
+  const dealKey = useRef<string | null>(null);
   useEffect(() => {
     if (route.params?.mode !== 'event' || !cafeId || !menus.data) return;
     const entry = `${cafeId}:event`;
     if (eventEntry.current === entry) return;
     eventEntry.current = entry;
-    const first = menus.data[0];
+    const first = menus.data.find(menu => menu.available !== false);
     if (!first) {
       setError('메뉴를 먼저 등록해 주세요.');
       return;
@@ -74,8 +79,8 @@ export default function OwnerMenusScreen({
       menuId: first.id,
       price: String(first.price),
       stock: '1',
-      startsAt: new Date().toISOString(),
-      endsAt: new Date(Date.now() + 15 * 60000).toISOString(),
+      startsAt: koreanDealTime(),
+      endsAt: koreanDealTime(Date.now() + 15 * 60000),
       active: true,
     });
   }, [route.params?.mode, cafeId, menus.data]);
@@ -139,10 +144,13 @@ export default function OwnerMenusScreen({
         const original = menus.data?.find(menu => menu.id === id);
         if (!original)
           throw new Error('메뉴 정보가 변경되었습니다. 다시 불러와 주세요.');
-        await api.patch<Menu>(
-          `/api/owner/menus/${encodeURIComponent(id)}`,
-          { ...data, caffeineMg: data.caffeineMg === original.caffeineMg ? undefined : data.caffeineMg },
-        );
+        await api.patch<Menu>(`/api/owner/menus/${encodeURIComponent(id)}`, {
+          ...data,
+          caffeineMg:
+            data.caffeineMg === original.caffeineMg
+              ? undefined
+              : data.caffeineMg,
+        });
       } else
         await api.post<Menu>(
           `/api/owner/cafes/${encodeURIComponent(cafeId)}/menus`,
@@ -170,7 +178,8 @@ export default function OwnerMenusScreen({
     }
   }
   function openDeal(deal?: Deal) {
-    const first = menus.data?.[0];
+    dealKey.current = null;
+    const first = menus.data?.find(menu => menu.available !== false);
     if (!first) {
       setError('메뉴를 먼저 등록해 주세요.');
       return;
@@ -178,16 +187,18 @@ export default function OwnerMenusScreen({
     setError(null);
     setDealEditor({
       id: deal?.id,
+      revision: deal?.revision,
       menuId: deal?.menuId ?? first.id,
       price: String(deal?.price ?? first.price),
       stock: String(deal?.stock ?? 1),
-      startsAt: deal?.startsAt ?? new Date().toISOString(),
-      endsAt: deal?.endsAt ?? new Date(Date.now() + 15 * 60000).toISOString(),
+      startsAt: koreanDealTime(deal?.startsAt ?? Date.now()),
+      endsAt: koreanDealTime(deal?.endsAt ?? Date.now() + 15 * 60000),
       active: deal?.active ?? true,
     });
   }
   async function saveDeal() {
-    if (!dealEditor || !cafeId) return;
+    if (!dealEditor || !cafeId || dealWorking.current) return;
+    dealWorking.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -198,18 +209,20 @@ export default function OwnerMenusScreen({
       if (!Number.isInteger(stock) || stock < 0)
         throw new Error('재고는 0 이상의 정수로 입력해 주세요.');
       if (
-        !Number.isFinite(Date.parse(dealEditor.startsAt)) ||
-        !Number.isFinite(Date.parse(dealEditor.endsAt)) ||
-        Date.parse(dealEditor.endsAt) <= Date.parse(dealEditor.startsAt)
+        !Number.isFinite(Date.parse(parseDealTime(dealEditor.startsAt))) ||
+        !Number.isFinite(Date.parse(parseDealTime(dealEditor.endsAt))) ||
+        Date.parse(parseDealTime(dealEditor.endsAt)) <=
+          Date.parse(parseDealTime(dealEditor.startsAt))
       )
         throw new Error('이벤트 시작·종료 시간을 확인해 주세요.');
-      const data: DealInput = {
+      const data: DealInput & { revision?: number; idempotencyKey?: string } = {
+        revision: dealEditor.revision,
         cafeId,
         menuId: dealEditor.menuId,
         price,
         stock,
-        startsAt: new Date(dealEditor.startsAt).toISOString(),
-        endsAt: new Date(dealEditor.endsAt).toISOString(),
+        startsAt: parseDealTime(dealEditor.startsAt),
+        endsAt: parseDealTime(dealEditor.endsAt),
         active: dealEditor.active,
       };
       if (dealEditor.id)
@@ -217,7 +230,11 @@ export default function OwnerMenusScreen({
           `/api/owner/deals/${encodeURIComponent(dealEditor.id)}`,
           data,
         );
-      else await api.post<Deal>('/api/owner/deals', data);
+      else {
+        dealKey.current ??= await native.randomHex(20);
+        data.idempotencyKey = dealKey.current;
+        await api.post<Deal>('/api/owner/deals', data);
+      }
       setDealEditor(null);
       refresh();
     } catch (e) {
@@ -225,6 +242,7 @@ export default function OwnerMenusScreen({
         e instanceof Error ? e.message : '이벤트를 저장하지 못했습니다.',
       );
     } finally {
+      dealWorking.current = false;
       setBusy(false);
     }
   }
@@ -279,8 +297,11 @@ export default function OwnerMenusScreen({
         </View>
         <ChevronRight size={18} color={P.green} />
       </Pressable>
-      {(dashboard.error || menus.error) && (
-        <Empty message={dashboard.error ?? menus.error!} onRetry={refresh} />
+      {(dashboard.error || menus.error || deals.error) && (
+        <Empty
+          message={dashboard.error ?? menus.error ?? deals.error!}
+          onRetry={refresh}
+        />
       )}
       <Row>
         <Row style={styles.search}>
@@ -417,7 +438,11 @@ export default function OwnerMenusScreen({
               진행 중인 이벤트{' '}
               {
                 activeDeals.filter(
-                  d => d.active && Date.parse(d.endsAt) > Date.now(),
+                  d =>
+                    d.active &&
+                    d.stock > 0 &&
+                    Date.parse(d.startsAt) <= Date.now() &&
+                    Date.parse(d.endsAt) > Date.now(),
                 ).length
               }
               개
@@ -619,24 +644,32 @@ export default function OwnerMenusScreen({
                   대상 메뉴
                 </Txt>
                 <Row style={{ flexWrap: 'wrap' }}>
-                  {menus.data?.map(m => (
-                    <Pressable
-                      key={m.id}
-                      disabled={!!dealEditor?.id}
-                      onPress={() =>
-                        setDealEditor(v => (v ? { ...v, menuId: m.id } : v))
-                      }
-                      style={[
-                        styles.small,
-                        {
-                          backgroundColor:
-                            dealEditor?.menuId === m.id ? P.soft : P.white,
-                        },
-                      ]}
-                    >
-                      <Txt size={12}>{m.name}</Txt>
-                    </Pressable>
-                  ))}
+                  {menus.data
+                    ?.filter(
+                      m => m.available !== false || m.id === dealEditor?.menuId,
+                    )
+                    .map(m => (
+                      <Pressable
+                        key={m.id}
+                        disabled={!!dealEditor?.id}
+                        onPress={() =>
+                          setDealEditor(v => (v ? { ...v, menuId: m.id } : v))
+                        }
+                        style={[
+                          styles.small,
+                          {
+                            backgroundColor:
+                              dealEditor?.menuId === m.id ? P.soft : P.white,
+                          },
+                        ]}
+                      >
+                        <Txt size={12}>
+                          {[m.name, m.size, m.temperature]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Txt>
+                      </Pressable>
+                    ))}
                 </Row>
                 <Field
                   label="판매 가격 (원)"
@@ -655,14 +688,16 @@ export default function OwnerMenusScreen({
                   }
                 />
                 <Field
-                  label="시작 시간 (날짜·시간)"
+                  label="시작 시간 (한국 시간)"
+                  placeholder="2026-11-30 19:45"
                   value={dealEditor?.startsAt ?? ''}
                   onChangeText={startsAt =>
                     setDealEditor(v => (v ? { ...v, startsAt } : v))
                   }
                 />
                 <Field
-                  label="종료 시간 (날짜·시간)"
+                  label="종료 시간 (한국 시간)"
+                  placeholder="2026-11-30 20:45"
                   value={dealEditor?.endsAt ?? ''}
                   onChangeText={endsAt =>
                     setDealEditor(v => (v ? { ...v, endsAt } : v))
@@ -683,8 +718,69 @@ export default function OwnerMenusScreen({
                   </Row>
                 </Pressable>
                 {error && <Txt color={P.red}>{error}</Txt>}
+                {dealEditor?.id && (
+                  <Button
+                    label="이벤트 종료"
+                    variant="outline"
+                    disabled={busy}
+                    onPress={async () => {
+                      if (!dealEditor?.id || dealWorking.current) return;
+                      dealWorking.current = true;
+                      setBusy(true);
+                      try {
+                        await api.delete(
+                          `/api/owner/deals/${encodeURIComponent(
+                            dealEditor.id,
+                          )}`,
+                        );
+                        setDealEditor(null);
+                        refresh();
+                      } catch (e) {
+                        setError(
+                          e instanceof Error
+                            ? e.message
+                            : '종료하지 못했습니다.',
+                        );
+                      } finally {
+                        dealWorking.current = false;
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                )}
+                {dealEditor?.id && error && (
+                  <Button
+                    label="최신 이벤트 다시 불러오기"
+                    variant="outline"
+                    disabled={busy}
+                    onPress={async () => {
+                      setBusy(true);
+                      try {
+                        const latest = await api.get<Deal[]>(
+                          '/api/owner/deals',
+                          { cafeId },
+                        );
+                        const current = latest.find(
+                          d => d.id === dealEditor.id,
+                        );
+                        if (!current)
+                          throw new Error('이벤트를 찾을 수 없습니다.');
+                        openDeal(current);
+                      } catch (e) {
+                        setError(
+                          e instanceof Error
+                            ? e.message
+                            : '이벤트를 불러오지 못했습니다.',
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                )}
                 <Button
                   label="이벤트 저장"
+                  disabled={busy}
                   loading={busy}
                   onPress={() => {
                     void saveDeal();

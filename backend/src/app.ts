@@ -20,6 +20,8 @@ import meetupsRouter from './modules/meetups/router';
 
 import purchasesRouter, { purchaseStatisticsRouter } from './modules/purchases/router';
 
+import { ownerCommerceRouter, dealsRouter, eventsRouter, ordersRouter, paymentCallbacksRouter } from './modules/commerce/router';
+
 export const app = express();
 
 // ALB(프록시 1단) 뒤에서 실행되므로 X-Forwarded-For 의 마지막 1단계만 신뢰합니다.
@@ -36,6 +38,11 @@ app.use('/api/receipts', receiptsRouter);
 app.use('/api/reviews', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '1mb' }));
 
+app.use('/api/owner', ownerCommerceRouter);
+app.use('/api/deals', dealsRouter);
+app.use('/api/events', eventsRouter);
+app.use('/api/orders', ordersRouter);
+app.use('/api/payments/kakaopay', paymentCallbacksRouter);
 app.use('/api/meetups', meetupsRouter);
 app.use('/health', healthRouter);
 app.use('/api/reviews', reviewsRouter);

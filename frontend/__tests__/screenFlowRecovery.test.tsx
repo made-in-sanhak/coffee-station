@@ -57,16 +57,35 @@ test('lost payment responses keep the original checkout payment key on retries',
   jest.mocked(api.get).mockResolvedValue(order);
   jest.mocked(api.post).mockRejectedValue(new Error('response lost'));
   let tree!: Renderer.ReactTestRenderer;
-  await act(() => { tree = Renderer.create(<PaymentFailureScreen navigation={nav as any}
-    route={{ params: { orderId: 'one', paymentRequestKey: 'checkout-key' } } as any} />); });
+  await act(() => {
+    tree = Renderer.create(
+      <PaymentFailureScreen
+        navigation={nav as any}
+        route={
+          {
+            params: { orderId: 'one', paymentRequestKey: 'checkout-key' },
+          } as any
+        }
+      />,
+    );
+  });
   try {
-    await act(async () => button(tree, '카카오페이로 다시 결제하기').props.onPress());
-    await act(async () => button(tree, '카카오페이로 다시 결제하기').props.onPress());
+    await act(async () =>
+      button(tree, '카카오페이로 다시 결제하기').props.onPress(),
+    );
+    await act(async () =>
+      button(tree, '카카오페이로 다시 결제하기').props.onPress(),
+    );
     expect(api.post).toHaveBeenCalledTimes(2);
     for (const call of jest.mocked(api.post).mock.calls) {
-      expect(call).toEqual(['/api/orders/one/pay', { idempotencyKey: 'checkout-key-payment' }]);
+      expect(call).toEqual([
+        '/api/orders/one/pay',
+        { idempotencyKey: 'checkout-key-payment' },
+      ]);
     }
-  } finally { await act(() => tree.unmount()); }
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 test('new owner orders exclude accepted orders and the making tab shows only accepted orders', async () => {
   mockData['/api/owner/orders'] = [
@@ -179,6 +198,56 @@ test('rapid retry taps check the existing order only once and route an already p
       orderId: 'one',
     });
     expect(api.post).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('returning to checkout cancels the held pending order before opening a new order form', async () => {
+  mockData['/api/orders/one'] = order;
+  jest.mocked(api.get).mockResolvedValue(order);
+  jest.mocked(api.post).mockResolvedValue({ ...order, status: 'CANCELLED' });
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <PaymentFailureScreen
+        navigation={nav as any}
+        route={{ params: { orderId: 'one' } } as any}
+      />,
+    );
+  });
+  try {
+    await act(async () => button(tree, '주문서로 돌아가기').props.onPress());
+    expect(api.post).toHaveBeenCalledWith('/api/orders/one/cancel');
+    expect(nav.replace).toHaveBeenCalledWith('Order', { dealId: 'deal' });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('cancelled owner orders appear in cancellation history with refund status and cannot be marked complete', async () => {
+  mockData['/api/owner/orders'] = [
+    { ...order, status: 'CANCELLED', paidAt: new Date().toISOString() },
+  ];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <OwnerOrdersScreen
+        navigation={nav as any}
+        route={{ params: { cafeId: 'cafe' } } as any}
+      />,
+    );
+  });
+  try {
+    await act(() => button(tree, '취소').props.onPress());
+    const text = tree.root
+      .findAllByType(Text)
+      .map(n => n.props.children)
+      .flat(Infinity)
+      .join(' ');
+    expect(text).toContain('취소됨');
+    expect(text).toContain('환불 완료');
+    expect(button(tree, '픽업 완료')).toBeUndefined();
   } finally {
     await act(() => tree.unmount());
   }

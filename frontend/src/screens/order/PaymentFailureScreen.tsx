@@ -66,13 +66,17 @@ export default function PaymentFailureScreen({
         quantity: fresh.quantity,
         couponId: fresh.couponId,
         termsAccepted: true,
+        privacyAccepted: true,
         idempotencyKey: key.current,
         pickupMinutes: fresh.pickupMinutes,
         requestNote: fresh.requestNote,
       });
       if (!account) throw new Error('로그인 정보를 확인해 주세요.');
       await saveLastOrder(account, result.orderId);
-      navigation.replace('PaymentPending', { ...result, paymentRequestKey: key.current });
+      navigation.replace('PaymentPending', {
+        ...result,
+        paymentRequestKey: key.current,
+      });
       await Linking.openURL(result.paymentUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : '다시 결제하지 못했습니다.');
@@ -156,11 +160,50 @@ export default function PaymentFailureScreen({
       <Button
         label="주문서로 돌아가기"
         variant="outline"
-        onPress={() =>
-          order.data
-            ? navigation.replace('Order', { dealId: order.data.dealId })
-            : navigation.popTo('Map')
-        }
+        disabled={busy}
+        onPress={async () => {
+          if (working.current) return;
+          if (!order.data) {
+            navigation.popTo('Map');
+            return;
+          }
+          working.current = true;
+          setBusy(true);
+          setError(null);
+          try {
+            const current = await api.get<Order>(
+              `/api/orders/${encodeURIComponent(order.data.id)}`,
+            );
+            if (paymentDestination(current.status) === 'OrderComplete') {
+              navigation.replace('OrderComplete', { orderId: current.id });
+              return;
+            }
+            if (current.cancellationPending)
+              throw new Error(
+                '환불 처리 결과를 확인 중입니다. 잠시 후 다시 확인해 주세요.',
+              );
+            if (current.status === 'PENDING_PAYMENT') {
+              const cancelled = await api.post<Order>(
+                `/api/orders/${encodeURIComponent(current.id)}/cancel`,
+              );
+              if (
+                cancelled.status !== 'CANCELLED' &&
+                cancelled.status !== 'FAILED'
+              )
+                throw new Error('주문 취소 결과를 확인해 주세요.');
+            }
+            navigation.replace('Order', { dealId: current.dealId });
+          } catch (e) {
+            setError(
+              e instanceof Error
+                ? e.message
+                : '주문 상태를 확인하지 못했습니다.',
+            );
+          } finally {
+            working.current = false;
+            setBusy(false);
+          }
+        }}
       />
     </Screen>
   );

@@ -92,6 +92,7 @@ export default function OrderScreen({
       !account ||
       !privacy ||
       !quote.data ||
+      quote.data.paymentAvailable === false ||
       quote.isFetching ||
       !!quote.error ||
       !!deal.error ||
@@ -110,11 +111,15 @@ export default function OrderScreen({
         couponId: coupon?.id,
         idempotencyKey: key.current,
         termsAccepted: true,
+        privacyAccepted: true,
         pickupMinutes,
         requestNote,
       });
       await saveLastOrder(account!, result.orderId);
-      navigation.replace('PaymentPending', { ...result, paymentRequestKey: key.current });
+      navigation.replace('PaymentPending', {
+        ...result,
+        paymentRequestKey: key.current,
+      });
       await Linking.openURL(result.paymentUrl);
     } catch (e) {
       const message =
@@ -365,6 +370,14 @@ export default function OrderScreen({
           </Pressable>
         </Row>
       </View>
+      {q?.paymentAvailable === false && (
+        <Empty
+          message="현재 결제를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+          onRetry={() => {
+            void quote.refetch();
+          }}
+        />
+      )}
       {error && (
         <Txt size={12} color={P.red}>
           {error}
@@ -378,6 +391,7 @@ export default function OrderScreen({
           !terms ||
           !privacy ||
           !q ||
+          q.paymentAvailable === false ||
           quote.isFetching ||
           !!quote.error ||
           !!deal.error ||

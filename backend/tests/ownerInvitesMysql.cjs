@@ -11,7 +11,7 @@ test('owner invitations and developer login against isolated MySQL', { skip: !pr
   const path = require('node:path');
   const conn = await pool.getConnection();
   try {
-    for (const file of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_owner_invites.sql', 'migrations/008_owner_management.sql']) {
+    for (const file of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_owner_invites.sql', 'migrations/008_owner_management.sql', "migrations/011_commerce.sql"]) {
       const sql = await fs.readFile(path.join(__dirname, '../sql', file), 'utf8');
       for (const statement of sql.replace(/^\s*--.*$/gm, '').split(';').filter(value => value.trim())) await conn.query(statement);
     }

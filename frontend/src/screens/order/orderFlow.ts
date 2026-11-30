@@ -6,6 +6,7 @@ export interface OrderInput {
   couponId?: string;
   idempotencyKey: string;
   termsAccepted: true;
+  privacyAccepted?: true;
   pickupMinutes?: 10 | 20 | 30;
   requestNote?: string;
 }

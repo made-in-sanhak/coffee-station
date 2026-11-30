@@ -107,3 +107,44 @@ jobs:
         env:
           DEV_BOOTSTRAP_TEST: '1'
         run: node --test tests/devBootstrap.cjs
+
+  commerce:
+    name: Deals, orders and payment recovery (MySQL)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: coffee_commerce_test_20261130
+          MYSQL_USER: commerce_test
+          MYSQL_PASSWORD: commerce-test-local
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: coffee_commerce_test_20261130
+      DB_USER: commerce_test
+      DB_PASSWORD: commerce-test-local
+      COMMERCE_TEST_DB: '1'
+      JWT_SECRET: commerce-ci-only-secret-with-at-least-32-characters
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: node --test tests/commerceMysql.cjs

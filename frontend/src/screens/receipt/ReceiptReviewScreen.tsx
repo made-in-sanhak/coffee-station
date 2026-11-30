@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '../../app/api';
+import { ApiError } from '../../api/client';
 import type { Purchase } from '../../app/domain';
 import { native } from '../../app/native';
 import { tokens, Button, Field, Screen, formatMoney } from '../../app/ui';
@@ -125,6 +126,10 @@ export default function ReceiptReviewScreen({
       else await addPurchases(records);
       navigation.replace('Calendar');
     } catch (cause) {
+      // Input validation rejects the batch before it can commit. Other errors
+      // can hide a committed response and must retain the request identity.
+      if (!savedRemote.current && cause instanceof ApiError && cause.status === 400)
+        idempotencyKey.current = null;
       setError(
         cause instanceof Error
           ? cause.message

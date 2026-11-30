@@ -249,12 +249,46 @@ test(
       assert.equal(dailyResponse.status, 200);
       const { data: daily } = await dailyResponse.json();
       assert.equal(daily.knownCaffeineMg, 656);
+      assert.equal(daily.remainingCaffeineMg, 0);
+      assert.equal(daily.overReferenceMg, 256);
       assert.equal(daily.unknownCount, 1);
       assert.equal(daily.items.length, 4);
       const [[storedIntakes]] = await conn.query(
         "SELECT COUNT(*) AS n FROM caffeine_intakes WHERE user_id = 999 AND consumed_on = '2026-11-30'",
       );
       assert.equal(Number(storedIntakes.n), 4);
+      const assessmentDate = '2026-12-01';
+      const baseline = await fetch(url + '/api/caffeine/intakes/batch', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          idempotencyKey: 'paik-caffeine-assessment',
+          items: batch.items.slice(0, 2).map(item => ({ ...item, consumedAt: assessmentDate + 'T00:00:00+09:00' })),
+        }),
+      });
+      assert.equal(baseline.status, 200);
+      const assess = async menuId => {
+        const response = await fetch(url + '/api/caffeine/assessment?date=' + assessmentDate + '&menuId=' + menuId, { headers });
+        assert.equal(response.status, 200);
+        return (await response.json()).data;
+      };
+      const warning = await assess(batch.items[2].menuId);
+      assert.equal(warning.knownCaffeineMg, 363);
+      assert.equal(warning.remainingCaffeineMg, 37);
+      assert.equal(warning.projectedCaffeineMg, 656);
+      assert.equal(warning.status, 'ABOVE_REFERENCE');
+      const recommendations = await fetch(url + '/api/recommendations/search', {
+        method: 'POST', headers, body: JSON.stringify({ conditions: { ...warning.recommendationConditions, knownCaffeineOnly: true } }),
+      });
+      assert.equal(recommendations.status, 200);
+      const decafItems = (await recommendations.json()).data.items;
+      assert.ok(decafItems.length > 0);
+      assert.ok(decafItems.every(item => typeof item.matchedMenu.caffeineMg === 'number'));
+      const decafIce = paikMenus.find(m => m.name === '디카페인 아메리카노' && m.size === 'Regular' && m.temperature === 'ICE');
+      const alternative = await assess(decafIce.id);
+      assert.equal(alternative.projectedCaffeineMg, 364.2);
+      assert.equal(alternative.status, 'BELOW_REFERENCE');
+      const afterAssessment = await fetch(url + '/api/caffeine/daily?date=' + assessmentDate, { headers });
+      assert.equal((await afterAssessment.json()).data.items.length, 2);
       await conn.query(
         "INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content) VALUES('manual-review',9001,999,'user-content',4,'KEEP ME')",
       );

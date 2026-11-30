@@ -183,6 +183,7 @@ export default function CalendarScreen({
       }
     >
       <View style={s.content}>
+        <Button label="카페인 관리" variant="outline" onPress={() => navigation.navigate('Caffeine')} />
         {personalError && (
           <View style={s.card}>
             <Text accessibilityRole="alert" style={s.error}>

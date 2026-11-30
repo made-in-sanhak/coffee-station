@@ -178,6 +178,37 @@ test('recommendation failure offers retry and never invents cafe results', async
   await act(() => tree!.unmount());
 });
 
+test('a recommendation shows the projected caffeine warning and opens decaf results', async () => {
+  useSessionStore.setState({
+    accessToken: 'test-session',
+    user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
+  });
+  jest.mocked(api.post).mockResolvedValueOnce({ mode: 'rules', items: [{
+    cafe: { id: '9007', name: '빽다방 행신역점' }, reasons: [],
+    matchedMenu: { id: '102', name: '빽사이즈 아메리카노', price: 3000 },
+  }] });
+  jest.mocked(api.get).mockResolvedValueOnce({
+    projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
+    unknownCount: 1, recommendationConditions: { tastes: ['DECAF'] },
+  });
+  const push = jest.fn();
+  const props = { ...recommendationProps, navigation: { ...recommendationProps.navigation, push } };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  try {
+    await act(async () => button(tree, '예상 카페인 확인').props.onPress());
+    expect(api.get).toHaveBeenCalledWith('/api/caffeine/assessment', { menuId: '102' });
+    expect(rendered(tree)).toContain('오늘 기록 기준 예상 656mg');
+    expect(rendered(tree)).toContain('함량 미확인 기록 1건');
+    await act(() => button(tree, '디카페인 대안 보기').props.onPress());
+    expect(push).toHaveBeenCalledWith('RecommendationResult', {
+      request: { ...request, tastes: ['디카페인'], knownCaffeineOnly: true },
+    });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 function SavedMeetupHarness() {
   const state = useSavedMeetup('meetup-1');
   return <View testID="saved-meetup-state" {...state} />;

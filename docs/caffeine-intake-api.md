@@ -18,7 +18,8 @@
 | --- | --- | --- | --- |
 | POST | `/api/caffeine/intakes/preview` | `{ message }` 또는 `{ orderId }` → `{ status, items, unresolved, existingIntake? }` | USER |
 | POST | `/api/caffeine/intakes/batch` | `{ idempotencyKey, items: CaffeineIntakeInput[] }` → `CaffeineIntake[]` | USER |
-| GET | `/api/caffeine/daily?date=YYYY-MM-DD` | 날짜 생략 시 한국 시간 기준 오늘 → `{ date, knownCaffeineMg, unknownCount, adultReferenceMg, items }` | USER |
+| GET | `/api/caffeine/daily?date=YYYY-MM-DD` | 날짜 생략 시 한국 시간 기준 오늘 → `{ date, knownCaffeineMg, unknownCount, adultReferenceMg, remainingCaffeineMg, overReferenceMg, items }` | USER |
+| GET | `/api/caffeine/assessment?menuId={priceId}&date=YYYY-MM-DD` | 일별 요약 필드와 선택한 메뉴 옵션 `candidate`, `projectedCaffeineMg`, `status`, `recommendationConditions` 반환. 날짜 생략 시 한국 시간 기준 오늘 | USER |
 | DELETE | `/api/caffeine/intakes/{intakeId}` | 잘못 등록한 내 기록 삭제 → `null`. 앱은 필요하면 수정한 값으로 다시 등록한다. | USER |
 
 성공은 `{ "success": true, "data": ..., "message": null }` 형식이다. 실패는 `{ "success": false, "data": null, "message": "사용자에게 보여 줄 문구" }` 형식이다. 잘못된 입력은 400, 토큰 누락·만료는 401, 타인 소유는 403, 대상 없음은 404, 주문 상태나 멱등 키 충돌은 409다. 자연어 호출 한도는 429, Gemini 오류는 502, DB 장애는 503을 사용한다.
@@ -59,8 +60,9 @@
 
 - `knownCaffeineMg`는 해당 날짜에 **함량이 확인된 기록**의 `totalCaffeineMg` 합계다. `unknownCount`는 함량 미확인 기록 건수다. 예를 들어 주문 음료 150mg과 함량 미확인 음료 한 건이면 **확인된 합계 150mg · 함량 미확인 1건**으로 표시한다.
 - `adultReferenceMg`는 일반 성인용 식약처 최대 일일 섭취 권고량인 400mg이다. 화면에는 기준의 출처를 표시하고, 비교 문구는 “오늘 기록 기준 예상 420mg”처럼 작성한다. MVP는 일반 성인 대상이며 개인별 민감도에 따른 적정량은 계산하지 않는다. [식약처 카페인 안내](https://www.mfds.go.kr/brd/m_227/view.do?seq=27563) · [FDA 카페인 안내](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
-- 기존 `POST /api/recommendations/search`와 `POST /api/recommendations/chat/confirm`은 메뉴 DB의 사이즈별 함량을 `items[].matchedMenu.caffeineMg`에 내려준다. 후보의 함량을 알면 앱이 **확인된 합계 + 후보 1잔의 함량**을 계산한다. 함량 미확인 기록이 있으면 예상 합계도 확인된 항목 기준임을 표시한다. 후보 함량이 비어 있으면 예상 합계 대신 `메뉴 함량 미확인`을 표시한다. [현재 상품 검색 코드](../backend/src/modules/recommendations/productSearch.ts)
-- 예상 합계가 기준을 넘으면 기존 추천 검색의 `DECAF` 조건으로 대안을 찾아볼 수 있도록 한다. 대안의 예상 합계도 정확한 함량을 확보한 경우에 표시한다. 알림은 먼저 추천 화면에 표시한다.
+- `remainingCaffeineMg`와 `overReferenceMg`는 확인된 합계와 기준의 차이다. 각각 음수가 되면 0으로 표시한다. 기준과 같으면 두 값이 모두 0이다.
+- 다음 음료 평가 API에 추천이나 매장 메뉴의 옵션 ID를 전달한다. 서버가 **확인된 합계 + 후보 1잔의 함량**을 계산해 `BELOW_REFERENCE`, `AT_REFERENCE`, `ABOVE_REFERENCE` 상태를 반환한다. 후보 함량이 미확인이면 예상 합계는 `null`, 상태는 `UNKNOWN`이다. 함량 미확인 기록이 있으면 화면에 확인된 항목 기준임을 표시한다. 평가 요청은 섭취 기록을 생성하지 않는다.
+- `ABOVE_REFERENCE`이면 `recommendationConditions: { "tastes": ["DECAF"] }`를 반환한다. 앱은 이 조건을 기존 `POST /api/recommendations/search`의 `conditions`로 전달하고, 대안의 메뉴 옵션 ID를 평가 API로 보내 예상 합계를 표시한다. 다른 상태에서 `recommendationConditions`는 `null`이다. [상품 검색 코드](../backend/src/modules/recommendations/productSearch.ts)
 
 위 저장 요청 예시의 일일 조회 응답
 
@@ -72,6 +74,8 @@
     "knownCaffeineMg": 150,
     "unknownCount": 1,
     "adultReferenceMg": 400,
+    "remainingCaffeineMg": 250,
+    "overReferenceMg": 0,
     "items": [
       { "id": "331563da-f72c-4a6b-9965-b348e3ae0d23", "source": "manual", "menuName": "병커피", "quantity": 1, "consumedAt": "2026-11-29T00:10:00.000Z", "caffeineMg": 150, "totalCaffeineMg": 150 },
       { "id": "42bf4c7a-285e-445f-9147-138539daf9a5", "source": "naturalLanguage", "menuName": "에너지드링크", "quantity": 1, "consumedAt": "2026-11-29T03:30:00.000Z", "caffeineMg": null, "totalCaffeineMg": null }

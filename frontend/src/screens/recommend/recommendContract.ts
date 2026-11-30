@@ -4,6 +4,7 @@ export interface ProductConditions {
   maxPrice: number | null;
   purpose: 'DRIVE_THRU' | null;
   tastes: Array<'DECAF' | 'MILK'>;
+  knownCaffeineOnly?: boolean;
   lat?: number;
   lng?: number;
 }
@@ -28,6 +29,7 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
   }
   return {
     maxPrice: request.budget,
+    ...(request.knownCaffeineOnly ? { knownCaffeineOnly: true } : {}),
     purpose: request.purposes.includes('드라이브스루') ? 'DRIVE_THRU' : null,
     tastes: [
       ...(request.tastes.includes('디카페인') ? ['DECAF' as const] : []),

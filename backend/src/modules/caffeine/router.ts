@@ -10,8 +10,19 @@ import { koreaDate, parseConsumedAt, validDate } from './dates';
 import { menuCaffeineMgSql } from './menuCaffeine';
 
 const router = Router();
+const adultReferenceMg = 400;
 const invalid = () => new AppError(400, '섭취 기록의 입력값을 확인해 주세요.');
 const orderUnavailable = () => new AppError(503, '주문 기록 불러오기를 아직 사용할 수 없어요.');
+
+function requestDate(value: unknown) {
+  const date = value ?? koreaDate.format(new Date());
+  if (typeof date !== 'string' || !validDate(date)) throw invalid();
+  return date;
+}
+
+function validMenuId(value: unknown): value is string {
+  return typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
 
 function parseIntake(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
@@ -23,8 +34,7 @@ function parseIntake(value: unknown) {
     || typeof menuName !== 'string' || !menuName.trim() || menuName.trim().length > 100
     || !time
     || typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100
-    || (menuId !== undefined && (typeof menuId !== 'string' || !/^[1-9]\d{0,18}$/.test(menuId)
-      || BigInt(menuId) > 9223372036854775807n))
+    || (menuId !== undefined && !validMenuId(menuId))
     || (labelCaffeineMg !== undefined && (menuId !== undefined || typeof labelCaffeineMg !== 'number'
       || !Number.isFinite(labelCaffeineMg) || labelCaffeineMg < 0 || labelCaffeineMg > 3000))) throw invalid();
   return { source, menuId, menuName: menuName.trim(), quantity, consumedAt: time.toISOString(), labelCaffeineMg };
@@ -37,6 +47,41 @@ type Intake = Omit<ReturnType<typeof parseIntake>, 'labelCaffeineMg'> & {
   size?: string;
   temperature?: string;
 };
+
+async function readMenuOption(db: Pick<typeof pool, 'execute'>, menuId: string) {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT m.standard_name AS menuName, p.size, p.option_name AS temperature,
+        ${menuCaffeineMgSql} AS caffeineMg
+     FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
+     LEFT JOIN menu_option_caffeine n ON n.price_id = p.price_id
+     WHERE p.price_id = CAST(? AS SIGNED)`,
+    [menuId],
+  );
+  const menu = rows[0];
+  if (!menu) throw new AppError(404, '메뉴 옵션을 찾을 수 없어요.');
+  return {
+    menuName: menu.menuName as string, size: menu.size as string, temperature: menu.temperature as string,
+    caffeineMg: typeof menu.caffeineMg === 'number' && menu.caffeineMg >= 0 ? menu.caffeineMg : null,
+  };
+}
+
+const roundMg = (value: number) => Number(value.toFixed(6));
+
+async function readDay(userId: number, date: string) {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    'SELECT intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on = ?', [userId, date],
+  );
+  const items = rows.map(row => row.intake as Intake);
+  const knownCaffeineMg = roundMg(items.reduce((sum, intake) => sum + (intake.totalCaffeineMg ?? 0), 0));
+  const differenceMg = roundMg(adultReferenceMg - knownCaffeineMg);
+  const summary = {
+    date, knownCaffeineMg, adultReferenceMg,
+    unknownCount: items.filter(intake => intake.totalCaffeineMg === null).length,
+    remainingCaffeineMg: Math.max(0, differenceMg),
+    overReferenceMg: Math.max(0, -differenceMg),
+  };
+  return { summary, items };
+}
 
 router.use(requireAuth);
 
@@ -82,26 +127,12 @@ router.post('/intakes/batch', async (req, res) => {
     }
     const saved: Intake[] = [];
     for (const { labelCaffeineMg, ...input } of inputs) {
-      let caffeineMg = labelCaffeineMg ?? null;
-      let menu: RowDataPacket | undefined;
-      if (input.menuId) {
-        const [rows] = await conn.execute<RowDataPacket[]>(
-          `SELECT m.standard_name AS menuName, p.size, p.option_name AS temperature,
-            ${menuCaffeineMgSql} AS caffeineMg
-           FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
-           LEFT JOIN menu_option_caffeine n ON n.price_id = p.price_id
-           WHERE p.price_id = CAST(? AS SIGNED)`,
-          [input.menuId],
-        );
-        menu = rows[0];
-        if (!menu) throw new AppError(404, '메뉴 옵션을 찾을 수 없어요.');
-        caffeineMg = typeof menu.caffeineMg === 'number' && menu.caffeineMg >= 0 ? menu.caffeineMg : null;
-      }
+      const menu = input.menuId ? await readMenuOption(conn, input.menuId) : undefined;
+      const caffeineMg = menu ? menu.caffeineMg : labelCaffeineMg ?? null;
       const intake = {
-        ...input, id: randomUUID(),
-        ...(menu && { menuName: menu.menuName as string, size: menu.size as string, temperature: menu.temperature as string }),
+        ...input, ...menu, id: randomUUID(),
         caffeineMg,
-        totalCaffeineMg: caffeineMg === null ? null : Number((caffeineMg * input.quantity).toFixed(6)),
+        totalCaffeineMg: caffeineMg === null ? null : roundMg(caffeineMg * input.quantity),
       };
       await conn.execute('INSERT INTO caffeine_intakes (id, user_id, consumed_on, intake) VALUES (?, ?, ?, ?)',
         [intake.id, userId, koreaDate.format(new Date(intake.consumedAt)), JSON.stringify(intake)]);
@@ -122,14 +153,29 @@ router.post('/intakes/batch', async (req, res) => {
 });
 
 router.get('/daily', async (req, res) => {
-  const date = req.query.date ?? koreaDate.format(new Date());
-  if (typeof date !== 'string' || !validDate(date)) throw invalid();
-  const [rows] = await pool.execute<RowDataPacket[]>('SELECT intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on = ?',
-    [authOf(res).userId, date]);
-  const items = (rows.map(row => row.intake) as Intake[]).sort((a, b) => a.consumedAt.localeCompare(b.consumedAt) || a.id.localeCompare(b.id));
-  const known = items.reduce((sum, intake) => sum + (intake.totalCaffeineMg ?? 0), 0);
-  res.json(ok({ date, knownCaffeineMg: Number(known.toFixed(6)),
-    unknownCount: items.filter(intake => intake.totalCaffeineMg === null).length, adultReferenceMg: 400, items }));
+  const { summary, items } = await readDay(authOf(res).userId, requestDate(req.query.date));
+  items.sort((a, b) => a.consumedAt.localeCompare(b.consumedAt) || a.id.localeCompare(b.id));
+  res.json(ok({ ...summary, items }));
+});
+
+router.get('/assessment', async (req, res) => {
+  const { menuId } = req.query;
+  if (!validMenuId(menuId)) throw invalid();
+  const date = requestDate(req.query.date);
+  const [{ summary }, menu] = await Promise.all([
+    readDay(authOf(res).userId, date),
+    readMenuOption(pool, menuId),
+  ]);
+  const projectedCaffeineMg = menu.caffeineMg === null ? null : roundMg(summary.knownCaffeineMg + menu.caffeineMg);
+  let status = 'UNKNOWN';
+  if (projectedCaffeineMg !== null) {
+    if (projectedCaffeineMg > summary.adultReferenceMg) status = 'ABOVE_REFERENCE';
+    else status = projectedCaffeineMg === summary.adultReferenceMg ? 'AT_REFERENCE' : 'BELOW_REFERENCE';
+  }
+  res.json(ok({
+    ...summary, candidate: { menuId, ...menu }, projectedCaffeineMg, status,
+    recommendationConditions: status === 'ABOVE_REFERENCE' ? { tastes: ['DECAF'] } : null,
+  }));
 });
 
 router.delete('/intakes/:intakeId', async (req, res) => {

@@ -26,6 +26,7 @@ import MeetupDetailScreen from '../screens/community/MeetupDetailScreen';
 import ReceiptScreen from '../screens/receipt/ReceiptScreen';
 import ReceiptReviewScreen from '../screens/receipt/ReceiptReviewScreen';
 import CalendarScreen from '../screens/purchase/CalendarScreen';
+import CaffeineScreen from '../screens/purchase/CaffeineScreen';
 import CouponsScreen from '../screens/coupon/CouponsScreen';
 import OwnerScreen from '../screens/owner/OwnerScreen';
 import OwnerMenusScreen from '../screens/owner/OwnerMenusScreen';
@@ -101,6 +102,7 @@ export default function RootNavigator() {
       <Stack.Screen name="Receipt" component={ReceiptScreen} />
       <Stack.Screen name="ReceiptReview" component={ReceiptReviewScreen} />
       <Stack.Screen name="Calendar" component={CalendarScreen} />
+      <Stack.Screen name="Caffeine" component={CaffeineScreen} />
       <Stack.Screen name="Coupons" component={CouponsScreen} />
       <Stack.Screen name="Owner" component={OwnerScreen} />
       <Stack.Screen name="OwnerInvite" component={OwnerInviteScreen} />

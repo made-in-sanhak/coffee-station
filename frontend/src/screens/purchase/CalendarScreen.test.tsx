@@ -26,7 +26,7 @@ test.each(['local', 'server'])(
       12,
     );
     const record: Purchase = {
-      id: 'purchase-test',
+      id: source === 'local' ? 'local-purchase-test' : 'purchase-test',
       cafeName: '기록 카페',
       menuName: '아메리카노',
       quantity: 2,
@@ -113,7 +113,11 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
     refreshToken: 'refresh',
   });
   usePersonalStore.setState({ purchases: [] });
-  const coupon = (id: string, expiresAt: string, usedAt: string | null = null) => ({
+  const coupon = (
+    id: string,
+    expiresAt: string,
+    usedAt: string | null = null,
+  ) => ({
     id,
     title: '쿠폰',
     type: 'FIXED',
@@ -150,15 +154,57 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
   expect(statValues(tree)['작성 리뷰']).toBe('7개');
   expect(statValues(tree)['한 잔 평균']).toBe('—');
   const shortcut = tree.root.findAll(
-    node => node.props.testID === 'calendar-coupon-shortcut' && node.props.accessibilityLabel,
+    node =>
+      node.props.testID === 'calendar-coupon-shortcut' &&
+      node.props.accessibilityLabel,
   )[0];
   expect(shortcut.props.accessibilityLabel).toContain('사용 가능 쿠폰 2장');
   await act(() => shortcut.props.onPress());
   expect(navigate).toHaveBeenLastCalledWith('Coupons');
   const fab = tree.root.findAll(
-    node => node.props.testID === 'calendar-receipt-fab' && typeof node.props.onPress === 'function',
+    node =>
+      node.props.testID === 'calendar-receipt-fab' &&
+      typeof node.props.onPress === 'function',
   )[0];
   await act(() => fab.props.onPress());
   expect(navigate).toHaveBeenLastCalledWith('Receipt');
+  await act(() => tree.unmount());
+});
+
+test('cached server purchases from the personal store cannot leak into an anonymous calendar', async () => {
+  const today = new Date();
+  useSessionStore.setState({
+    user: null,
+    accessToken: null,
+    refreshToken: null,
+  });
+  usePersonalStore.setState({
+    purchases: [
+      {
+        id: 'server-old-account',
+        cafeName: '다른 계정 카페',
+        menuName: '커피',
+        quantity: 1,
+        unitPrice: 3000,
+        total: 3000,
+        purchasedAt: today.toISOString(),
+        caffeineMg: null,
+        source: 'manual',
+        verified: false,
+      },
+    ],
+  });
+  mockUseResource.mockReturnValue({ data: undefined, error: null });
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <CalendarScreen
+        navigation={{ navigate: jest.fn(), goBack: jest.fn() } as any}
+        route={{} as any}
+      />,
+    );
+  });
+  expect(JSON.stringify(tree.toJSON())).not.toContain('다른 계정 카페');
+  expect(statValues(tree)['이번 달 지출']).toBe('0원');
   await act(() => tree.unmount());
 });

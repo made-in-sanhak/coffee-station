@@ -20,7 +20,10 @@ export default function TimeDealPromotion({
 }) {
   const [focused, setFocused] = useState(navigation.isFocused?.() ?? true);
   useEffect(() => {
-    const focus = navigation.addListener?.('focus', () => setFocused(true));
+    const focus = navigation.addListener?.('focus', () => {
+      setFocused(true);
+      setNow(Date.now());
+    });
     const blur = navigation.addListener?.('blur', () => setFocused(false));
     return () => {
       focus?.();
@@ -43,9 +46,10 @@ export default function TimeDealPromotion({
     void hydrate();
   }, [hydrate]);
   useEffect(() => {
+    if (!focused) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [focused]);
   const { event, deal } = selectPromotion(
     events.data ?? [],
     deals.data ?? [],
@@ -62,6 +66,20 @@ export default function TimeDealPromotion({
       : 0;
   const time = remainingTime(deal?.endsAt, now);
   const handAngle = (Math.floor((now - timerStarted.current) / 1000) % 12) * 30;
+  function openOrder() {
+    const current = selectPromotion(
+      events.data ?? [],
+      deals.data ?? [],
+      Date.now(),
+    );
+    if (!deal || current.deal?.id !== deal.id) {
+      setNow(Date.now());
+      setOpen(false);
+      return;
+    }
+    setOpen(false);
+    navigation.navigate('Order', { dealId: deal.id });
+  }
   async function hideToday() {
     try {
       await suppressToday();
@@ -78,7 +96,7 @@ export default function TimeDealPromotion({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="타임딜 주문"
-          onPress={() => navigation.navigate('Order', { dealId: deal.id })}
+          onPress={openOrder}
           style={[styles.countdown, styles.gradient]}
         >
           <TimerClock angle={handAngle} />
@@ -227,13 +245,7 @@ export default function TimeDealPromotion({
                         {formatMoney(deal.originalPrice - deal.price)} 할인
                       </Badge>
                     </Row>
-                    <Button
-                      label="주문하기"
-                      onPress={() => {
-                        setOpen(false);
-                        navigation.navigate('Order', { dealId: deal.id });
-                      }}
-                    />
+                    <Button label="주문하기" onPress={openOrder} />
                     <Row>
                       <Pressable
                         accessibilityRole="button"

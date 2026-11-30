@@ -66,3 +66,66 @@ test('checkout stops increasing quantity at the server limit even when the deal 
     jest.useRealTimers();
   }
 });
+
+test('a failed quote refresh cannot authorize payment using a cached amount', async () => {
+  const { api } = require('../src/app/api');
+  const { useConfigStore } = require('../src/store/configStore');
+  useConfigStore.setState({ backendUrl: 'http://127.0.0.1:8080' });
+  useSessionStore.setState({
+    user: { id: '1', nickname: '회원', profileImageUrl: null, role: 'USER' },
+    accessToken: 'token',
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(
+    ['order-quote', 'http://127.0.0.1:8080', '1', 'deal', 1, undefined],
+    {
+      total: 2400,
+      originalSubtotal: 3000,
+      dealDiscount: 600,
+      couponDiscount: 0,
+    },
+  );
+  api.post.mockRejectedValue(new Error('금액 조회 실패'));
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(
+      <QueryClientProvider client={client}>
+        <OrderScreen
+          route={{ params: { dealId: 'deal' } } as any}
+          navigation={{ navigate: jest.fn(), replace: jest.fn() } as any}
+        />
+      </QueryClientProvider>,
+    );
+    await new Promise<void>(resolve => setTimeout(resolve, 30));
+  });
+  try {
+    const check = (label: string) =>
+      tree.root.findAll(
+        n => n.props.label === label && typeof n.props.onPress === 'function',
+      )[0];
+    await act(() => {
+      check('주문 내용을 확인했으며 결제에 동의합니다 (필수)').props.onPress();
+      check('개인정보 제3자 제공 동의 — 카페 (필수)').props.onPress();
+    });
+    const pay = tree.root.findAll(
+      n =>
+        typeof n.props.label === 'string' &&
+        n.props.label.startsWith('카카오페이로') &&
+        typeof n.props.onPress === 'function',
+    )[0];
+    expect(pay.props.disabled).toBe(true);
+    await act(() => pay.props.onPress());
+    expect(
+      api.post.mock.calls.every(
+        (call: unknown[]) => call[0] === '/api/orders/quote',
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(tree.toJSON())).toContain('금액 조회 실패');
+  } finally {
+    await act(() => tree.unmount());
+    client.clear();
+    api.post.mockReset();
+  }
+});

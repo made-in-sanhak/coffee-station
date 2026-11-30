@@ -73,7 +73,7 @@ test('anonymous readers can view the feed but liking asks for login without writ
     route: { params: {} },
   } as unknown as React.ComponentProps<typeof CommunityScreen>;
   await act(() => {
-    tree = Renderer.create(<CommunityScreen {...props} />);
+    tree = Renderer.create(<QueryClientProvider client={new QueryClient()}><CommunityScreen {...props} /></QueryClientProvider>);
   });
   expect(rendered(tree!)).toContain('창가가 조용합니다.');
   await act(async () =>
@@ -98,7 +98,7 @@ test('a failed shared like leaves the server count unchanged and shows the error
     route: { params: {} },
   } as unknown as React.ComponentProps<typeof CommunityScreen>;
   await act(() => {
-    tree = Renderer.create(<CommunityScreen {...props} />);
+    tree = Renderer.create(<QueryClientProvider client={new QueryClient()}><CommunityScreen {...props} /></QueryClientProvider>);
   });
   await act(async () =>
     button(tree!, '작성자님의 글 좋아요 3개').props.onPress(),
@@ -121,7 +121,7 @@ test('a server-confirmed shared like updates the displayed count', async () => {
     route: { params: {} },
   } as unknown as React.ComponentProps<typeof CommunityScreen>;
   await act(() => {
-    tree = Renderer.create(<CommunityScreen {...props} />);
+    tree = Renderer.create(<QueryClientProvider client={new QueryClient()}><CommunityScreen {...props} /></QueryClientProvider>);
   });
   await act(async () =>
     button(tree!, '작성자님의 글 좋아요 3개').props.onPress(),

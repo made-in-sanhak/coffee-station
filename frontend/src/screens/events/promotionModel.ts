@@ -1,9 +1,12 @@
 import type { Deal, Event } from '../../app/domain';
 
+export function eventAvailable(event: Event, now: number) {
+  return !event.endsAt || Date.parse(event.endsAt) > now;
+}
+
 export function selectPromotion(events: Event[], deals: Deal[], now: number) {
   for (const event of events) {
-    if (!event.dealId || (event.endsAt && Date.parse(event.endsAt) <= now))
-      continue;
+    if (!event.dealId || !eventAvailable(event, now)) continue;
     const deal = deals.find(
       item =>
         item.id === event.dealId &&

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
 import type { Coordinate, Meetup, Review } from '../../app/domain';
 import { native } from '../../app/native';
@@ -40,6 +41,10 @@ export default function CommunityScreen({
   route,
 }: RootStackScreenProps<'Community'>) {
   const cafeId = route.params?.cafeId;
+  const queryClient = useQueryClient();
+  const working = useRef(false);
+  const [now, setNow] = useState(Date.now());
+  const account = useSessionStore(state => state.user?.id);
   const [selectedTab, setTab] = useState<'reviews' | 'meetups'>(
     route.params?.tab ?? 'reviews',
   );
@@ -62,7 +67,10 @@ export default function CommunityScreen({
   const token = useSessionStore(state => state.accessToken);
   const reviews = useResource<Review[]>(
     '/api/reviews',
-    { cafeId, category: reviewCategory === '전체' ? undefined : reviewCategory },
+    {
+      cafeId,
+      category: reviewCategory === '전체' ? undefined : reviewCategory,
+    },
     tab === 'reviews',
   );
   const meetups = useResource<Meetup[]>(
@@ -89,12 +97,37 @@ export default function CommunityScreen({
     setMeetupUpdates({});
   }, [meetups.data]);
 
+  useEffect(() => {
+    const refresh = () => {
+      setNow(Date.now());
+      if (tab === 'meetups') meetups.reload();
+      else reviews.reload();
+    };
+    const unsubscribe = navigation.addListener?.('focus', refresh);
+    const timer = setInterval(() => {
+      if (navigation.isFocused?.() !== false) setNow(Date.now());
+    }, 1000);
+    return () => {
+      unsubscribe?.();
+      clearInterval(timer);
+    };
+  }, [navigation, tab, meetups.reload, reviews.reload]);
+  useEffect(() => {
+    setMeetupUpdates({});
+    setReviewUpdates({});
+    setError(null);
+  }, [account]);
   const like = async (review: Review) => {
     if (!token) {
-      requestCommunityLogin(navigation, { name: 'ReviewDetail', params: { reviewId: review.id } }, setError);
+      requestCommunityLogin(
+        navigation,
+        { name: 'ReviewDetail', params: { reviewId: review.id } },
+        setError,
+      );
       return;
     }
-    if (busy) return;
+    if (working.current) return;
+    working.current = true;
     setBusy(`review-${review.id}`);
     setError(null);
     try {
@@ -105,6 +138,7 @@ export default function CommunityScreen({
     } catch (reason) {
       setError(readableError(reason));
     } finally {
+      working.current = false;
       setBusy(null);
     }
   };
@@ -113,11 +147,24 @@ export default function CommunityScreen({
       navigation.navigate('MeetupDetail', { meetupId: meetup.id });
       return;
     }
-    if (!token) {
-      requestCommunityLogin(navigation, { name: 'MeetupDetail', params: { meetupId: meetup.id } }, setError);
+    if (
+      !meetup.joined &&
+      (Date.parse(meetup.startsAt) <= Date.now() ||
+        meetup.memberCount >= meetup.capacity)
+    ) {
+      meetups.reload();
       return;
     }
-    if (busy) return;
+    if (!token) {
+      requestCommunityLogin(
+        navigation,
+        { name: 'MeetupDetail', params: { meetupId: meetup.id } },
+        setError,
+      );
+      return;
+    }
+    if (working.current) return;
+    working.current = true;
     setBusy(`meetup-${meetup.id}`);
     setError(null);
     try {
@@ -125,26 +172,40 @@ export default function CommunityScreen({
         `/api/meetups/${encodeURIComponent(meetup.id)}/join`,
       );
       setMeetupUpdates(previous => ({ ...previous, [meetup.id]: updated }));
+      await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
     } catch (reason) {
+      meetups.reload();
       setError(readableError(reason));
     } finally {
+      working.current = false;
       setBusy(null);
     }
   };
   const write = () => {
-    const destination = tab === 'reviews'
-      ? { name: 'ReviewWrite' as const, params: cafeId ? { cafeId } : undefined }
-      : { name: 'MeetupCreate' as const, params: undefined };
+    const destination =
+      tab === 'reviews'
+        ? {
+            name: 'ReviewWrite' as const,
+            params: cafeId ? { cafeId } : undefined,
+          }
+        : { name: 'MeetupCreate' as const, params: undefined };
     navigation.navigate(destination);
   };
   const toggleNearby = async () => {
     if (locating) return;
-    if (nearby) { setNearby(null); return; }
+    if (nearby) {
+      setNearby(null);
+      return;
+    }
     setLocating(true);
     setError(null);
-    try { setNearby(await native.requestLocation()); }
-    catch (reason) { setError(readableError(reason)); }
-    finally { setLocating(false); }
+    try {
+      setNearby(await native.requestLocation());
+    } catch (reason) {
+      setError(readableError(reason));
+    } finally {
+      setLocating(false);
+    }
   };
   const resource = tab === 'reviews' ? reviews : meetups;
   const meetupItems = meetups.data ?? [];
@@ -165,13 +226,15 @@ export default function CommunityScreen({
               : '동네 사람들과 카페에서 만나요'
           }
         />
-        {!cafeId && <CommunitySegment
-          active={tab}
-          onChange={value => {
-            setTab(value);
-            setError(null);
-          }}
-        />}
+        {!cafeId && (
+          <CommunitySegment
+            active={tab}
+            onChange={value => {
+              setTab(value);
+              setError(null);
+            }}
+          />
+        )}
         {tab === 'meetups' && (
           <>
             <View style={[s.row, styles.locationRow]}>
@@ -195,11 +258,26 @@ export default function CommunityScreen({
                 </Text>
               </Pressable>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="내 주변 1km" accessibilityState={{ selected: !!nearby, disabled: locating }} disabled={locating} onPress={toggleNearby} style={[styles.nearby, nearby && styles.nearbySelected]}>
-              {locating && <ActivityIndicator color={tokens.green} size="small" />}
-              <Text style={nearby ? styles.nearbyLabel : s.muted}>내 주변 1km{locating ? ' · 위치 확인 중' : ''}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="내 주변 1km"
+              accessibilityState={{ selected: !!nearby, disabled: locating }}
+              disabled={locating}
+              onPress={toggleNearby}
+              style={[styles.nearby, nearby && styles.nearbySelected]}
+            >
+              {locating && (
+                <ActivityIndicator color={tokens.green} size="small" />
+              )}
+              <Text style={nearby ? styles.nearbyLabel : s.muted}>
+                내 주변 1km{locating ? ' · 위치 확인 중' : ''}
+              </Text>
             </Pressable>
-            {!!nearby && <Text style={s.tiny}>선택한 카페의 위치가 확인되는 모임만 표시합니다.</Text>}
+            {!!nearby && (
+              <Text style={s.tiny}>
+                선택한 카페의 위치가 확인되는 모임만 표시합니다.
+              </Text>
+            )}
             {editingPlace && (
               <Field
                 label="지역 또는 카페"
@@ -360,6 +438,7 @@ export default function CommunityScreen({
           {tab === 'meetups' &&
             meetupItems.map(original => {
               const meetup = meetupUpdates[original.id] ?? original;
+              const started = !(Date.parse(meetup.startsAt) > now);
               const remaining = Math.max(
                 0,
                 meetup.capacity - meetup.memberCount,
@@ -396,7 +475,9 @@ export default function CommunityScreen({
                           remaining <= 1 && remaining > 0 && styles.lastSeat,
                         ]}
                       >
-                        {remaining === 0
+                        {started
+                          ? '시작된 모임'
+                          : remaining === 0
                           ? '모집 완료'
                           : remaining === 1
                           ? '1자리 남음'
@@ -407,7 +488,9 @@ export default function CommunityScreen({
                     <View style={s.row}>
                       <SocialIcon name="pin" />
                       <Text style={[s.muted, s.grow]}>{meetup.placeName}</Text>
-                      {meetup.distanceMeters !== undefined && <Text style={s.tiny}>{meetup.distanceMeters}m</Text>}
+                      {meetup.distanceMeters !== undefined && (
+                        <Text style={s.tiny}>{meetup.distanceMeters}m</Text>
+                      )}
                     </View>
                   </Pressable>
                   <View style={s.row}>
@@ -435,12 +518,17 @@ export default function CommunityScreen({
                       label={
                         meetup.joined
                           ? '참여 중'
+                          : started
+                          ? '참여 마감'
                           : remaining === 0
                           ? '모집 완료'
                           : '참여하기'
                       }
                       onPress={() => join(meetup)}
-                      disabled={!!busy || (remaining === 0 && !meetup.joined)}
+                      disabled={
+                        !!busy ||
+                        ((started || remaining === 0) && !meetup.joined)
+                      }
                       loading={busy === `meetup-${meetup.id}`}
                       style={styles.smallButton}
                       textStyle={styles.smallButtonText}
@@ -473,8 +561,20 @@ const styles = StyleSheet.create({
   content: { paddingTop: 8, paddingBottom: 0 },
   body: { flex: 1, gap: 14 },
   locationRow: { justifyContent: 'space-between' },
-  nearby: { alignSelf: 'flex-start', flexDirection: 'row', gap: 6, paddingVertical: 6, paddingHorizontal: 12, borderWidth: 1, borderColor: tokens.border, borderRadius: 999 },
-  nearbySelected: { backgroundColor: tokens.greenLight, borderColor: tokens.green },
+  nearby: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: tokens.border,
+    borderRadius: 999,
+  },
+  nearbySelected: {
+    backgroundColor: tokens.greenLight,
+    borderColor: tokens.green,
+  },
   nearbyLabel: { color: tokens.green, fontWeight: '700', fontSize: 12 },
   filterScroller: { flexGrow: 0, minHeight: 34, maxHeight: 36 },
   filters: { flexDirection: 'row', alignItems: 'center', gap: 8 },

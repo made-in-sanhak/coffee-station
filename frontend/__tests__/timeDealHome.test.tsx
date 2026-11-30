@@ -187,3 +187,44 @@ test('menu names in linked deals are searchable even with a generic event title'
   expect(text(tree!)).not.toContain('원두 행사');
   await act(() => tree!.unmount());
 });
+
+test('expired or malformed ordinary events are not offered as active events', async () => {
+  mockData['/api/events'] = [
+    {
+      id: 'expired',
+      title: '종료 행사',
+      description: '기간 만료',
+      endsAt: '2026-11-07T04:00:00Z',
+    },
+    {
+      id: 'invalid',
+      title: '잘못된 기간 행사',
+      description: '기간 오류',
+      endsAt: 'invalid',
+    },
+  ];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<EventsScreen {...props} />);
+  });
+  expect(text(tree)).not.toContain('종료 행사');
+  expect(text(tree)).not.toContain('잘못된 기간 행사');
+  expect(text(tree)).toContain('진행 중인 이벤트가 없습니다.');
+  await act(() => tree.unmount());
+});
+test('a stale countdown tap after expiry cannot open checkout before the next timer tick', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<TimeDealPromotion navigation={nav} />);
+  });
+  const press = tree.root.findAll(
+    n =>
+      n.props.accessibilityLabel === '타임딜 주문' &&
+      typeof n.props.onPress === 'function',
+  )[0];
+  jest.setSystemTime(new Date('2026-11-07T05:14:00Z'));
+  await act(() => press.props.onPress());
+  expect(nav.navigate).not.toHaveBeenCalled();
+  expect(tree.root.findByType(Modal).props.visible).toBe(false);
+  await act(() => tree.unmount());
+});

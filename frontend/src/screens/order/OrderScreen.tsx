@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Linking,
   Modal,
   Pressable,
@@ -92,6 +93,8 @@ export default function OrderScreen({
       !privacy ||
       !quote.data ||
       quote.isFetching ||
+      !!quote.error ||
+      !!deal.error ||
       !valid ||
       working.current
     )
@@ -130,10 +133,14 @@ export default function OrderScreen({
   if (!deal.data)
     return (
       <Screen navigation={navigation} title="주문하기">
-        <Empty
-          message={deal.error ?? '타임딜을 불러오는 중이에요.'}
-          onRetry={deal.reload}
-        />
+        {deal.loading ? (
+          <ActivityIndicator accessibilityLabel="타임딜 불러오는 중" />
+        ) : (
+          <Empty
+            message={deal.error ?? '타임딜을 찾을 수 없습니다.'}
+            onRetry={deal.reload}
+          />
+        )}
       </Screen>
     );
   const d = deal.data,
@@ -151,6 +158,7 @@ export default function OrderScreen({
       contentStyle={{ paddingTop: 8, gap: 12 }}
     >
       <ClockBanner endsAt={d.endsAt} />
+      {deal.error && <Empty message={deal.error} onRetry={deal.reload} />}
       {!token && (
         <Button
           label="로그인하고 주문하기"
@@ -299,9 +307,12 @@ export default function OrderScreen({
             </Txt>
           </Row>
           {quote.error && (
-            <Txt size={12} color={P.red}>
-              {quote.error.message}
-            </Txt>
+            <Empty
+              message={quote.error.message}
+              onRetry={() => {
+                void quote.refetch();
+              }}
+            />
           )}
         </View>
       </Card>
@@ -362,7 +373,15 @@ export default function OrderScreen({
         label={`카카오페이로 ${total} 결제하기`}
         variant="kakao"
         disabled={
-          !token || !terms || !privacy || !q || quote.isFetching || !valid
+          !token ||
+          !terms ||
+          !privacy ||
+          !q ||
+          quote.isFetching ||
+          !!quote.error ||
+          !!deal.error ||
+          !valid ||
+          busy
         }
         loading={busy}
         onPress={() => {
@@ -393,6 +412,17 @@ export default function OrderScreen({
                     setCouponOpen(false);
                   }}
                 />
+                {coupons.loading && (
+                  <ActivityIndicator accessibilityLabel="쿠폰 불러오는 중" />
+                )}
+                {!coupons.loading &&
+                  !coupons.error &&
+                  !coupons.data?.some(
+                    c =>
+                      c.status === 'ACTIVE' &&
+                      Date.parse(c.expiresAt) > Date.now() &&
+                      (!c.cafeId || c.cafeId === d.cafeId),
+                  ) && <Empty message="사용 가능한 쿠폰이 없습니다." />}
                 {coupons.error ? (
                   <Empty message={coupons.error} onRetry={coupons.reload} />
                 ) : (

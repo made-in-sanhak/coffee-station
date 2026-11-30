@@ -122,3 +122,17 @@ test('rejects a failed OCR result', () => {
     clovaReceiptDraft({ images: [{ inferResult: 'FAILURE', fields: [] }] }),
   ).toThrow();
 });
+
+test('loads a specialized receipt scan into the existing purchase form', () => {
+  const result = clovaReceiptDraft({
+    storeName: '테스트 카페',
+    purchasedAt: '2026-11-29T03:30:00.000Z',
+    total: 0,
+    items: [{ menuName: '무료 샷', quantity: 1, unitPrice: 0, caffeineMg: null }],
+    scanned: true,
+    verified: false,
+  });
+  const form = receiptDraftToForm(result);
+  expect(form.items[0].amount).toBe('0');
+  expect(result).toMatchObject({ scanned: true, verified: false, total: 0 });
+});

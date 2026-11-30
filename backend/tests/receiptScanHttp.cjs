@@ -27,28 +27,54 @@ test('receipt image scans are blocked before parsing when disabled', async () =>
   }
 });
 
-test('photo uploads disable table extraction and concurrent scans share one attempt', async () => {
+const receiptUrl = 'https://test.apigw.ntruss.com/custom/v1/test/test/document/receipt';
+const field = value => ({ formatted: { value } });
+const receipt = { images: [{ inferResult: 'SUCCESS', receipt: { result: {
+  storeInfo: { name: field('커피 주유소'), subName: { text: '행신점' } },
+  paymentInfo: {
+    date: { formatted: { year: '2026', month: '11', day: '29' } },
+    time: { formatted: { hour: '12', minute: '30' } },
+    cardInfo: { number: field('test-private-card') },
+  },
+  totalPrice: { price: field('6,000원') },
+  subResults: [{ items: [
+    { name: field('라떼'), count: field('2'), price: { price: field('6,000') } },
+    { name: field('무료 샷'), count: field('1'), price: { price: field('0') } },
+  ] }],
+} } }] };
+
+test('photo uploads use the receipt model and concurrent scans share one attempt', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'coffee-ocr-test-'));
   const budget = { directory, month: '2026-11', limit: 1 };
-  const settings = { url: new URL('https://example.invalid/general'), secret: 'test-key', budget };
+  const settings = { url: new URL(receiptUrl), secret: 'test-key', budget };
   const body = { type: 'image/jpeg', base64: Buffer.from([255, 216, 255, 217]).toString('base64') };
-  const result = { images: [{ fields: [{ inferText: '카페' }] }] };
   let calls = 0;
-  const send = async (_url, options) => {
+  const send = async (url, options) => {
     calls++;
     assert.equal(options.headers['X-OCR-SECRET'], 'test-key');
     assert.equal(options.redirect, 'error');
     const request = JSON.parse(options.body);
-    assert.equal(request.enableTableDetection, false);
+    assert.equal(String(url), receiptUrl);
+    assert.equal(request.version, 'V2');
+    assert.equal('enableTableDetection' in request, false);
     assert.deepEqual(request.images, [{ name: 'receipt', format: 'jpg', data: body.base64 }]);
-    return Response.json(result);
+    return Response.json(receipt);
   };
   try {
     await assert.rejects(scanReceipt({ ...body, type: 'image/png' }, settings, send), { status: 400 });
     const attempts = await Promise.allSettled([
       scanReceipt(body, settings, send), scanReceipt(body, settings, send),
     ]);
-    assert.deepEqual(attempts.find(attempt => attempt.status === 'fulfilled')?.value, result);
+    assert.deepEqual(attempts.find(attempt => attempt.status === 'fulfilled')?.value, {
+      storeName: '커피 주유소 행신점',
+      purchasedAt: '2026-11-29T03:30:00.000Z',
+      total: 6000,
+      items: [
+        { menuName: '라떼', quantity: 2, unitPrice: 3000, caffeineMg: null },
+        { menuName: '무료 샷', quantity: 1, unitPrice: 0, caffeineMg: null },
+      ],
+      scanned: true, verified: false,
+    });
     assert.equal(attempts.find(attempt => attempt.status === 'rejected')?.reason.status, 429);
     assert.equal(calls, 1);
   } finally {
@@ -71,7 +97,7 @@ test('receipt and menu OCR share the same directory and monthly budget',async()=
   Object.assign(process.env,settings);env.nodeEnv='development';env.host='127.0.0.1';
   assert.equal(ocrUsageDirectory(),directory);
   const body={type:'image/jpeg',base64:Buffer.from([255,216,255,217]).toString('base64')};
-  await scanReceipt(body,{url:new URL(settings.CLOVA_OCR_URL),secret:'test-only',budget:{directory:ocrUsageDirectory(),month,limit:1}},async()=>Response.json({images:[]}));
+  await scanReceipt(body,{url:new URL(receiptUrl),secret:'test-only',budget:{directory:ocrUsageDirectory(),month,limit:1}},async()=>Response.json(receipt));
   await assert.rejects(readMenuPhotos(menuPhotos([body])),{status:429});
  } finally {
   Object.assign(env,saved);for(const [k,v]of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}

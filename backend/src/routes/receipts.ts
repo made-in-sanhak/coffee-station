@@ -6,6 +6,7 @@ import { json, Router } from 'express';
 import { AppError } from '../common/AppError';
 import { ok } from '../common/response';
 import { env } from '../config/env';
+import { parseReceipt } from '../modules/receipts/model';
 
 type Budget = { month: string; limit: number; directory: string };
 const maxImageBytes = 10 * 1024 * 1024;
@@ -33,7 +34,7 @@ export async function scanReceipt(
   body: unknown,
   settings: { url: URL; secret: string; budget: Budget },
   send = fetch,
-): Promise<unknown> {
+) {
   const { base64, type } = (body ?? {}) as { base64?: unknown; type?: unknown };
   if (typeof base64 !== 'string' || base64.length > Math.ceil(maxImageBytes / 3) * 4 ||
       base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
@@ -48,23 +49,24 @@ export async function scanReceipt(
 
   // Count attempts before sending so concurrent requests and timeouts cannot bypass the cap.
   await reserveScan(settings.budget);
+  let result: unknown;
   try {
     const response = await send(settings.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-OCR-SECRET': settings.secret },
       body: JSON.stringify({
-        version: 'V2', requestId: randomUUID(), timestamp: Date.now(), lang: 'ko',
-        enableTableDetection: false,
+        version: 'V2', requestId: randomUUID(), timestamp: Date.now(),
         images: [{ name: 'receipt', format: jpeg ? 'jpg' : 'png', data: base64 }],
       }),
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) throw new Error('CLOVA OCR request failed');
-    return await response.json();
+    result = await response.json();
   } catch {
     throw new AppError(502, '영수증 인식 서비스에 연결하지 못했어요. 직접 입력할 수도 있어요.');
   }
+  return parseReceipt(result);
 }
 
 const router = Router();
@@ -73,15 +75,17 @@ router.post('/scan', (req, res, next) => {
   const month = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 7);
   const limit = Number(process.env.CLOVA_OCR_CALL_LIMIT);
   if (env.nodeEnv !== 'development' || env.host !== '127.0.0.1' ||
+      process.env.RECEIPT_OCR_ENABLED !== 'true' ||
       process.env.CLOVA_OCR_BUDGET_MONTH !== month || !Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new AppError(503, '사진 인식이 아직 활성화되지 않았어요. 구매 내용을 직접 입력할 수 있어요.');
   }
 
-  const url = URL.parse(process.env.CLOVA_OCR_URL ?? '');
-  const secret = process.env.CLOVA_OCR_SECRET?.trim();
+  const url = URL.parse(process.env.CLOVA_RECEIPT_OCR_URL ?? '');
+  const secret = process.env.CLOVA_RECEIPT_OCR_SECRET?.trim();
   if (!url || url.protocol !== 'https:' || !url.hostname.endsWith('.apigw.ntruss.com') ||
-      !url.pathname.endsWith('/general') || !secret) {
-    throw new AppError(503, 'CLOVA General OCR 연결 설정을 확인해 주세요.');
+      !url.pathname.endsWith('/document/receipt') || url.username || url.password ||
+      url.search || url.hash || !secret) {
+    throw new AppError(503, 'CLOVA 영수증 특화 OCR 연결 설정을 확인해 주세요.');
   }
 
   parseImageBody(req, res, error => {

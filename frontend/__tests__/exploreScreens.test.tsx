@@ -519,3 +519,19 @@ test('cafe details retain the explored distance after fresh server data arrives'
     await act(() => tree!.unmount());
   }
 });
+
+
+test('completed preferences apply the saved size and refresh map prices when the size changes', async () => {
+  usePersonalStore.setState({ onboarded: true });
+  mockResources['/api/cafes'] = [{ id: '9010', name: '크기별 카페', address: '행신', latitude: 37.5, longitude: 127, menus: [
+    { id: 'large', cafeId: '9010', name: '아메리카노', size: 'Large', temperature: 'ICE', price: 3500, caffeineMg: null, available: true },
+    { id: 'regular', cafeId: '9010', name: '아메리카노', size: 'Regular', temperature: 'ICE', price: 2500, caffeineMg: null, available: true },
+  ] }];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    expect(JSON.stringify(tree.toJSON())).toContain('3,500');
+    await act(() => usePersonalStore.setState({ preferences: { ...DEFAULT_PREFERENCES, menus: ['아이스 아메리카노'], sizes: ['Regular'] } }));
+    expect(JSON.stringify(tree.toJSON())).toContain('2,500');
+  } finally { await act(() => tree.unmount()); }
+});

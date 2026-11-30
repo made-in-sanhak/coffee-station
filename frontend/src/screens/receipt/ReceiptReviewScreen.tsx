@@ -29,9 +29,11 @@ export default function ReceiptReviewScreen({
   navigation,
   route,
 }: RootStackScreenProps<'ReceiptReview'>) {
-  const { draft } = route.params;
+  const { draft, localPurchaseId } = route.params;
+  const localOnly = !!localPurchaseId || (!draft.id && !draft.scanned && !draft.sample);
   const user = useSessionStore(state => state.user);
   const addPurchases = usePersonalStore(state => state.addPurchases);
+  const updateLocalPurchase = usePersonalStore(state => state.updateLocalPurchase);
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptDraftToForm(draft));
   const [confirmedItems, setConfirmedItems] = useState<
@@ -76,6 +78,7 @@ export default function ReceiptReviewScreen({
   };
   const save = async (local: boolean) => {
     if (draft.sample || busyRef.current || needsAmountConfirmation) return;
+    if (localPurchaseId && form.items.length !== 1) { setError('기록 수정은 한 개 메뉴만 저장할 수 있어요.'); return; }
     const validation = validateReceiptForm(form);
     if (validation) {
       setError(validation);
@@ -90,11 +93,13 @@ export default function ReceiptReviewScreen({
         const inputs = receiptPurchaseInputs(form, draft, true);
         records = await Promise.all(
           inputs.map(async (input, index) => {
-            if (!localIds.current[index])
+            if (!localPurchaseId && !localIds.current[index])
               localIds.current[index] = `local-${await native.randomHex(16)}`;
             return {
               ...input,
-              id: localIds.current[index],
+              id: localPurchaseId ?? localIds.current[index],
+              purchasedAt: localPurchaseId && form.purchasedAt === receiptDraftToForm(draft).purchasedAt
+                ? draft.purchasedAt : input.purchasedAt,
               total: input.unitPrice * input.quantity,
               verified: false,
             };
@@ -114,7 +119,8 @@ export default function ReceiptReviewScreen({
         records = savedRemote.current;
         setOfferLocal(false);
       }
-      await addPurchases(records);
+      if (localPurchaseId) await updateLocalPurchase(records[0]);
+      else await addPurchases(records);
       navigation.replace('Calendar');
     } catch (cause) {
       setError(
@@ -138,7 +144,7 @@ export default function ReceiptReviewScreen({
   };
   const selected = typeof editing === 'number' ? form.items[editing] : null;
   return (
-    <Screen navigation={navigation} title="인식 결과 확인" tab="record">
+    <Screen navigation={navigation} title={localPurchaseId ? "구매 기록 수정" : "인식 결과 확인"} tab="record">
       <View style={s.content}>
         <View style={s.notice}>
           <RewardAsset name="check" />
@@ -242,7 +248,7 @@ export default function ReceiptReviewScreen({
             />
           )}
         </View>
-        {!draft.sample && !user && (
+        {!draft.sample && (!user || localOnly) && (
           <Text style={s.muted}>
             기기에 개인 기록으로 저장돼요. 인증 횟수와 쿠폰에는 반영되지 않아요.
           </Text>
@@ -271,13 +277,13 @@ export default function ReceiptReviewScreen({
               label={
                 savedRemote.current
                   ? '기기에 저장 다시 시도'
-                  : user
+                  : user && !localOnly
                   ? '기록 저장하기'
                   : '기기에 기록 저장하기'
               }
               disabled={saving || !hydrated || needsAmountConfirmation}
               loading={saving}
-              onPress={() => save(!user)}
+              onPress={() => save(localOnly || !user)}
             />
             {offerLocal && !savedRemote.current && (
               <Button

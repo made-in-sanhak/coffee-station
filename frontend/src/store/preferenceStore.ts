@@ -17,7 +17,7 @@ interface PreferenceState {
   hasHydrated: boolean;
 
   completeSetup: (preferences: UserPreferences | null) => void;
-  savePreferences: (preferences: UserPreferences) => Promise<void>;
+  savePreferences: (preferences: UserPreferences | null) => Promise<void>;
   resetPreferences: () => void;
   setHasHydrated: (value: boolean) => void;
 }

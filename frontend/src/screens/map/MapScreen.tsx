@@ -39,6 +39,7 @@ const SORTS: { value: CafeSort; label: string }[] = [
 
 export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const preferences = usePersonalStore(state => state.preferences);
+  const onboarded = usePersonalStore(state => state.onboarded);
   const center = useExploreSession(state => state.center);
   const command = useExploreSession(state => state.command);
   const placeName = useExploreSession(state => state.placeName);
@@ -46,7 +47,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     state => !!state.settings.kakaoMapJsKey,
   );
   const [menu, setMenu] = useState(preferences.menus[0] ?? '아이스 아메리카노');
-  const [size, setSize] = useState<string | null>(null);
+  const [size, setSize] = useState<string | null>(onboarded ? preferences.sizes[0] ?? null : null);
   const [temperature, setTemperature] = useState(preferences.temperatures[0] ?? 'ICE');
   const sizeOptions = useResource<string[]>('/api/cafes/options');
   const [driveThrough, setDriveThrough] = useState(false);
@@ -88,6 +89,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   useEffect(() => {
     setMenu(preferences.menus[0] ?? '아이스 아메리카노');
   }, [preferences.menus]);
+  useEffect(() => { setSize(onboarded ? preferences.sizes[0] ?? null : null); }, [preferences.sizes, onboarded]);
+  useEffect(() => { setTemperature(preferences.temperatures[0] ?? 'ICE'); }, [preferences.temperatures]);
   const visible = useMemo(
     () =>
       filterCafes(cafes.filter(cafe => cheapestMenu(cafe, menu, size, temperature) !== null), {

@@ -1,5 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
+import PreferenceScreen from '../src/screens/auth/PreferenceScreen';
+import { usePersonalStore } from '../src/store/personalStore';
 import RootNavigator from '../src/navigation/RootNavigator';
 import { useAuthStore } from '../src/store/authStore';
 import { usePreferenceStore } from '../src/store/preferenceStore';
@@ -16,7 +18,10 @@ jest.mock('@react-navigation/native-stack', () => ({
 const fixture = { accessToken: 'mock-access-token', refreshToken: 'mock-refresh-token',
   user: { id: 1, nickname: '미리보기', profileImageUrl: null } };
 const routes = (tree: Renderer.ReactTestRenderer) => tree.root.findAll(node => typeof node.props.name === 'string').map(node => node.props.name);
+jest.mock('../src/app/native', () => ({ native: { secureGet: jest.fn(async () => null), secureSet: jest.fn(async () => {}) } }));
+
 beforeEach(() => {
+  usePersonalStore.setState({ hydrated: true });
   useAuthStore.getState().logout();
   usePreferenceStore.setState({ hasHydrated: true, isCompleted: false, preferences: null });
 });
@@ -32,12 +37,15 @@ test('Park login opens first preferences, completion retains Large and opens Map
   let tree: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<RootNavigator />); useAuthStore.getState().setSession(fixture); });
   expect(routes(tree!)[0]).toBe('Preference');
-  const navigation = { replace: jest.fn() };
+  const navigation = { replace: jest.fn(), isFocused: () => true };
   const element = tree!.root.findByProps({ name: 'Preference' }).props.children({ navigation });
-  await act(() => element.props.onStart({ brands: ['카페라떼'], size: 'Large', orderMethod: '매장 이용', cafeType: '개인 카페', tastes: ['고소한'] }));
+  let form!: Renderer.ReactTestRenderer;
+  await act(() => { form = Renderer.create(element); });
+  await act(async () => form.root.findByType(PreferenceScreen).props.onStart({ brands: ['카페라떼'], size: 'Large', orderMethod: '매장 이용', cafeType: '개인 카페', tastes: ['고소한'] }));
   expect(usePreferenceStore.getState().isCompleted).toBe(true);
   expect(usePreferenceStore.getState().preferences?.size).toBe('Large');
   expect(navigation.replace).toHaveBeenCalledWith('Map');
+  await act(() => form.unmount());
   expect(routes(tree!)[0]).toBe('Map');
   await act(() => tree!.unmount());
 });
@@ -46,11 +54,14 @@ test('Park preference skip retains flow and preview private-action login routes 
   useAuthStore.getState().setSession(fixture);
   let tree: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<RootNavigator />); });
-  const navigation = { replace: jest.fn() };
+  const navigation = { replace: jest.fn(), isFocused: () => true };
   const element = tree!.root.findByProps({ name: 'Preference' }).props.children({ navigation });
-  await act(() => element.props.onSkip());
+  let form!: Renderer.ReactTestRenderer;
+  await act(() => { form = Renderer.create(element); });
+  await act(async () => form.root.findByType(PreferenceScreen).props.onSkip());
   expect(usePreferenceStore.getState().preferences).toBeNull();
   expect(navigation.replace).toHaveBeenCalledWith('Map');
+  await act(() => form.unmount());
   for (const name of ['Map','Login','KakaoLogin','LocationPermission','Recommend','Community','Calendar','Receipt','CafeDetail','Order','OwnerInvite','OwnerStoreConfirm'])
     expect(routes(tree!)).toContain(name);
   expect(routes(tree!)).not.toContain('Garage');

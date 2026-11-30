@@ -274,3 +274,20 @@ test('natural-language preparation sends selected chips and confirms merged cond
     usePersonalStore.setState({ onboarded: previous });
   }
 });
+
+
+test('saved preferences preselect recommendation chips and later edits retain the typed query', async () => {
+  usePersonalStore.setState({ hydrated: true, onboarded: true, preferences: {
+    ...DEFAULT_PREFERENCES, priceMax: 5000, purposes: ['매장 이용'], tastes: ['디카페인'],
+    travelMode: 'drive', travelMinutes: 10,
+  } });
+  const { tree, input } = await render();
+  const selected = () => tree.root.findAllByType(Chip).filter(node => node.props.selected).map(node => node.props.label);
+  expect(selected()).toEqual(['5천원 이하', '매장 이용', '디카페인', '차로 10분']);
+  await act(() => input().props.onChangeText('입력 중인 문장'));
+  await act(() => usePersonalStore.setState({ preferences: {
+    ...DEFAULT_PREFERENCES, priceMax: 3000, purposes: ['테이크아웃'], tastes: ['우유 들어간'],
+  } }));
+  expect(selected()).toEqual(['3천원 이하', '테이크아웃', '우유 들어간', '도보 10분']);
+  expect(input().props.value).toBe('입력 중인 문장');
+});

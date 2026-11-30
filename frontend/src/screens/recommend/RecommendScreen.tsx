@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Button, Chip, Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { api } from '../../app/api';
+import { usePersonalStore } from '../../store/personalStore';
 import {
   DEFAULT_PREFERENCES,
   type RecommendationRequest,
@@ -35,6 +36,9 @@ type RecommendationDraft = Pick<
 export default function RecommendScreen({
   navigation,
 }: RootStackScreenProps<'Recommend'>) {
+  const preferences = usePersonalStore(state => state.preferences);
+  const personalReady = usePersonalStore(state => state.hydrated);
+  const onboarded = usePersonalStore(state => state.onboarded);
   const [request, setRequest] = useState<RecommendationDraft>({
     budget: undefined,
     purposes: [],
@@ -55,6 +59,18 @@ export default function RecommendScreen({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!personalReady || !onboarded) return;
+    setProposal(null);
+    inputVersion.current++;
+    setRequest(previous => ({
+      ...previous,
+      budget: preferences.priceMax,
+      purposes: [...preferences.purposes],
+      tastes: [...preferences.tastes],
+      travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
+    }));
+  }, [preferences, personalReady, onboarded]);
   const voiceInput = async () => {
     if (recording.current || submitting.current) return;
     recording.current = true;
@@ -250,7 +266,7 @@ export default function RecommendScreen({
       <View style={styles.group}>
         <Text style={styles.label}>이용 목적</Text>
         <View style={styles.chips}>
-          {purposes.map(label => (
+          {[...new Set([...purposes, ...request.purposes])].map(label => (
             <Chip
               key={label}
               label={label}

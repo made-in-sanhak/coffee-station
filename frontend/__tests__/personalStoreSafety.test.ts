@@ -168,3 +168,24 @@ test('a saved snapshot from the removed garage feature still loads', async () =>
   expect(usePersonalStore.getState()).toMatchObject({ hydrated: true, onboarded: true, error: null });
   expect(usePersonalStore.getState()).not.toHaveProperty('selectedCarSkinLevel');
 });
+
+
+test('local purchase edit and delete survive rehydration, and failed edits preserve the old value', async () => {
+  await usePersonalStore.getState().hydrate();
+  await usePersonalStore.getState().addPurchase(record);
+  (NativeModules.CoffeeDevice.secureSet as jest.Mock).mockRejectedValueOnce(new Error('disk full'));
+  await expect(usePersonalStore.getState().updateLocalPurchase({ ...record, total: 3000, unitPrice: 3000 })).rejects.toThrow();
+  expect(usePersonalStore.getState().purchases).toEqual([record]);
+  await usePersonalStore.getState().updateLocalPurchase({ ...record, menuName: '콜드브루' });
+  const stored = (NativeModules.CoffeeDevice.secureSet as jest.Mock).mock.calls.at(-1)[1];
+  usePersonalStore.setState({ purchases: [], hydrated: false });
+  (NativeModules.CoffeeDevice.secureGet as jest.Mock).mockResolvedValue(stored);
+  await usePersonalStore.getState().hydrate();
+  expect(usePersonalStore.getState().purchases[0].menuName).toBe('콜드브루');
+  await usePersonalStore.getState().removePurchase(record.id);
+  const deleted = (NativeModules.CoffeeDevice.secureSet as jest.Mock).mock.calls.at(-1)[1];
+  (NativeModules.CoffeeDevice.secureGet as jest.Mock).mockResolvedValue(deleted);
+  await usePersonalStore.getState().hydrate();
+  expect(usePersonalStore.getState().purchases).toEqual([]);
+  await expect(usePersonalStore.getState().updateLocalPurchase(record)).rejects.toThrow();
+});

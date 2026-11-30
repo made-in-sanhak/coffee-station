@@ -5,19 +5,23 @@ import { usePreferenceStore, type UserPreferences } from '../store/preferenceSto
 import type { RootStackScreenProps } from '../navigation/types';
 import { mapParkPreferences } from './parkPreferences';
 
-export default function ParkPreferencesRoute({ navigation }: RootStackScreenProps<'Preferences'>) {
+export default function ParkPreferencesRoute({ navigation, onboarding = false }: {
+  navigation: Pick<RootStackScreenProps<'Preferences'>['navigation'], 'goBack' | 'replace' | 'isFocused'>;
+  onboarding?: boolean;
+}) {
   const preferences = usePreferenceStore(state => state.preferences);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const save = async (next: UserPreferences) => {
+  const save = async (next: UserPreferences | null) => {
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
-    const { preferences: previous, setPreferences } = usePersonalStore.getState();
     try {
+      if (!usePersonalStore.getState().hydrated) await usePersonalStore.getState().hydrate();
+      const { preferences: previous, setPreferences } = usePersonalStore.getState();
       await setPreferences(mapParkPreferences(next, previous));
       try {
         await usePreferenceStore.getState().savePreferences(next);
@@ -25,7 +29,10 @@ export default function ParkPreferencesRoute({ navigation }: RootStackScreenProp
         await setPreferences(previous).catch(() => {});
         throw error;
       }
-      if (navigation.isFocused()) navigation.goBack();
+      if (navigation.isFocused()) {
+        if (onboarding) navigation.replace('Map');
+        else navigation.goBack();
+      }
     } catch {
       setSaveError('취향을 저장하지 못했어요. 다시 시도해 주세요.');
     } finally {
@@ -37,10 +44,10 @@ export default function ParkPreferencesRoute({ navigation }: RootStackScreenProp
   return (
     <PreferenceScreen
       initialPreferences={preferences}
-      editing
+      editing={!onboarding}
       saving={saving}
       saveError={saveError}
-      onSkip={() => navigation.goBack()}
+      onSkip={() => onboarding ? save(null) : navigation.goBack()}
       onStart={save}
     />
   );

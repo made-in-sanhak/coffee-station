@@ -14,6 +14,7 @@ import { useSessionStore } from '../src/store/sessionStore';
 import { queryClient } from '../src/app/queryClient';
 import { env } from '../src/utils/env';
 
+jest.mock('../src/app/native', () => ({ native: { secureGet: jest.fn(async () => null), secureSet: jest.fn(async () => {}) } }));
 let mockStackMounts = 0;
 jest.mock('@react-navigation/native-stack', () => {
   const ReactModule = require('react');
@@ -191,7 +192,7 @@ test('preference skip on the existing navigator continues to Map', async () => {
   let skip: Renderer.ReactTestInstance | null =
     tree.root.findAll(node => node.props.children === '건너뛰기')[0] ?? null;
   while (skip && typeof skip.props.onPress !== 'function') skip = skip.parent;
-  await act(() => skip!.props.onPress());
+  await act(async () => skip!.props.onPress());
   expect(names()).toEqual(['Map']);
   expect(usePreferenceStore.getState()).toMatchObject({
     isCompleted: true,

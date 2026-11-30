@@ -26,7 +26,7 @@ const draft: ReceiptDraft = {
 };
 const control = (tree: Renderer.ReactTestRenderer, id: string) =>
   tree.root.findAll(node => node.props.testID === id)[0];
-const render = async (value = draft) => {
+const render = async (value = draft, localPurchaseId?: string) => {
   const replace = jest.fn();
   let tree!: Renderer.ReactTestRenderer;
   const props = {
@@ -36,7 +36,7 @@ const render = async (value = draft) => {
       goBack: jest.fn(),
       canGoBack: () => true,
     },
-    route: { params: { draft: value } },
+    route: { params: { draft: value, localPurchaseId } },
   } as unknown as React.ComponentProps<typeof ReceiptReviewScreen>;
   await act(() => {
     tree = Renderer.create(<ReceiptReviewScreen {...props} />);
@@ -187,7 +187,7 @@ test('successful server batch is not resubmitted when local storage needs a retr
   (native.secureSet as jest.Mock).mockRejectedValueOnce(
     new Error('기기 저장 실패'),
   );
-  const { tree, replace } = await render();
+  const { tree, replace } = await render({ ...draft, scanned: true });
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect(replace).not.toHaveBeenCalled();
   expect(usePersonalStore.getState().purchases).toEqual([]);
@@ -195,5 +195,30 @@ test('successful server batch is not resubmitted when local storage needs a retr
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(usePersonalStore.getState().purchases).toEqual(saved);
   expect(replace).toHaveBeenCalledWith('Calendar');
+  await act(() => tree.unmount());
+});
+
+
+test('logged-in manual input saves locally without contacting the server', async () => {
+  useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const { tree, replace } = await render();
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  expect(api.post).not.toHaveBeenCalled();
+  expect(usePersonalStore.getState().purchases[0]).toMatchObject({ source: 'manual', verified: false });
+  expect(replace).toHaveBeenCalledWith('Calendar');
+  await act(() => tree.unmount());
+});
+
+test('editing a saved local record keeps its ID and updates the durable purchase once', async () => {
+  const existing: Purchase = { id: 'local-existing', cafeName: draft.storeName, menuName: '아메리카노', quantity: 1, unitPrice: 2000, total: 2000, caffeineMg: null, source: 'manual', verified: false, purchasedAt: draft.purchasedAt };
+  usePersonalStore.setState({ purchases: [existing] });
+  const { tree } = await render(draft, existing.id);
+  await act(() => control(tree, 'receipt-edit-item-0').props.onPress());
+  await act(() => control(tree, 'receipt-menu-field').props.onChangeText('콜드브루'));
+  await act(() => control(tree, 'receipt-editor-done').props.onPress());
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  expect(api.post).not.toHaveBeenCalled();
+  expect(usePersonalStore.getState().purchases).toEqual([{ ...existing, menuName: '콜드브루' }]);
+  expect(JSON.parse((native.secureSet as jest.Mock).mock.calls[0][1]).purchases).toEqual([{ ...existing, menuName: '콜드브루' }]);
   await act(() => tree.unmount());
 });

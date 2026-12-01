@@ -44,7 +44,7 @@ export function receiptDraftToForm(draft: ReceiptDraft): ReceiptForm {
           quantity: item.quantity === null ? '' : String(item.quantity),
           amount: item.lineTotal !== undefined
             ? String(item.lineTotal)
-            : item.quantity !== null && item.unitPrice !== null && (item.menuName || item.unitPrice)
+            : item.quantity !== null && item.unitPrice !== null
             ? String(item.unitPrice * item.quantity)
             : '',
           caffeineMg: item.caffeineMg === null ? '' : String(item.caffeineMg),

@@ -64,8 +64,8 @@ export function parseReceipt(value: unknown) {
   const items = list(result.subResults).flatMap(group =>
     list(object(group).items).flatMap(entry => {
       const item = object(entry);
-      const menuName = field(item.name);
-      if (!menuName || menuName.length > 100) return [];
+      const name = field(item.name);
+      const menuName = name.length <= 100 ? name : '';
 
       const count = amount(item.count);
       const quantity = count !== null && count >= 1 && count <= 100 ? count : null;
@@ -77,11 +77,12 @@ export function parseReceipt(value: unknown) {
       const unitPrice = pricePerItem !== null && Number.isInteger(pricePerItem) && pricePerItem <= 1000000
         ? pricePerItem
         : null;
+      if (!menuName && quantity === null && unitPrice === null && lineTotal === null) return [];
       return [{
         menuName,
         quantity,
         unitPrice,
-        ...(quantity === null && lineTotal !== null ? { lineTotal } : {}),
+        ...(unitPrice === null && lineTotal !== null ? { lineTotal } : {}),
         caffeineMg: null,
       }];
     }),

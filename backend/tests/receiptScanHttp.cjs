@@ -87,6 +87,29 @@ test('keeps named items when OCR omits the receipt total, quantity or amount', (
   ]);
 });
 
+test('keeps unnamed OCR items with recognized quantity or price without a receipt total', () => {
+  const response = structuredClone(receipt);
+  const result = response.images[0].receipt.result;
+  delete result.totalPrice;
+  result.subResults[0].items = [
+    { name: field('커피'), count: field('1'), price: { price: field('4,000') } },
+    { count: field('1'), price: { price: field('5,000') } },
+    { count: field('2') },
+    { price: { price: field('0') } },
+    { price: { unitPrice: field('2000') } },
+    { name: field(' '), count: field('0'), price: { price: field('?') } },
+  ];
+  const parsed = parseReceipt(response);
+  assert.equal(parsed.total, null);
+  assert.deepEqual(parsed.items, [
+    { menuName: '커피', quantity: 1, unitPrice: 4000, caffeineMg: null },
+    { menuName: '', quantity: 1, unitPrice: 5000, caffeineMg: null },
+    { menuName: '', quantity: 2, unitPrice: null, caffeineMg: null },
+    { menuName: '', quantity: null, unitPrice: null, lineTotal: 0, caffeineMg: null },
+    { menuName: '', quantity: null, unitPrice: 2000, caffeineMg: null },
+  ]);
+});
+
 test('photo uploads use the receipt model and concurrent scans share one attempt', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'coffee-ocr-test-'));
   const budget = { directory, month: '2026-11', limit: 1 };

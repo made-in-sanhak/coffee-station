@@ -35,15 +35,18 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     env:
-      MYSQL_CONTAINER: ${{ job.services.mysql.id }}
       ERD_FILE: docs/erd/coffee_station_erd.sql
     steps:
       - uses: actions/checkout@v4
       - name: Apply ERD
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
           docker exec -i -e MYSQL_PWD=erd-check-local "$MYSQL_CONTAINER" \
             mysql -h 127.0.0.1 -u erd_check coffee_erd_check < "$ERD_FILE"
       - name: Compare table count
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
           expected=$(grep -c '^CREATE TABLE' "$ERD_FILE")
           actual=$(docker exec -e MYSQL_PWD=erd-check-local "$MYSQL_CONTAINER" \

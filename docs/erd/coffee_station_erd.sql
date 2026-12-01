@@ -447,7 +447,7 @@ CREATE TABLE IF NOT EXISTS `purchases` (
 	`quantity`	INT	NOT NULL	DEFAULT 1	COMMENT '수량(잔)',
 	`amount`	INT	NOT NULL	COMMENT '금액',
 	`match_status`	VARCHAR(12)	NOT NULL	COMMENT '매칭상태(MATCHED/NEEDS_CHECK)',
-	`caffeine_mg`	INT	NULL	COMMENT '카페인(mg, 미매칭은 NULL)',
+	`caffeine_mg`	DECIMAL(8, 3)	NULL	COMMENT '카페인(mg, 미매칭은 NULL)',
 	`purchased_at`	DATETIME	NOT NULL	COMMENT '구매일시',
 	`deleted_at`	DATETIME	NULL	COMMENT '삭제일시',
 	PRIMARY KEY (`purchase_id`),
@@ -756,9 +756,9 @@ CREATE TABLE IF NOT EXISTS `caffeine_intakes` (
 	`order_id`	BIGINT	NULL	COMMENT '주문ID(source=ORDER)',
 	`receipt_id`	BIGINT	NULL	COMMENT '영수증ID(source=RECEIPT)',
 	`quantity`	INT	NOT NULL	COMMENT '실제마신양(잔·캔)',
-	`label_caffeine_mg`	INT	NULL	COMMENT '사용자입력제품표기함량(1잔당)',
-	`caffeine_mg`	INT	NULL	COMMENT '저장당시1잔당함량(0=확인된0, NULL=미확인)',
-	`total_caffeine_mg`	INT	NULL	COMMENT 'caffeine_mg×quantity(미확인 NULL)',
+	`label_caffeine_mg`	DECIMAL(8, 3)	NULL	COMMENT '사용자입력제품표기함량(1잔당)',
+	`caffeine_mg`	DECIMAL(8, 3)	NULL	COMMENT '저장당시1잔당함량(0=확인된0, NULL=미확인)',
+	`total_caffeine_mg`	DECIMAL(12, 3)	NULL	COMMENT 'caffeine_mg×quantity(미확인 NULL)',
 	`consumed_at`	DATETIME	NOT NULL	COMMENT '섭취시각',
 	`consumed_date`	DATE	NOT NULL	COMMENT '섭취일(Asia/Seoul 기준, 일일합계용)',
 	`created_at`	DATETIME	NOT NULL	DEFAULT CURRENT_TIMESTAMP	COMMENT '등록일시',
@@ -768,7 +768,7 @@ CREATE TABLE IF NOT EXISTS `caffeine_intakes` (
 	KEY `idx_caffeine_intakes_order` (`order_id`),
 	KEY `idx_caffeine_intakes_receipt` (`receipt_id`),
 	CONSTRAINT `chk_ci_quantity` CHECK (quantity > 0),
-	CONSTRAINT `chk_ci_total` CHECK ((caffeine_mg IS NULL AND total_caffeine_mg IS NULL) OR total_caffeine_mg = caffeine_mg * quantity),
+	CONSTRAINT `chk_ci_total` CHECK ((caffeine_mg IS NULL AND total_caffeine_mg IS NULL) OR (caffeine_mg IS NOT NULL AND total_caffeine_mg IS NOT NULL AND total_caffeine_mg = caffeine_mg * quantity)),
 	CONSTRAINT `chk_ci_source` CHECK ((source = 'ORDER') = (order_id IS NOT NULL) AND (source = 'RECEIPT') = (receipt_id IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='카페인섭취기록';
 

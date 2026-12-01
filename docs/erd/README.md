@@ -18,6 +18,8 @@
 - 새 테이블 7개: `purchase_requests`, `api_budgets`, `api_call_attempts`, `menu_option_caffeine`, `owner_menu_changes`, `order_status_histories`, `auth_login_flows`
 - `reviews.source`, `orders` 멱등키·재고 선점, `payments` 승인 정보, `refresh_tokens.session_id`를 추가했다.
 
+- 카페인 섭취·구매 기록의 함량을 옵션(`menu_option_caffeine`)과 같은 DECIMAL(8, 3)으로 맞추고 합계는 DECIMAL(12, 3)으로 했다. 함량과 합계 중 한쪽만 NULL인 기록은 CHECK로 거부한다.
+
 "새 테이블"과 "복원"은 이전 ERD와 비교한 것이다. 실제 DB에 이미 있는지는 아래 표를 본다.
 
 ## ERD ↔ 실제 테이블 대응표
@@ -86,7 +88,7 @@
 | --- | --- | --- | --- |
 | `receipts` | 없음 | 미구현 | OCR 인식 API는 있으나 영수증을 저장하지 않는다 |
 | `purchase_requests` | `purchase_batches` | 이름·구조 다름 | 010. 실제 PK는 (`user_id`, `request_key`) |
-| `purchases` | `user_purchases` | 이름·구조 다름 | 010. 실제 id는 CHAR(36), `cafe_id` NULL + `cafe_name`. 직접 입력한 미인증 기록만 저장한다. ERD는 `receipt_id`나 `order_id`가 필요해 수기 입력도 `receipts` 행이 있어야 한다 |
+| `purchases` | `user_purchases` | 이름·구조 다름 | 010. 실제 id는 CHAR(36), `cafe_id` NULL + `cafe_name`. 직접 입력한 미인증 기록만 저장한다. `caffeine_mg`는 실제 INT, ERD DECIMAL(8, 3). ERD는 `receipt_id`나 `order_id`가 필요해 수기 입력도 `receipts` 행이 있어야 한다 |
 | `price_reports` | `cafe_price_requests`, `owner_price_request_resolutions` | 이름·구조 다름 | 006, 008. 실제 id는 CHAR(36)이고 `receipt_id`가 없으며 `note`가 필수다. 처리 결과는 별도 테이블 |
 | `coupons` | 없음 | 미구현 | 앱 화면은 있으나 API가 없다 |
 
@@ -143,4 +145,4 @@
 
 ## SQL 검증
 
-빈 MySQL 8.4 DB에서 전체 실행을 확인했다(52개 테이블). `docs/erd/`의 SQL이 바뀌면 GitHub Actions의 `ERD check`가 임시 DB에서 다시 확인한다. 이 검사는 SQL 실행 여부만 확인하며 실제 스키마와의 일치나 배포와는 관련이 없다. 해당 파일이 바뀔 때만 실행되므로 merge 필수 검사로 지정하지 않는다.
+빈 MySQL 8.4 DB에서 전체 실행을 확인했다(52개 테이블). `docs/erd/`의 SQL이 바뀌면 GitHub Actions의 `ERD check`가 임시 DB에서 다시 확인한다. 카페인의 소수 함량 보존, 양쪽 NULL 허용, 한쪽만 NULL·합계 불일치 거부도 확인한다. 이 검사는 실제 스키마와의 일치나 배포와는 관련이 없다. 해당 파일이 바뀔 때만 실행되므로 merge 필수 검사로 지정하지 않는다.

@@ -1,0 +1,62 @@
+name: ERD check
+
+# 목표 설계 ERD가 빈 MySQL 8.4에서 실행되는지, 카페인 값 제약이 맞는지 확인합니다. (실제 스키마·배포와 무관)
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'docs/erd/*.sql'
+      - '.github/workflows/erd-check.yml'
+      - '.github/scripts/erd-caffeine-check.sh'
+  push:
+    branches: [develop, main]
+    paths:
+      - 'docs/erd/*.sql'
+      - '.github/workflows/erd-check.yml'
+      - '.github/scripts/erd-caffeine-check.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  erd:
+    name: Apply ERD to an empty MySQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: coffee_erd_check
+          MYSQL_USER: erd_check
+          MYSQL_PASSWORD: erd-check-local
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      ERD_FILE: docs/erd/coffee_station_erd.sql
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply ERD
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec -i -e MYSQL_PWD=erd-check-local "$MYSQL_CONTAINER" \
+            mysql -h 127.0.0.1 -u erd_check coffee_erd_check < "$ERD_FILE"
+      - name: Compare table count
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          expected=$(grep -c '^CREATE TABLE' "$ERD_FILE")
+          actual=$(docker exec -e MYSQL_PWD=erd-check-local "$MYSQL_CONTAINER" \
+            mysql -h 127.0.0.1 -u erd_check -N coffee_erd_check \
+            -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")
+          echo "expected=$expected actual=$actual"
+          test "$expected" -eq "$actual"
+      - name: Check caffeine values
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: bash .github/scripts/erd-caffeine-check.sh

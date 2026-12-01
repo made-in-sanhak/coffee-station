@@ -116,6 +116,46 @@ test('an unreadable OCR total does not require confirmation', async () => {
   await act(() => tree.unmount());
 });
 
+test('a partially read item stays visible and blocks saving without an OCR total', async () => {
+  (native.randomHex as jest.Mock)
+    .mockResolvedValueOnce('coffee-id')
+    .mockResolvedValueOnce('latte-id');
+  const { tree, replace } = await render({
+    ...draft,
+    scanned: true,
+    total: null,
+    items: [
+      { menuName: '커피', quantity: 1, unitPrice: 4000, caffeineMg: null },
+      { menuName: '라떼', quantity: null, unitPrice: 5000, caffeineMg: null },
+    ],
+  });
+  const save = () => control(tree, 'receipt-save').props.onPress();
+  try {
+    await act(async () => save());
+    expect(usePersonalStore.getState().purchases).toEqual([]);
+    expect(replace).not.toHaveBeenCalled();
+
+    await act(() => control(tree, 'receipt-edit-item-1').props.onPress());
+    const quantity = tree.root.findByProps({ label: '수량 (잔)' });
+    const amount = tree.root.findByProps({ label: '이 메뉴의 합계 금액 (원)' });
+    expect(control(tree, 'receipt-menu-field').props.value).toBe('라떼');
+    expect(quantity.props.value).toBe('');
+    expect(amount.props.value).toBe('');
+    await act(() => quantity.props.onChangeText('1'));
+    await act(() => amount.props.onChangeText('5000'));
+    await act(() => control(tree, 'receipt-editor-done').props.onPress());
+    await act(async () => save());
+
+    expect(usePersonalStore.getState().purchases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ menuName: '커피', total: 4000 }),
+      expect.objectContaining({ menuName: '라떼', total: 5000 }),
+    ]));
+    expect(replace).toHaveBeenCalledWith('Calendar');
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('anonymous save persists personal manual purchase without fabricated verification or caffeine', async () => {
   const { tree, replace } = await render();
   await act(async () => control(tree, 'receipt-save').props.onPress());

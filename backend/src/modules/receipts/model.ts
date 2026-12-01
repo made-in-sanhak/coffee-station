@@ -65,15 +65,25 @@ export function parseReceipt(value: unknown) {
     list(object(group).items).flatMap(entry => {
       const item = object(entry);
       const menuName = field(item.name);
-      const quantity = amount(item.count);
+      if (!menuName || menuName.length > 100) return [];
+
+      const count = amount(item.count);
+      const quantity = count !== null && count >= 1 && count <= 100 ? count : null;
       const price = object(item.price);
       const lineTotal = amount(price.price);
-      if (!menuName || menuName.length > 100 || quantity === null || quantity < 1 || quantity > 100) {
-        return [];
-      }
-      const unitPrice = lineTotal === null ? amount(price.unitPrice) : lineTotal / quantity;
-      if (unitPrice === null || !Number.isInteger(unitPrice) || unitPrice > 1000000) return [];
-      return [{ menuName, quantity, unitPrice, caffeineMg: null }];
+      const pricePerItem = lineTotal === null
+        ? amount(price.unitPrice)
+        : quantity === null ? null : lineTotal / quantity;
+      const unitPrice = pricePerItem !== null && Number.isInteger(pricePerItem) && pricePerItem <= 1000000
+        ? pricePerItem
+        : null;
+      return [{
+        menuName,
+        quantity,
+        unitPrice,
+        ...(quantity === null && lineTotal !== null ? { lineTotal } : {}),
+        caffeineMg: null,
+      }];
     }),
   );
   if (!storeName && !purchasedAt && total === null && !items.length) {

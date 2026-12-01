@@ -41,11 +41,12 @@ export function receiptDraftToForm(draft: ReceiptDraft): ReceiptForm {
       ? draft.items.map(item => ({
           name: item.menuName,
           size: '',
-          quantity: String(item.quantity),
-          amount:
-            item.menuName || item.unitPrice
-              ? String(item.unitPrice * item.quantity)
-              : '',
+          quantity: item.quantity === null ? '' : String(item.quantity),
+          amount: item.lineTotal !== undefined
+            ? String(item.lineTotal)
+            : item.quantity !== null && item.unitPrice !== null && (item.menuName || item.unitPrice)
+            ? String(item.unitPrice * item.quantity)
+            : '',
           caffeineMg: item.caffeineMg === null ? '' : String(item.caffeineMg),
           matched: !!item.matchedMenuId,
         }))

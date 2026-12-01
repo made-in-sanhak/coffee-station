@@ -98,8 +98,9 @@ export interface RecommendationResult {
 }
 export interface ReceiptItem {
   menuName: string;
-  quantity: number;
-  unitPrice: number;
+  quantity: number | null;
+  unitPrice: number | null;
+  lineTotal?: number;
   caffeineMg: number | null;
   matchedMenuId?: Id;
 }

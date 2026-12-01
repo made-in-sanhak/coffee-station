@@ -67,6 +67,26 @@ test('leaves the purchase time empty if OCR did not read a valid hour and minute
   );
 });
 
+test('keeps named items when OCR omits the receipt total, quantity or amount', () => {
+  const response = structuredClone(receipt);
+  const result = response.images[0].receipt.result;
+  delete result.totalPrice;
+  result.subResults[0].items = [
+    { name: field('커피'), count: field('1'), price: { price: field('4,000') } },
+    { name: field('라떼'), price: { unitPrice: field('5,000') } },
+    { name: field('차'), count: field('2') },
+    { name: field('무료 샷'), price: { price: field('0') } },
+  ];
+  const parsed = parseReceipt(response);
+  assert.equal(parsed.total, null);
+  assert.deepEqual(parsed.items, [
+    { menuName: '커피', quantity: 1, unitPrice: 4000, caffeineMg: null },
+    { menuName: '라떼', quantity: null, unitPrice: 5000, caffeineMg: null },
+    { menuName: '차', quantity: 2, unitPrice: null, caffeineMg: null },
+    { menuName: '무료 샷', quantity: null, unitPrice: null, lineTotal: 0, caffeineMg: null },
+  ]);
+});
+
 test('photo uploads use the receipt model and concurrent scans share one attempt', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'coffee-ocr-test-'));
   const budget = { directory, month: '2026-11', limit: 1 };

@@ -12,4 +12,6 @@
 
 `POST /api/receipts/scan`은 사진을 받아 매장명, 결제 일시, 총액, 품목을 기존 구매 입력 화면용으로 변환합니다. 결제 일시는 한국 시간으로 해석합니다. 화면에서 스캔 결과를 확인하고 수정한 뒤 기존 구매 저장 흐름으로 저장합니다. 이전 General OCR 샘플 JSON도 불러올 수 있습니다.
 
+이름을 읽은 품목은 수량이나 금액이 누락돼도 확인 화면에 표시합니다. 누락된 값은 직접 입력해야 저장할 수 있습니다.
+
 [CLOVA Document OCR 영수증 API](https://api.ncloud-docs.com/docs/ai-application-service-ocr-ocrdocumentocr-receipt)

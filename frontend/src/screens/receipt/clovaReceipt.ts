@@ -108,7 +108,7 @@ function readItems(rows: Word[][], lines: string[], header: number): ReceiptItem
       center < (boundaries[index] ?? Infinity)
     );
   };
-  const items: ReceiptItem[] = [];
+  const items: (ReceiptItem & { unitPrice: number })[] = [];
   for (let i = header + 1; i < rows.length; i++) {
     if (
       /부\s*가\s*세|과세|공급가|결제수단/.test(lines[i]) ||

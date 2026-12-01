@@ -1,17 +1,19 @@
 name: ERD check
 
-# 목표 설계 ERD가 빈 MySQL 8.4에서 실행되는지만 확인합니다. (실제 스키마·배포와 무관)
+# 목표 설계 ERD가 빈 MySQL 8.4에서 실행되는지, 카페인 값 제약이 맞는지 확인합니다. (실제 스키마·배포와 무관)
 on:
   pull_request:
     branches: [develop, main]
     paths:
       - 'docs/erd/*.sql'
       - '.github/workflows/erd-check.yml'
+      - '.github/scripts/erd-caffeine-check.sh'
   push:
     branches: [develop, main]
     paths:
       - 'docs/erd/*.sql'
       - '.github/workflows/erd-check.yml'
+      - '.github/scripts/erd-caffeine-check.sh'
 
 permissions:
   contents: read
@@ -54,3 +56,7 @@ jobs:
             -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")
           echo "expected=$expected actual=$actual"
           test "$expected" -eq "$actual"
+      - name: Check caffeine values
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: bash .github/scripts/erd-caffeine-check.sh

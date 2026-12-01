@@ -108,7 +108,7 @@ function readItems(rows: Word[][], lines: string[], header: number): ReceiptItem
       center < (boundaries[index] ?? Infinity)
     );
   };
-  const items: ReceiptItem[] = [];
+  const items: (ReceiptItem & { unitPrice: number })[] = [];
   for (let i = header + 1; i < rows.length; i++) {
     if (
       /부\s*가\s*세|과세|공급가|결제수단/.test(lines[i]) ||
@@ -157,6 +157,23 @@ function readItems(rows: Word[][], lines: string[], header: number): ReceiptItem
 }
 
 export function clovaReceiptDraft(value: unknown): ReceiptDraft {
+  const draft = object(value);
+  if (
+    draft?.scanned === true &&
+    typeof draft.storeName === 'string' &&
+    typeof draft.purchasedAt === 'string' &&
+    (draft.total === null || typeof draft.total === 'number') &&
+    Array.isArray(draft.items)
+  ) {
+    return {
+      storeName: draft.storeName,
+      purchasedAt: draft.purchasedAt,
+      total: draft.total,
+      items: draft.items as ReceiptItem[],
+      scanned: true,
+      verified: false,
+    };
+  }
   const words = readWords(value);
   if (!words.length) throw new Error('OCR 결과에 인식된 글자가 없어요.');
   const rows = groupRows(words);

@@ -221,11 +221,11 @@ export default function ReceiptReviewScreen({
                   </View>
                 </View>
                 <Text style={[s.muted, s.mt2]}>
-                  {item.size || '기본'} · {item.quantity || 0}잔
+                  {item.size || '기본'} · {item.quantity ? `${item.quantity}잔` : '수량 입력 필요'}
                 </Text>
               </View>
               <Text style={s.heading}>
-                {formatMoney(Number(item.amount.replace(/,/g, '')) || 0)}
+                {item.amount ? formatMoney(Number(item.amount.replace(/,/g, '')) || 0) : '금액 입력 필요'}
               </Text>
             </Pressable>
           ))}

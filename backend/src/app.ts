@@ -22,6 +22,8 @@ import purchasesRouter, { purchaseStatisticsRouter } from './modules/purchases/r
 
 import { ownerCommerceRouter, dealsRouter, eventsRouter, ordersRouter, paymentCallbacksRouter } from './modules/commerce/router';
 
+import { paymentDemoGuard, paymentDemoRouter } from './modules/commerce/demoGuard';
+
 export const app = express();
 
 // ALB(프록시 1단) 뒤에서 실행되므로 X-Forwarded-For 의 마지막 1단계만 신뢰합니다.
@@ -29,6 +31,8 @@ export const app = express();
 app.set('trust proxy', 1);
 
 app.use(cors());
+app.use(paymentDemoGuard);
+app.use('/auth/dev/payment-demo', paymentDemoRouter);
 app.use('/auth', developmentOwnerRouter);
 app.use('/api/owner', ownerInvitesRouter);
 app.use('/api/owner', ownerManagementRouter);

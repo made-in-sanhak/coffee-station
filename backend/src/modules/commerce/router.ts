@@ -28,6 +28,7 @@ import {
   cancelOrder,
   getOrder,
   paymentCallback,
+  InvalidPaymentCallbackStateError,
   preparePayment,
   transitionOrder,
 } from "./payments";
@@ -300,6 +301,13 @@ for (const action of ["approve", "cancel", "fail"] as const)
         action === "approve"
           ? text(req.query.pg_token, "결제 인증 정보", 200)
           : undefined;
-    await paymentCallback(orderId, state, action, pgToken);
+    try {
+      await paymentCallback(orderId, state, action, pgToken);
+    } catch (error) {
+      // 일반 권한 오류나 프록시의 403과 실제 state 검증 실패를 구분한다.
+      if (error instanceof InvalidPaymentCallbackStateError)
+        res.set('X-Coffee-Payment-Callback-Result', 'invalid-state');
+      throw error;
+    }
     res.redirect(303, "coffeestation://payment-return?orderId=" + orderId);
   });

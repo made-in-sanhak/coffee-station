@@ -31,7 +31,12 @@ function fixture(options = {}) {
       origin: new URL(url).origin,
     });
     if (new URL(url).protocol === "https:")
-      return new Response("", { status: options.callbackStatus ?? 403 });
+      return new Response(options.callbackBody ?? "", {
+        status: options.callbackStatus ?? 403,
+        headers: options.callbackHeaders ?? {
+          "X-Coffee-Payment-Callback-Result": "invalid-state",
+        },
+      });
     if (path === "/auth/dev/payment-demo")
       return response(
         {
@@ -368,4 +373,27 @@ test("provider-ready cannot pass without the server callback returning forbidden
     );
     assert.equal(f.orders.values().next().value.status, "CANCELLED");
     assert.equal(f.deals[0].stock, 20);
+  }));
+
+test("tunnel HTML 403 and unknown result markers cannot pass callback verification", () =>
+  configured(async () => {
+    for (const callbackHeaders of [
+      { "Content-Type": "text/html" },
+      { "X-Coffee-Payment-Callback-Result": "proxy-forbidden" },
+    ]) {
+      const f = fixture({
+        callbackOrigin: "https://server-user.ngrok-free.dev",
+        callbackStatus: 403,
+        callbackHeaders,
+        callbackBody: "<html>Access denied by proxy</html>",
+      });
+      await assert.rejects(f.run(["--provider-ready"]), /실제 백엔드/);
+      assert.equal(f.orders.values().next().value.status, "CANCELLED");
+      assert.equal(f.deals[0].stock, 20);
+      assert.ok(
+        !f.logs.some((m) =>
+          m.includes("서버 HTTPS 복귀 경로의 잘못된 state 차단")
+        )
+      );
+    }
   }));

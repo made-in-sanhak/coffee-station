@@ -243,6 +243,10 @@ export async function preparePayment(
     }
   });
 }
+export class InvalidPaymentCallbackStateError extends AppError {
+  constructor() { super(403, '유효하지 않은 결제 복귀 요청입니다.'); }
+}
+
 export async function paymentCallback(
   orderId: string,
   state: string,
@@ -258,7 +262,7 @@ export async function paymentCallback(
       expected.length !== digest.length ||
       !timingSafeEqual(Buffer.from(expected), Buffer.from(digest))
     )
-      throw new AppError(403, "유효하지 않은 결제 복귀 요청입니다.");
+      throw new InvalidPaymentCallbackStateError();
     if (
       ["CANCELLED", "FAILED", "ACCEPTED", "READY", "PICKED_UP"].includes(
         r.status

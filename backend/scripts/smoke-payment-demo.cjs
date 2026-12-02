@@ -238,6 +238,11 @@ async function runPaymentDemo({
         "HTTPS 중계에서 잘못된 state는 거절되어야 합니다."
       );
       assert.equal(
+        response.headers.get("x-coffee-payment-callback-result"),
+        "invalid-state",
+        "403 응답이 실제 백엔드의 결제 state 검증 결과인지 확인할 수 없습니다."
+      );
+      assert.equal(
         (await api(`/api/orders/${orderId}`)).status,
         "PENDING_PAYMENT"
       );

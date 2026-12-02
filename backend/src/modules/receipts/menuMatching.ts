@@ -37,7 +37,13 @@ function matchNames(menus: MenuRow[], cafeName: string) {
 function optionVariants(text: string, options: Set<string>) {
   const words = text.replace(/\bT\s*\/\s*O\s*$/i, ' T/O')
     .match(/\([^()]*\)|\[[^\[\]]*\]|[^\s()[\]]+/g) ?? [];
-  const isOption = (word: string) => options.has(normalize(word)) || /^\(\s*[hi]\s*\)$/i.test(word);
+  const isOption = (word: string) => {
+    if (!word.startsWith('(') && !word.startsWith('[')) return options.has(normalize(word));
+    const group = word.slice(1, -1).trim();
+    return group.length > 0 && group.split(/\s+/).every(token =>
+      options.has(normalize(token)) || /^[hi]$/i.test(token),
+    );
+  };
   const variants = new Set<string>();
   // 한쪽만 제거한 후보도 남겨 표준명의 일부인 '아이스' 등을 보존합니다.
   for (let start = 0; start < words.length; start++) {

@@ -25,17 +25,21 @@ test('matches store aliases and options to a single menu ID, preserving the OCR 
       { id: '44', name: '아이스 퓨어 말차', size: 'Tall' },
       { id: '45', name: '아이스 티', size: 'Tall' },
       { id: '46', name: '티', size: 'Tall' },
+      { id: '47', name: '수박 주스 (착즙)', size: 'Tall' },
     ]];
   });
   const names = [
     '[포장] (ICE)카페 아메리카노 Tall', '블론드 카페 아메리카노', '중복 메뉴', '디카페인 아메리카노',
     '아이스 퓨어 말차 Tall', '아메리카노(H) T/O', '아메리카노（Ｉ） Ｔ ／ Ｏ', '아이스 티 Tall',
     '아이스 티', '아메리카노 H', 'T/O 아메리카노',
+    '카페 아메리카노 (ICE Tall)', '카페 아메리카노 [ICE Tall]',
+    '카페 아메리카노 (ICE 특별)', '수박 주스 (착즙) [ICE Tall]',
   ];
   const draft = { ...parseReceipt(receipt), storeName: '스타벅스 (행신역점)', items: names.map(menuName => ({ menuName })) };
   const matched = await matchReceiptMenus(draft);
   assert.deepEqual(matched.items.map(item => item.matchedMenuId), [
     '1', '341', undefined, undefined, '44', '1', '1', undefined, '45', undefined, undefined,
+    '1', '1', undefined, '47',
   ]);
   assert.deepEqual(matched.items.map(item => item.menuName), names);
   assert.equal(matched.items[0].standardMenuName, '아메리카노');

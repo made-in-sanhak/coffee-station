@@ -9,6 +9,30 @@ process.env.NODE_ENV = 'test';
 const { app } = require('../dist/app');
 const { scanReceipt } = require('../dist/routes/receipts');
 const { parseReceipt } = require('../dist/modules/receipts/model');
+const { matchReceiptMenus } = require('../dist/modules/receipts/menuMatching');
+const { pool } = require('../dist/config/db');
+
+test('matches store aliases and options to a single menu ID, preserving the OCR text', async t => {
+  t.mock.method(pool, 'execute', async (sql, parameters) => {
+    if (sql.includes('FROM cafes')) return [[{ id: '9002', name: '스타벅스 행신역점' }]];
+    assert.deepEqual(parameters, ['9002']);
+    return [[
+      { id: '1', name: '아메리카노', size: 'Tall' },
+      { id: '1', name: '아메리카노', size: 'Grande' },
+      { id: '341', name: '블론드 카페 아메리카노', size: 'Tall' },
+      { id: '42', name: '중복 메뉴', size: 'Tall' },
+      { id: '43', name: '중복메뉴', size: 'Tall' },
+    ]];
+  });
+  const names = ['[포장] (ICE)카페 아메리카노 Tall', '블론드 카페 아메리카노', '중복 메뉴', '디카페인 아메리카노'];
+  const draft = { ...parseReceipt(receipt), storeName: '스타벅스 (행신역점)', items: names.map(menuName => ({ menuName })) };
+  const matched = await matchReceiptMenus(draft);
+  assert.deepEqual(matched.items.map(item => item.matchedMenuId), ['1', '341', undefined, undefined]);
+  assert.deepEqual(matched.items.map(item => item.menuName), names);
+  assert.equal(matched.items[0].standardMenuName, '아메리카노');
+  assert.equal(matched.verified, false);
+  assert.deepEqual(await matchReceiptMenus({ ...draft, storeName: '스타벅스' }), { ...draft, storeName: '스타벅스' });
+});
 
 test('receipt image scans are blocked before parsing when disabled', async () => {
   const server = app.listen(0, '127.0.0.1');

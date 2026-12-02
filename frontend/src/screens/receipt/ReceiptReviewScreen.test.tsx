@@ -61,6 +61,23 @@ test('an OCR sample cannot be saved as a purchase', async () => {
   await act(() => tree.unmount());
 });
 
+test('shows the matched menu and clears the match when the receipt store is edited', async () => {
+  const { tree } = await render({
+    ...draft,
+    scanned: true,
+    items: [{ ...draft.items[0], menuName: '카페 아메리카노', matchedMenuId: '1', standardMenuName: '아메리카노' }],
+  });
+  const matchBadge = () => tree.root.findAll(node => node.props.children === '메뉴 매칭됨');
+  try {
+    expect(matchBadge().length).toBeGreaterThan(0);
+    await act(() => control(tree, 'receipt-edit-store').props.onPress());
+    await act(() => control(tree, 'receipt-store-field').props.onChangeText('수정 매장'));
+    expect(matchBadge()).toHaveLength(0);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('a rejected input unlocks editing and uses a new key for the corrected batch', async () => {
   useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   (native.randomHex as jest.Mock).mockResolvedValueOnce('rejected-key').mockResolvedValueOnce('corrected-key');

@@ -70,7 +70,7 @@ export default function ReceiptReviewScreen({
           ? {
               ...item,
               [key]: value,
-              ...(key === 'name' ? { matched: false } : {}),
+              ...(key === 'name' ? { matched: false, standardMenuName: undefined } : {}),
             }
           : item,
       ),
@@ -221,7 +221,11 @@ export default function ReceiptReviewScreen({
                   </View>
                 </View>
                 <Text style={[s.muted, s.mt2]}>
-                  {item.size || '기본'} · {item.quantity ? `${item.quantity}잔` : '수량 입력 필요'}
+                  {item.standardMenuName && item.standardMenuName !== item.name
+                    ? `${item.standardMenuName} · `
+                    : ''}
+                  {item.size ? `${item.size} · ` : ''}
+                  {item.quantity ? `${item.quantity}잔` : '수량 입력 필요'}
                 </Text>
               </View>
               <Text style={s.heading}>
@@ -337,7 +341,13 @@ export default function ReceiptReviewScreen({
                   testID="receipt-store-field"
                   value={form.storeName}
                   onChangeText={value =>
-                    setForm(previous => ({ ...previous, storeName: value }))
+                    setForm(previous => ({
+                      ...previous,
+                      storeName: value,
+                      items: previous.items.map(item => ({
+                        ...item, matched: false, standardMenuName: undefined,
+                      })),
+                    }))
                   }
                   autoFocus
                 />

@@ -6,6 +6,12 @@
 
 인증, 카페·메뉴, 구매, OCR 등 전체 제품 API 명세는 팀 계약 확정 후 추가한다. 구현되지 않은 경로를 현재 API로 표시하지 않는다.
 
+## 영수증 메뉴 매칭
+
+`POST /api/receipts/scan`은 OCR 매장명이 DB의 한 매장과 일치하면 해당 매장의 판매 중인 메뉴만 조회한다. 공백과 기호를 정리한 표준명과 매장 별칭을 비교하며, 필요하면 품목명 앞뒤의 온도·사이즈 표기를 제외하고 비교한다. 행신 시드에서 추출한 별칭은 `backend/src/modules/receipts/haengsinAliases.json`에서 관리한다.
+
+표준 메뉴가 하나로 확인된 품목에 `matchedMenuId`(`menus.menu_id` 문자열)와 `standardMenuName`을 추가한다. 원래 OCR 이름은 `menuName`으로 유지한다. 가격 옵션이 여러 개여도 메뉴 ID가 하나라면 메뉴는 매칭되며, 이 값은 개별 가격 옵션이나 영수증 인증을 의미하지 않는다. 매장이나 메뉴가 모호하거나 DB 조회가 실패하면 OCR 결과를 유지하고 매칭 필드를 생략한다.
+
 ## 매장 (`/api/cafes`)
 
 매장 API는 `backend/src/modules/cafes/router.ts` 한 곳에서만 정의한다. 리뷰 요약(`/:cafeId/review-summary`)만 `modules/reviewSummaries/router.ts`에 있다. 같은 접두사에 라우터를 새로 붙이지 않는다.

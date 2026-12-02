@@ -7,6 +7,7 @@ import { AppError } from '../common/AppError';
 import { ok } from '../common/response';
 import { env } from '../config/env';
 import { parseReceipt } from '../modules/receipts/model';
+import { matchReceiptMenus } from '../modules/receipts/menuMatching';
 
 type Budget = { month: string; limit: number; directory: string };
 const maxImageBytes = 10 * 1024 * 1024;
@@ -97,7 +98,14 @@ router.post('/scan', (req, res, next) => {
     void scanReceipt(req.body, {
       url, secret,
       budget: { month, limit, directory: ocrUsageDirectory() },
-    }).then(result => {
+    }).then(async draft => {
+      let result = draft;
+      try {
+        result = await matchReceiptMenus(draft);
+      } catch (error) {
+        // 메뉴 조회 장애로 OCR 결과를 잃지 않도록 원문을 돌려줍니다.
+        console.warn('영수증 메뉴 조회 실패', (error as { code?: string })?.code ?? 'unknown');
+      }
       res.set('Cache-Control', 'no-store').json(ok(result));
     }).catch(next);
   });

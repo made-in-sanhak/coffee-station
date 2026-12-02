@@ -104,6 +104,7 @@ export interface ReceiptItem {
   lineTotal?: number;
   caffeineMg: number | null;
   matchedMenuId?: Id;
+  standardMenuName?: string;
 }
 export interface ReceiptDraft {
   scanned?: true;

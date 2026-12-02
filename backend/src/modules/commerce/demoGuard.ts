@@ -4,6 +4,36 @@ import { ok } from "../../common/response";
 import { env } from "../../config/env";
 import { developmentOwnerAllowed } from "../ownerInvites/router";
 
+import { paymentSettings } from "./gateway";
+
+// 공개 콜백은 경로·인증정보 없는 정규화된 HTTPS origin만 허용한다.
+export function parseDemoCallbackOrigin(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.origin !== value ||
+      ["localhost", "[::1]", "0.0.0.0", "example.com"].includes(url.hostname) ||
+      /^127\./.test(url.hostname) ||
+      url.hostname.endsWith(".localhost") ||
+      url.hostname.endsWith(".example") ||
+      url.hostname.endsWith(".example.com")
+    )
+      return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+function currentCallbackOrigin(): string | null {
+  try {
+    return parseDemoCallbackOrigin(paymentSettings().base);
+  } catch {
+    return null;
+  }
+}
+
 export const PAYMENT_DEMO_HEADER = "x-coffee-payment-demo";
 export function assertPaymentDemoServer(req: Pick<Request, "socket">) {
   // 스크립트의 환경이 아니라 실제 쓰기·결제를 처리할 서버의 현재 환경을 검사한다.
@@ -32,5 +62,7 @@ paymentDemoRouter.get("/", (req, res) => {
   if (req.get(PAYMENT_DEMO_HEADER) !== "1")
     throw new AppError(404, "경로를 찾을 수 없습니다.");
   assertPaymentDemoServer(req);
-  res.set("Cache-Control", "no-store").json(ok({ protocolVersion: 1 }));
+  res
+    .set("Cache-Control", "no-store")
+    .json(ok({ protocolVersion: 1, callbackOrigin: currentCallbackOrigin() }));
 });

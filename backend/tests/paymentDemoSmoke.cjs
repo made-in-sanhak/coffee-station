@@ -24,10 +24,20 @@ function fixture(options = {}) {
   const fetchImpl = async (url, init = {}) => {
     const path = new URL(url).pathname + new URL(url).search,
       body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ path, body, headers: init.headers });
+    calls.push({
+      path,
+      body,
+      headers: init.headers,
+      origin: new URL(url).origin,
+    });
+    if (new URL(url).protocol === "https:")
+      return new Response("", { status: options.callbackStatus ?? 403 });
     if (path === "/auth/dev/payment-demo")
       return response(
-        { protocolVersion: options.protocolVersion ?? 1 },
+        {
+          protocolVersion: options.protocolVersion ?? 1,
+          callbackOrigin: options.callbackOrigin,
+        },
         options.blockServer ? 503 : 200
       );
     if (path === "/auth/dev/owner")
@@ -128,6 +138,15 @@ function fixture(options = {}) {
       return response(
         [...orders.values()].filter((o) => o.status === "CANCELLED")
       );
+    if (/^\/api\/orders\/[^/]+\/pay$/.test(path))
+      return response({
+        orderId: path.split("/")[3],
+        paymentUrl: "https://online-payment.kakaopay.com/pay/private-test",
+      });
+    if (/^\/api\/orders\/[^/]+$/.test(path))
+      return response(
+        [...orders.values()].find((o) => o.id === path.split("/")[3])
+      );
     if (/^\/api\/orders\/[^/]+\/cancel$/.test(path)) {
       const order = [...orders.values()].find(
         (o) => o.id === path.split("/")[3]
@@ -149,10 +168,10 @@ function fixture(options = {}) {
     get creations() {
       return creations;
     },
-    run: () =>
+    run: (args = []) =>
       runPaymentDemo({
         settings,
-        args: [],
+        args,
         fetchImpl,
         log: (m) => logs.push(m),
         errorLog: (m) => logs.push(m),
@@ -277,4 +296,76 @@ test("lost order body and ambiguous 5xx both recover the same committed reservat
       assert.equal(f.orders.values().next().value.status, "CANCELLED");
       assert.equal(f.deals[0].stock, 20);
     }
+  }));
+
+test("provider-ready uses the actual server origin even when the script origin is absent or different", () =>
+  configured(async () => {
+    const saved = process.env.KAKAOPAY_CALLBACK_BASE_URL;
+    try {
+      for (const localOrigin of [
+        undefined,
+        "https://other-user.ngrok-free.dev",
+      ]) {
+        if (localOrigin === undefined)
+          delete process.env.KAKAOPAY_CALLBACK_BASE_URL;
+        else process.env.KAKAOPAY_CALLBACK_BASE_URL = localOrigin;
+        const f = fixture({
+          callbackOrigin: "https://server-user.ngrok-free.dev",
+        });
+        await f.run(["--provider-ready"]);
+        const callbacks = f.calls.filter((c) => c.origin.startsWith("https:"));
+        assert.equal(callbacks.length, 1);
+        assert.equal(callbacks[0].origin, "https://server-user.ngrok-free.dev");
+        assert.ok(callbacks[0].path.includes("state=invalid-check-state"));
+        assert.equal(f.calls.filter((c) => c.path.endsWith("/pay")).length, 2);
+        assert.equal(f.orders.values().next().value.status, "CANCELLED");
+      }
+    } finally {
+      if (saved === undefined) delete process.env.KAKAOPAY_CALLBACK_BASE_URL;
+      else process.env.KAKAOPAY_CALLBACK_BASE_URL = saved;
+    }
+  }));
+test("missing or invalid server origin blocks provider-ready before login, writes and payment preparation", () =>
+  configured(async () => {
+    const saved = process.env.KAKAOPAY_CALLBACK_BASE_URL;
+    process.env.KAKAOPAY_CALLBACK_BASE_URL =
+      "https://valid-but-wrong.ngrok-free.dev";
+    try {
+      for (const callbackOrigin of [
+        undefined,
+        null,
+        "",
+        "invalid",
+        "http://server.ngrok-free.dev",
+        "https://localhost",
+        "https://user:pass@server.ngrok-free.dev",
+        "https://server.ngrok-free.dev/api",
+        "https://server.ngrok-free.dev?query=1",
+      ]) {
+        const f = fixture({ callbackOrigin });
+        await assert.rejects(f.run(["--provider-ready"]), /HTTPS 콜백/);
+        assert.deepEqual(
+          f.calls.map((c) => c.path),
+          ["/auth/dev/payment-demo"]
+        );
+        assert.equal(f.creations, 0);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.KAKAOPAY_CALLBACK_BASE_URL;
+      else process.env.KAKAOPAY_CALLBACK_BASE_URL = saved;
+    }
+  }));
+test("provider-ready cannot pass without the server callback returning forbidden state", () =>
+  configured(async () => {
+    const f = fixture({
+      callbackOrigin: "https://server-user.ngrok-free.dev",
+      callbackStatus: 502,
+    });
+    await assert.rejects(f.run(["--provider-ready"]));
+    assert.equal(
+      f.calls.filter((c) => c.origin.startsWith("https:")).length,
+      1
+    );
+    assert.equal(f.orders.values().next().value.status, "CANCELLED");
+    assert.equal(f.deals[0].stock, 20);
   }));

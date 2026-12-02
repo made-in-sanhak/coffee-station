@@ -7,6 +7,10 @@ const { env } = require("../dist/config/env");
 const { DEV_CAFE_ID } = require("../dist/modules/ownerInvites/router");
 const { trustedPaymentUrl } = require("../dist/modules/commerce/gateway");
 
+const {
+  parseDemoCallbackOrigin,
+} = require("../dist/modules/commerce/demoGuard");
+
 class DemoRequestError extends Error {
   constructor(message, uncertain) {
     super(message);
@@ -95,6 +99,13 @@ async function runPaymentDemo({
       1,
       "서버를 최신 점검 프로토콜로 업데이트한 뒤 다시 실행하세요."
     );
+    const callbackOrigin = providerReady
+      ? parseDemoCallbackOrigin(profile.callbackOrigin)
+      : null;
+    if (providerReady && !callbackOrigin)
+      throw new Error(
+        "실제 백엔드의 공개 HTTPS 콜백 origin이 없거나 유효하지 않습니다. 서버 설정 후 재시작하세요."
+      );
     session = await api(
       "/auth/dev/owner",
       { code: process.env.DEV_OWNER_CODE?.trim() || "DEVOWN" },
@@ -215,28 +226,22 @@ async function runPaymentDemo({
         "OK: 실제 카카오페이 테스트 ready·공식 결제 URL 수신·중복 준비 요청 복구"
       );
       // state를 추측한 외부 요청은 승인/취소를 진행하지 못해야 한다.
-      const callbackBase = process.env.KAKAOPAY_CALLBACK_BASE_URL;
-      if (callbackBase) {
-        const response = await fetchImpl(
-          `${
-            new URL(callbackBase).origin
-          }/api/payments/kakaopay/cancel?orderId=${orderId}&state=invalid-check-state`,
-          {
-            redirect: "manual",
-            signal: AbortSignal.timeout(15000),
-          }
-        );
-        assert.equal(
-          response.status,
-          403,
-          "HTTPS 중계에서 잘못된 state는 거절되어야 합니다."
-        );
-        assert.equal(
-          (await api(`/api/orders/${orderId}`)).status,
-          "PENDING_PAYMENT"
-        );
-        log("OK: 외부 HTTPS 복귀 경로의 잘못된 state 차단·주문 유지");
-      }
+      // 결제 준비를 처리하는 서버가 반환한 주소로 반드시 검사한다.
+      // 스크립트 터미널의 콜백 설정은 사용하지 않는다.
+      const response = await fetchImpl(
+        `${callbackOrigin}/api/payments/kakaopay/cancel?orderId=${orderId}&state=invalid-check-state`,
+        { redirect: "manual", signal: AbortSignal.timeout(15000) }
+      );
+      assert.equal(
+        response.status,
+        403,
+        "HTTPS 중계에서 잘못된 state는 거절되어야 합니다."
+      );
+      assert.equal(
+        (await api(`/api/orders/${orderId}`)).status,
+        "PENDING_PAYMENT"
+      );
+      log("OK: 서버 HTTPS 복귀 경로의 잘못된 state 차단·주문 유지");
     }
     assert.equal(
       (await api(`/api/orders/${orderId}/cancel`, {})).status,

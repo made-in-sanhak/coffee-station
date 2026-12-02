@@ -7,6 +7,7 @@ import { AppError } from '../common/AppError';
 import { ok } from '../common/response';
 import { env } from '../config/env';
 import { parseReceipt } from '../modules/receipts/model';
+import { matchReceiptMenusWithinDeadline } from '../modules/receipts/menuMatching';
 
 type Budget = { month: string; limit: number; directory: string };
 const maxImageBytes = 10 * 1024 * 1024;
@@ -97,7 +98,7 @@ router.post('/scan', (req, res, next) => {
     void scanReceipt(req.body, {
       url, secret,
       budget: { month, limit, directory: ocrUsageDirectory() },
-    }).then(result => {
+    }).then(draft => matchReceiptMenusWithinDeadline(draft)).then(result => {
       res.set('Cache-Control', 'no-store').json(ok(result));
     }).catch(next);
   });

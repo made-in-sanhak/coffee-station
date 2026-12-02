@@ -22,7 +22,17 @@ Android 기기 ─ USB/adb reverse ─ 팀원 PC의 앱 백엔드 8080
 
 ## HTTPS 주소가 없을 때
 
-### ngrok 사용 (현재 확인한 구성)
+### ngrok 사용 (테스트 사용자별 설정)
+
+**테스트하는 사용자는 자신의 ngrok 계정으로, 테스트를 실행할 PC에 연결되는 HTTPS 복귀 주소를 직접 준비해야 한다.** 다른 팀원의 주소를 그대로 복사하지 않는다. 아래 YOUR_DOMAIN은 실제 주소가 아니므로 본인 계정의 주소로 교체한다.
+
+1. 테스트할 PC에 최신 ngrok CLI를 설치하고 본인 계정의 authtoken을 등록한다. 웹사이트 로그인과 CLI 인증은 별개다. 토큰은 ngrok 설정에만 보관하고 Git·채팅·캡처에 넣지 않는다.
+2. ngrok이 최소 지원 버전 오류를 내면 ngrok update 후 ngrok version으로 확인한다. ngrok config check는 설정 파일 검사이며 실제 계정 인증을 보장하지 않는다.
+3. ngrok http 8090 실행 화면의 Session Status=online과 Forwarding 주소를 확인한다. 지원하지 않는 --url 옵션을 억지로 사용하지 않아도 기본 dev domain으로 실행할 수 있다.
+4. 실제 Forwarding origin을 본인 PC의 KAKAOPAY_CALLBACK_BASE_URL과 카카오페이 Web 사이트 도메인에 동일하게 설정한다. /api 같은 경로와 query는 넣지 않는다.
+5. 같은 계정으로 PC를 옮기면 기존 dev domain을 재사용할 수 있지만, 기존 PC의 터널을 종료하고 새 PC의 8090에 터널을 열어야 한다. 계정이나 도메인이 다르면 등록 도메인·콜백 설정도 갱신한다.
+
+터널의 online은 백엔드·중계·실제 결제 성공까지 보장하지 않는다. ngrok에는 앱 API 8080 전체가 아닌 **복귀 전용 중계 8090**만 연결한다.
 
 Cloudflare 주소 발급이 429로 실패하여 ngrok을 사용했다. ngrok 인증 토큰은 사용자 PC의 ngrok 설정에만 보관하고 프로젝트에 복사하지 않는다.
 
@@ -30,7 +40,7 @@ Cloudflare 주소 발급이 429로 실패하여 ngrok을 사용했다. ngrok 인
 
 ```powershell
 # 터미널 1: 이번 실행에 콜백 origin 적용 후 백엔드 실행
-$env:KAKAOPAY_CALLBACK_BASE_URL = 'https://prelaw-wobbling-shortlist.ngrok-free.dev'
+$env:KAKAOPAY_CALLBACK_BASE_URL = 'https://YOUR_DOMAIN.ngrok-free.dev'
 npm.cmd run dev
 ```
 
@@ -44,20 +54,20 @@ npm.cmd run payment:relay
 ngrok http 8090
 ```
 
-위 도메인은 이번 사용자 계정의 주소다. 다른 계정은 `ngrok http`가 실제 출력한 주소를 쓰고 카카오페이의 Web 사이트 도메인에도 등록한다. ngrok dev domain은 같은 계정에서 재시작해도 유지되지만, 터널 프로세스가 종료되면 접속할 수 없다.
+YOUR_DOMAIN은 본인 ngrok 실행 화면에 출력된 주소로 교체한다. 예시를 팀 공용 주소로 사용하지 말고 실제 주소를 카카오페이의 Web 사이트 도메인에도 등록한다. ngrok dev domain은 같은 계정에서 재시작해도 유지되지만, 터널 프로세스가 종료되면 접속할 수 없다.
 
 개인 `.env`는 이번 코드 작업에서 수정하지 않았다. 콜백 주소는 현재 실행 프로세스에 적용했으므로 다음 시작에도 위 환경변수 명령을 함께 사용하거나 본인이 `.env`에 같은 주소를 저장한다. 주소에 `/api`를 붙이지 않는다.
 
 무료 ngrok은 브라우저 GET 요청에 안내 화면을 표시할 수 있다. **실제 결제에 사용할 휴대전화의 결제 브라우저에서** 먼저 아래 주소를 열고 안내가 나오면 `Visit Site`를 누른다. 이후 400이 보이는 것은 주문 파라미터 없이 접근했기 때문이다. 502는 백엔드/중계 연결을 확인한다. 같은 브라우저의 안내 제외 쿠키는 7일 유지되므로 발표 전 다시 확인한다. curl/서버 fetch 테스트 통과만으로 모바일 브라우저 통과를 보장하지 않는다. [공식 무료 안내](https://ngrok.com/docs/pricing-limits/free-plan-limits)
 
 ```text
-https://prelaw-wobbling-shortlist.ngrok-free.dev/api/payments/kakaopay/fail
+https://YOUR_DOMAIN.ngrok-free.dev/api/payments/kakaopay/fail
 ```
 
 주소 설정 이후 별도 터미널에서 검사할 때도 같은 환경변수를 적용한다.
 
 ```powershell
-$env:KAKAOPAY_CALLBACK_BASE_URL = 'https://prelaw-wobbling-shortlist.ngrok-free.dev'
+$env:KAKAOPAY_CALLBACK_BASE_URL = 'https://YOUR_DOMAIN.ngrok-free.dev'
 npm.cmd run check:payment -- --db
 npm.cmd run smoke:payment-demo
 # 카카오페이 도메인 등록 후 실제 테스트 준비/조회까지 확인하는 경우에만 실행
@@ -108,6 +118,14 @@ npm.cmd run check:payment -- --db
 /api/payments/kakaopay/fail
 ```
 
+## 에뮬레이터 검증과 Chrome 초기 설정
+
+에뮬레이터에서도 주문·테스트 결제창·승인·앱 복귀를 해당 브라우저와 앱 전환이 동작하는 범위에서 확인할 수 있다. 실제 기기의 카카오톡 전환·복귀 검증은 별도다.
+
+결제 버튼 이후 Chrome 최초 설정 화면(Make Chrome your own)이 뜨면 아직 결제창까지 확인된 것이 아니다. 사용자가 Use without an account 등으로 Chrome 초기 설정을 마친 뒤 앱으로 돌아가 **기존 주문의 결제창 다시 열기**로 계속 확인한다. 새 주문을 반복 생성하지 않는다.
+
+Chrome 실행만으로 카카오페이 인증·최종 승인·PAID·환불·앱 복귀를 검증했다고 기록하지 않는다. 테스트 CID의 목업 흐름과 실제 결제 인증도 구분한다.
+
 ## 팀원 Android 기기 준비
 
 1. 실제 기기의 USB 디버깅을 허용하고 debug 앱을 설치한다. Windows Android 빌드는 한글/OneDrive 밖 경로(예: C:\dev\coffee-station)에서 진행한다. 기존 node_modules나 Android 빌드 산출물을 다른 폴더에서 덮어쓰지 않는다.
@@ -115,12 +133,14 @@ npm.cmd run check:payment -- --db
 
 ```powershell
 adb reverse tcp:8080 tcp:8080
-adb reverse tcp:8081 tcp:8081
+adb reverse tcp:8082 tcp:8082
 ```
+
+Metro 8082 기준 예시다. 다른 Metro 포트를 사용하면 reverse 포트도 맞춘다.
 
 3. 앱의 기존 API 주소 설정에서 `http://127.0.0.1:8080`을 사용한다. **콜백 전용 HTTPS 터널 주소를 앱 API 주소로 사용하지 않는다.** USB가 끊기면 앱 API 연결도 끊긴다.
 4. 카카오톡 로그인 환경과 앱의 정상 서비스 로그인을 준비한다. 미리보기/mock 세션은 주문 쓰기 요청에 사용할 수 없다. 자동 refresh는 아직 연결되지 않았으므로 발표 직전에 다시 로그인한다.
-5. 점주 화면에서 본인 매장의 판매 중인 메뉴로 할인상품을 등록한다. 발표 시간을 포함하는 시작/종료 시간, 재고(예: 10개), 정가 이하의 양수 가격을 지정한다. 검사 도구는 상품을 임의로 생성하거나 기존 재고를 변경하지 않는다.
+5. 점주 화면에서 본인 매장의 판매 중인 메뉴로 할인상품을 등록한다. 발표 시간을 포함하는 시작/종료 시간, 재고(예: 10개), 정가 이하의 양수 가격을 지정한다. check:payment는 상품과 재고를 변경하지 않는다. smoke:payment-demo를 명시적으로 실행하면 앞서 설명한 개발용 상품 준비와 테스트 주문 생성·취소가 수행된다.
 
 ## 실제 기기에서 남겨둔 검증
 
@@ -151,3 +171,10 @@ adb reverse tcp:8081 tcp:8081
 - 외부 HTTPS 콜백에 잘못된 state를 보내 403과 주문 상태 유지(PENDING_PAYMENT)를 확인했다. 승인 상태나 유효한 pg_token을 임의로 만들지 않았다.
 - 백엔드 TypeScript 빌드와 기본 테스트 132개를 다시 통과했다. 별도 환경 의존 테스트 11개는 제외했다. 설정 점검의 로컬 DB·결제 테이블·판매 상품 항목은 모두 통과했다.
 - 기기의 카카오톡 인증·최종 승인·앱 복귀·승인 후 환불·다른 팀원 PC의 설정은 남아 있다. 프런트와 개인 `.env`는 수정하지 않았으며 GitHub 업로드는 하지 않았다.
+
+## 데스크탑 이관·develop 동기화 (2026-12-02)
+
+- 최신 develop의 영수증 OCR 변경을 병합했다. 개인 .env와 기존 로컬 기록 문서는 변경하지 않았다.
+- 데스크탑의 ngrok 무료 계정 연결, 콜백 중계 8090, 백엔드·DB·Metro와 Medium Phone API 36.1 앱 실행을 확인했다.
+- 사용자가 결제 버튼 이후 Chrome 초기 설정 화면 진입을 확인했다. 결제 인증·최종 승인·PAID·환불·앱 자동 복귀 완료를 의미하지 않는다.
+- 노트북의 로컬 DB·시연 상품·.env·ngrok 인증 정보는 fetch로 복사되지 않는다. 테스트할 PC에서 각각 준비한다.

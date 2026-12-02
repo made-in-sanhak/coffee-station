@@ -48,9 +48,6 @@ test('real Park session is visible to feature screens and logout clears private 
 });
 
 test.each([
-  '/api/recommendations/search',
-  '/api/recommendations/chat/prepare',
-  '/api/recommendations/chat/confirm',
   '/api/recommendations/mvp/search',
   '/api/recommendations/mvp/prepare',
   '/api/recommendations/mvp/confirm',
@@ -69,6 +66,9 @@ test.each([
 });
 
 test.each([
+  ['/api/recommendations/search', 'POST'],
+  ['/api/recommendations/chat/prepare', 'POST'],
+  ['/api/recommendations/chat/confirm', 'POST'],
   ['/api/recommendations/search', 'DELETE'],
   ['/api/recommendations/mvp/search', 'DELETE'],
   ['/api/recommendations/mvp/search/extra', 'POST'],

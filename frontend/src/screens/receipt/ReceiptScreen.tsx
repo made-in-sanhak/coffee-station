@@ -58,7 +58,7 @@ export default function ReceiptScreen({
         storeName: '',
         purchasedAt: new Date(form.purchasedAt.replace(' ', 'T') + '+09:00').toISOString(),
         total: 0,
-        items: [{ menuName: '', quantity: 1, unitPrice: 0, caffeineMg: null }],
+        items: [{ menuName: '', quantity: 1, unitPrice: null, caffeineMg: null }],
         verified: false,
       },
     });

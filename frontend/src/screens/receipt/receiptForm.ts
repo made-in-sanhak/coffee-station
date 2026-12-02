@@ -6,6 +6,7 @@ export interface ReceiptFormItem {
   amount: string;
   caffeineMg: string;
   matched: boolean;
+  standardMenuName?: string;
 }
 
 export interface ReceiptForm {
@@ -49,6 +50,9 @@ export function receiptDraftToForm(draft: ReceiptDraft): ReceiptForm {
             : '',
           caffeineMg: item.caffeineMg === null ? '' : String(item.caffeineMg),
           matched: !!item.matchedMenuId,
+          ...(item.matchedMenuId && item.standardMenuName
+            ? { standardMenuName: item.standardMenuName }
+            : {}),
         }))
       : base.items,
   };

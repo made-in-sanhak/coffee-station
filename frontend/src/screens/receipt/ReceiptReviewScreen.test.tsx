@@ -61,6 +61,23 @@ test('an OCR sample cannot be saved as a purchase', async () => {
   await act(() => tree.unmount());
 });
 
+test('shows the matched menu and clears the match when the receipt store is edited', async () => {
+  const { tree } = await render({
+    ...draft,
+    scanned: true,
+    items: [{ ...draft.items[0], menuName: '카페 아메리카노', matchedMenuId: '1', standardMenuName: '아메리카노' }],
+  });
+  const matchBadge = () => tree.root.findAll(node => node.props.children === '메뉴 매칭됨');
+  try {
+    expect(matchBadge().length).toBeGreaterThan(0);
+    await act(() => control(tree, 'receipt-edit-store').props.onPress());
+    await act(() => control(tree, 'receipt-store-field').props.onChangeText('수정 매장'));
+    expect(matchBadge()).toHaveLength(0);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('a rejected input unlocks editing and uses a new key for the corrected batch', async () => {
   useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   (native.randomHex as jest.Mock).mockResolvedValueOnce('rejected-key').mockResolvedValueOnce('corrected-key');
@@ -78,7 +95,7 @@ test('a rejected input unlocks editing and uses a new key for the corrected batc
   } finally { await act(() => tree.unmount()); }
 });
 
-test.each([3000, 0])('OCR total %i requires confirmation again after an item changes', async total => {
+test.each([3000, 0])('OCR total %i requires confirmation again only if the saved total changes', async total => {
   const { tree, replace } = await render({
     ...draft,
     scanned: true,
@@ -93,17 +110,23 @@ test.each([3000, 0])('OCR total %i requires confirmation again after an item cha
 
   await act(() => confirm().props.onPress());
   expect(save().props.disabled).toBe(false);
+  await act(() => control(tree, 'receipt-edit-store').props.onPress());
+  await act(() => control(tree, 'receipt-store-field').props.onChangeText('수정 매장'));
+  await act(() => control(tree, 'receipt-editor-done').props.onPress());
+  expect(save().props.disabled).toBe(false);
   await act(() => control(tree, 'receipt-edit-item-0').props.onPress());
   await act(() =>
     control(tree, 'receipt-menu-field').props.onChangeText('아이스 아메리카노'),
   );
+  expect(save().props.disabled).toBe(false);
+  await act(() => control(tree, 'receipt-amount-field').props.onChangeText('2200'));
   await act(() => control(tree, 'receipt-editor-done').props.onPress());
   expect(save().props.disabled).toBe(true);
 
   await act(() => confirm().props.onPress());
   await act(async () => save().props.onPress());
   expect(usePersonalStore.getState().purchases).toEqual([
-    expect.objectContaining({ menuName: '아이스 아메리카노', total: 2000 }),
+    expect.objectContaining({ cafeName: '수정 매장', menuName: '아이스 아메리카노', total: 2200 }),
   ]);
   expect(replace).toHaveBeenCalledWith('Calendar');
   await act(() => tree.unmount());

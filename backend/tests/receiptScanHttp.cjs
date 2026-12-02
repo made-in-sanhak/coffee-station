@@ -9,6 +9,57 @@ process.env.NODE_ENV = 'test';
 const { app } = require('../dist/app');
 const { scanReceipt } = require('../dist/routes/receipts');
 const { parseReceipt } = require('../dist/modules/receipts/model');
+const { matchReceiptMenus, matchReceiptMenusWithinDeadline } = require('../dist/modules/receipts/menuMatching');
+const { pool } = require('../dist/config/db');
+
+test('matches store aliases and options to a single menu ID, preserving the OCR text', async t => {
+  t.mock.method(pool, 'execute', async (sql, parameters) => {
+    if (sql.includes('FROM cafes')) return [[{ id: '9002', name: '스타벅스 행신역점' }]];
+    assert.deepEqual(parameters, ['9002']);
+    return [[
+      { id: '1', name: '아메리카노', size: 'Tall' },
+      { id: '1', name: '아메리카노', size: 'Grande' },
+      { id: '341', name: '블론드 카페 아메리카노', size: 'Tall' },
+      { id: '42', name: '중복 메뉴', size: 'Tall' },
+      { id: '43', name: '중복메뉴', size: 'Tall' },
+      { id: '44', name: '아이스 퓨어 말차', size: 'Tall' },
+      { id: '45', name: '아이스 티', size: 'Tall' },
+      { id: '46', name: '티', size: 'Tall' },
+      { id: '47', name: '수박 주스 (착즙)', size: 'Tall' },
+    ]];
+  });
+  const names = [
+    '[포장] (ICE)카페 아메리카노 Tall', '블론드 카페 아메리카노', '중복 메뉴', '디카페인 아메리카노',
+    '아이스 퓨어 말차 Tall', '아메리카노(H) T/O', '아메리카노（Ｉ） Ｔ ／ Ｏ', '아이스 티 Tall',
+    '아이스 티', '아메리카노 H', 'T/O 아메리카노',
+    '카페 아메리카노 (ICE Tall)', '카페 아메리카노 [ICE Tall]',
+    '카페 아메리카노 (ICE 특별)', '수박 주스 (착즙) [ICE Tall]',
+    '카페 아메리카노 (ICE/Tall)', '카페 아메리카노 [ICE,Tall]',
+    '카페 아메리카노 (ICE/특별)', '수박 주스 (착즙) [ICE, Tall]',
+  ];
+  const draft = { ...parseReceipt(receipt), storeName: '스타벅스 (행신역점)', items: names.map(menuName => ({ menuName })) };
+  const matched = await matchReceiptMenus(draft);
+  assert.deepEqual(matched.items.map(item => item.matchedMenuId), [
+    '1', '341', undefined, undefined, '44', '1', '1', undefined, '45', undefined, undefined,
+    '1', '1', undefined, '47',
+    '1', '1', undefined, '47',
+  ]);
+  assert.deepEqual(matched.items.map(item => item.menuName), names);
+  assert.equal(matched.items[0].standardMenuName, '아메리카노');
+  assert.equal(matched.verified, false);
+  assert.deepEqual(await matchReceiptMenus({ ...draft, storeName: '스타벅스' }), { ...draft, storeName: '스타벅스' });
+});
+
+test('returns OCR when catalog lookup exceeds its deadline and skips the next query', async t => {
+  let finishLookup;
+  const pendingLookup = new Promise(resolve => { finishLookup = resolve; });
+  const lookup = t.mock.method(pool, 'execute', () => pendingLookup);
+  const draft = parseReceipt(receipt);
+  assert.equal(await matchReceiptMenusWithinDeadline(draft, 10), draft);
+  finishLookup([[{ id: '1', name: draft.storeName }]]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lookup.mock.callCount(), 1);
+});
 
 test('receipt image scans are blocked before parsing when disabled', async () => {
   const server = app.listen(0, '127.0.0.1');

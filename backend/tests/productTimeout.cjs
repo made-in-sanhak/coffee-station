@@ -50,7 +50,7 @@ for (const delayBody of [false,true]) {
 
   test(`extraction timeout during ${delayBody?'body':'headers'} reports a retryable error`,async t=>{
     const provider=delayedProvider(t,delayBody);
-    const pending=prepareProductChat('디카페인',geminiProductExtractor(provider.request));
+    const pending=prepareProductChat('1','디카페인',geminiProductExtractor(provider.request));
     const rejected=assert.rejects(pending,error=>error.status===504 && error.message.includes('조건 칩'));
     await provider.ready;
     provider.abort();

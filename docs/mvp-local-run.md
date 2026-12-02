@@ -20,6 +20,7 @@ npm run dev:mvp:db
 AI 추천 탭에서 실제 Gemini 조건 추출을 확인할 때는 기존 서버를 종료하고
 `npm run dev:mvp:gemini`로 실행합니다. 루트 로컬 `.env`에
 `GEMINI_API_KEY`, `GEMINI_MODEL`, MySQL 접속 설정이 필요합니다.
+일반 추천 탭을 테스트하려면 카카오로 로그인합니다. Gemini 사용 시 MySQL에 추천 호출 제한 테이블(`001_recommendation_quota.sql`)이 적용되어 있어야 합니다.
 탭에서 자연어를 입력하면 `/api/recommendations/chat/prepare`가 Gemini로 조건을 추출합니다.
 조건 확인과 칩 검색은 MySQL로 후보를 조회합니다.
 

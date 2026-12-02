@@ -46,13 +46,17 @@
 
 현재 Express 접두사는 `/api/recommendations`이며 `/api/v1` 제품 명세와 다르다. `NODE_ENV=production`에서는 모든 추천 경로가 503으로 차단된다. `MVP_CATALOG_MODE=mysql-seed`에서 행신 DEMO 가격만 조회한다.
 
+아래 세 경로는 `Authorization: Bearer <accessToken>`이 필요하다. Gemini 조건 추출만 사용자별로 분당 10회, 한국 시간 기준 일일 50회, 동시 1회로 제한한다. 한도 초과는 429를 반환하며 호출 기록은 실행 인스턴스들이 같은 MySQL에서 공유한다. 카페인 미리보기는 별도 한도를 사용한다.
+
 | 경로 | 요청 | 처리 |
 | --- | --- | --- |
 | `POST /api/recommendations/search` | `{ "conditions": { "maxPrice": 5000, "purpose": null, "tastes": ["DECAF"], "lat": 37.62, "lng": 126.83 } }` | Gemini 조건 추출 없이 DB 검색. 위치는 선택 사항 |
 | `POST /api/recommendations/chat/prepare` | `{ "message": "...", "selectedConditions": { "maxPrice": 3000, "purpose": null, "tastes": ["MILK"] }, "location": { "lat": 37.62, "lng": 126.83 } }` | mock 또는 Gemini로 조건 추출 후 선택한 칩과 병합; 최종 조건·자연어 근거·미해결 항목·서명된 `proposalId` 반환 |
-| `POST /api/recommendations/chat/confirm` | `{ "proposalId": "...", "confirmed": true }` | 서명·만료·미해결 여부 확인 후 토큰에 담긴 조건으로 DB 검색. 본문에 조건을 추가해도 적용되지 않음 |
+| `POST /api/recommendations/chat/confirm` | `{ "proposalId": "...", "confirmed": true }` | 제안을 발급받은 사용자·서명·만료·미해결 여부를 확인한 뒤 토큰에 담긴 조건으로 DB 검색. 요청 본문의 추가 조건은 무시 |
 
 `/search`와 `/chat/confirm`은 공통 성공 응답의 `data`에 `items`를 반환한다. 예를 들어 일치하는 메뉴가 없으면 `{"success":true,"data":{"items":[]},"message":null}`이다. `/chat/prepare`의 `data.status`는 조건을 확인할 수 있을 때 `AWAITING_CONFIRMATION`, 미해결 조건이 있을 때 `NEEDS_CLARIFICATION`이다. 명시적 확인이 없거나 제안이 유효하지 않으면 `/chat/confirm`은 409를 반환한다.
+
+개발 백엔드 인스턴스는 같은 `JWT_SECRET`과 MySQL DB를 사용한다. 추천 확인 서명 키는 `JWT_SECRET`에서 로그인 토큰과 다른 용도로 파생한다. 교체 전 발급한 추천 제안에 409가 반환되면 자연어 분석을 다시 요청한다.
 
 기존 모의 경로인 `POST /`, `/prepare`, `/confirm`은 [실시간 추천](ai-recommendation.md)에 별도로 정리했다. 기존 프런트의 `RecommendationScreen`은 `api/recommendations.ts`를 통해 모의 `/prepare`와 `/confirm`을 호출하며, 기존 루트 경로는 백엔드 테스트에서 사용한다.
 

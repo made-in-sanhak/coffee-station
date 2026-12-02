@@ -1,28 +1,39 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { fork } = require('node:child_process');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { readFile } = require('node:fs/promises');
+const { join } = require('node:path');
+const { createPool } = require('mysql2/promise');
 
 process.env.NODE_ENV = 'test';
 process.env.EXTRACTION_MODE = 'gemini';
 process.env.GEMINI_API_KEY = 'test-key';
 process.env.GEMINI_MODEL = 'test-model';
 process.env.MVP_CATALOG_MODE = 'mysql-seed';
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
+const { userStore } = require('../dist/modules/auth/userStore');
+const { signAccessToken } = require('../dist/modules/auth/tokens');
 const { app } = require('../dist/app');
 const { pool } = require('../dist/config/db');
+const { MockQuotaStore } = require('../dist/modules/recommendations/quota');
+const { MysqlQuotaStore } = require('../dist/modules/recommendations/mysqlQuota');
+const { geminiResponse } = require('./fixtures/productChatServer.cjs');
 
-test('chip search needs no proposal and chat confirmation uses the signed conditions', async () => {
+test('product routes require a session, and only the owner can confirm the signed conditions', async t => {
   const budgets = [];
   let geminiCalls = 0;
+  const quota = new MockQuotaStore();
+  t.mock.method(MysqlQuotaStore.prototype, 'reserve', quota.reserve.bind(quota));
+  t.mock.method(MysqlQuotaStore.prototype, 'release', quota.release.bind(quota));
+  t.mock.method(userStore, 'authenticate', async claims =>
+    claims.userId === 3 ? null : { id: claims.userId, role: claims.role });
+  const token = userId => signAccessToken({ userId, role: 'USER' });
   const request = global.fetch;
   global.fetch = async () => {
     geminiCalls++;
-    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{
-      text: JSON.stringify({
-        conditions: { maxPrice: 5000, purpose: null, tastes: ['DECAF'] },
-        evidence: { maxPrice: '5천 원 이하', tastes: '디카페인' },
-        unresolved: [],
-      }),
-    }] } }] });
+    return geminiResponse();
   };
   pool.query = async (_query, params) => {
     budgets.push(params);
@@ -38,12 +49,16 @@ test('chip search needs no proposal and chat confirmation uses the signed condit
   try {
     await once(server, 'listening');
     const base = `http://127.0.0.1:${server.address().port}/api/recommendations`;
-    const post = (path, body) => request(base + path, {
+    const post = (path, body, accessToken = token(1)) => request(base + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
       body: JSON.stringify(body),
     });
 
+    for (const path of ['/search', '/chat/prepare', '/chat/confirm']) {
+      assert.equal((await post(path, {}, null)).status, 401);
+      assert.equal((await post(path, {}, token(3))).status, 401);
+    }
     const search = await post('/search', { conditions: { maxPrice: 3000 } });
     assert.equal(search.status, 200);
     assert.equal((await search.json()).data.items[0].matchedMenu.caffeineMg, 5);
@@ -52,15 +67,93 @@ test('chip search needs no proposal and chat confirmation uses the signed condit
     assert.equal(prepared.status, 200);
     assert.equal(geminiCalls, 1);
     const { data: { proposalId } } = await prepared.json();
+    assert.equal((await post('/chat/confirm', { proposalId, confirmed: true, userId: 1 }, token(2))).status, 409);
     assert.equal((await post('/chat/confirm', { proposalId })).status, 409);
     assert.equal((await post('/chat/confirm', {
       proposalId, confirmed: true, conditions: { maxPrice: 3000 },
     })).status, 200);
     assert.deepEqual(budgets, [[3000], [5000]]);
     assert.equal(geminiCalls, 1);
+    for (let attempt = 1; attempt < 10; attempt++) {
+      assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' })).status, 200);
+    }
+    assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' })).status, 429);
+    assert.equal(geminiCalls, 10);
+    assert.equal((await post('/search', { conditions: {} })).status, 200);
+    assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' }, token(2))).status, 200);
+    assert.equal(geminiCalls, 11);
   } finally {
     global.fetch = request;
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('two backend processes share live sessions, proposal signing and the MySQL recommendation budget', {
+  skip: !process.env.QUOTA_TEST_PORT, timeout: 20_000,
+}, async t => {
+  const settings = {
+    host: '127.0.0.1', port: Number(process.env.QUOTA_TEST_PORT),
+    database: 'coffee_quota_test', user: 'quota_test', password: 'quota-test-local',
+    timezone: '+09:00', multipleStatements: true,
+  };
+  const db = createPool(settings);
+  const users = [];
+  t.after(async () => {
+    try {
+      for (const id of users) {
+        const key = `product-recommendation:${id}`;
+        await db.execute('DELETE FROM recommendation_quota_attempts WHERE user_id = ?', [key]);
+        await db.execute('DELETE FROM recommendation_quota_users WHERE user_id = ?', [key]);
+        await db.execute('DELETE FROM users WHERE user_id = ?', [id]);
+      }
+    } finally { await db.end(); }
+  });
+  for (const file of ['schema.sql', 'migrations/001_recommendation_quota.sql']) {
+    await db.query(await readFile(join(__dirname, '../sql', file), 'utf8'));
+  }
+  const session = async () => {
+    const id = randomBytes(16).toString('hex');
+    const [{ insertId: userId }] = await db.execute('INSERT INTO users (kakao_id, nickname) VALUES (?, ?)', [id, '추천 테스트']);
+    users.push(userId);
+    const sessionId = randomUUID();
+    await db.execute('INSERT INTO refresh_tokens (user_id, token_hash, session_id, expires_at) VALUES (?, ?, ?, ?)',
+      [userId, randomBytes(32).toString('hex'), sessionId, new Date(Date.now() + 3_600_000)]);
+    return { sessionId, token: signAccessToken({ userId, role: 'USER', sessionId }) };
+  };
+  const [alice, bob] = await Promise.all([session(), session()]);
+  const start = async () => {
+    const child = fork(join(__dirname, 'fixtures/productChatServer.cjs'), [], {
+      env: { ...process.env, DB_HOST: settings.host, DB_PORT: String(settings.port), DB_NAME: settings.database,
+        DB_USER: settings.user, DB_PASSWORD: settings.password },
+    });
+    const exited = once(child, 'exit');
+    t.after(async () => {
+      if (child.connected) child.disconnect();
+      await exited;
+    });
+    const address = await Promise.race([
+      once(child, 'message').then(([port]) => `http://127.0.0.1:${port}/api/recommendations`),
+      exited.then(([code]) => { throw new Error(`Test backend exited before listening (${code})`); }),
+    ]);
+    return (path, body, { token } = alice) => fetch(address + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  };
+  const [a, b] = await Promise.all([start(), start()]);
+  const input = { message: '5천 원 이하 디카페인 메뉴를 찾아줘' };
+  const first = await a('/chat/prepare', input);
+  assert.equal(first.status, 200, await first.clone().text());
+  const { data: { proposalId } } = await first.json();
+  const confirm = { proposalId, confirmed: true };
+  assert.equal((await b('/chat/confirm', confirm)).status, 200);
+  assert.equal((await b('/chat/confirm', confirm, bob)).status, 409);
+  for (let count = 1; count < 10; count++) {
+    assert.equal((await (count % 2 ? b : a)('/chat/prepare', input)).status, 200);
+  }
+  assert.equal((await b('/chat/prepare', input)).status, 429);
+  assert.equal((await b('/chat/prepare', input, bob)).status, 200);
+  await db.execute('UPDATE refresh_tokens SET revoked_at = NOW() WHERE session_id = ?', [alice.sessionId]);
+  assert.equal((await b('/chat/confirm', confirm)).status, 401);
 });

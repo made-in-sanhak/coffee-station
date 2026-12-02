@@ -41,9 +41,6 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const localReceiptScan = __DEV__ && method === 'POST' && path === '/api/receipts/scan' &&
     /^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2)(?::\d+)?$/.test(getApiBaseUrl());
   const developmentRecommendation = __DEV__ && method === 'POST' && [
-    '/api/recommendations/search',
-    '/api/recommendations/chat/prepare',
-    '/api/recommendations/chat/confirm',
     '/api/recommendations/mvp/search',
     '/api/recommendations/mvp/prepare',
     '/api/recommendations/mvp/confirm',

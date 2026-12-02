@@ -1,13 +1,27 @@
-import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {createHmac} from 'node:crypto';
 import {AppError} from '../../common/AppError';
 import {aiPolicy} from '../../config/aiPolicy';
+import {pool} from '../../config/db';
 import {env} from '../../config/env';
+import {MysqlQuotaStore} from './mysqlQuota';
+import {createOwnedProposalSigner} from './ownedProposals';
 import {productConditions, type ProductConditions} from './productContract';
+import {createQuota} from './quota';
 
 type Extraction = {conditions: ProductConditions; evidence: Record<string,string>; unresolved: string[]};
 export type Extractor = (message: string) => Promise<unknown>;
-const key = randomBytes(32);
-const sign = (body: string) => createHmac('sha256',key).update(body).digest();
+const reserve = createQuota(new MysqlQuotaStore(pool), {
+  perMinute: aiPolicy.localRateRequests, perDay: 50, concurrent: 1, leaseMs: 15_000,
+});
+const proposals = createOwnedProposalSigner(
+  createHmac('sha256', env.jwtSecret).update('coffee-station/recommendation/product-chat/v1').digest(),
+  'product-chat',
+  value => {
+    const proposal = value as Pick<Extraction, 'conditions' | 'unresolved'>;
+    if (!Array.isArray(proposal?.unresolved)) throw new Error();
+    return {conditions: productConditions(proposal.conditions), unresolved: proposal.unresolved};
+  },
+);
 
 export const mockProductExtractor: Extractor = async message => {
   if (message === '5천 원 이하 디카페인 메뉴를 찾아줘') return {
@@ -53,15 +67,23 @@ purpose는 DRIVE_THRU 또는 null. tastes는 DECAF, MILK만 허용한다.
   };
 }
 
-export async function prepareProductChat(input: unknown, extractor: Extractor = env.extractionMode === 'gemini'
-  ? geminiProductExtractor() : mockProductExtractor, location?: unknown, selectedConditions?: unknown) {
+export async function prepareProductChat(userId: string, input: unknown, extractor?: Extractor,
+  location?: unknown, selectedConditions?: unknown) {
   if (typeof input !== 'string' || !input.trim() || input.length > 200)
     throw new AppError(422,'자연어 요청을 확인해 주세요.');
   const message = input.trim();
   const selected = productConditions(selectedConditions === undefined ? {} : selectedConditions);
+  if (!extractor && env.extractionMode === 'gemini') {
+    const gemini = geminiProductExtractor();
+    extractor = async text => {
+      const release = await reserve(`product-recommendation:${userId}`);
+      try { return await gemini(text); }
+      finally { await release(); }
+    };
+  }
   let extraction: Extraction;
   try {
-    const raw = await extractor(message) as Extraction;
+    const raw = await (extractor ?? mockProductExtractor)(message) as Extraction;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)
       || Object.keys(raw).some(k=>!['conditions','evidence','unresolved'].includes(k))
       || !raw.conditions || typeof raw.conditions !== 'object' || Array.isArray(raw.conditions)
@@ -91,24 +113,11 @@ export async function prepareProductChat(input: unknown, extractor: Extractor = 
     if (error instanceof AppError && [429,503,504].includes(error.status)) throw error;
     throw new AppError(502,'자연어 조건을 검증할 수 없습니다.');
   }
-  const body = Buffer.from(JSON.stringify({purpose:'product-chat-v1',expires:Date.now()+aiPolicy.proposalTtlSeconds*1000,
-    extraction})).toString('base64url');
   return {status:extraction.unresolved.length?'NEEDS_CLARIFICATION':'AWAITING_CONFIRMATION',
-    proposalId:`${body}.${sign(body).toString('base64url')}`, ...extraction,
+    proposalId:proposals.issue(userId, extraction), ...extraction,
     extractionMode:env.extractionMode};
 }
 
-export function confirmProductChat(token: unknown): ProductConditions {
-  try {
-    if (typeof token !== 'string' || token.length > 20000) throw new Error();
-    const [body,sig,extra] = token.split('.');
-    if (!body || !sig || extra) throw new Error();
-    const received = Buffer.from(sig,'base64url'), expected = sign(body);
-    if (received.length !== expected.length || !timingSafeEqual(received,expected)) throw new Error();
-    const data = JSON.parse(Buffer.from(body,'base64url').toString());
-    if (data.purpose !== 'product-chat-v1' || !Number.isSafeInteger(data.expires)
-      || data.expires <= Date.now() || !Array.isArray(data.extraction?.unresolved)
-      || data.extraction.unresolved.length) throw new Error();
-    return productConditions(data.extraction.conditions);
-  } catch { throw new AppError(409,'확인 조건이 만료되었거나 미해결 상태입니다. 다시 입력해 주세요.'); }
+export function confirmProductChat(userId: string, token: unknown): ProductConditions {
+  return proposals.verify(token, userId).conditions;
 }

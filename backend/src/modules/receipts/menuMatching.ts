@@ -40,7 +40,7 @@ function optionVariants(text: string, options: Set<string>) {
   const isOption = (word: string) => {
     if (!word.startsWith('(') && !word.startsWith('[')) return options.has(normalize(word));
     const group = word.slice(1, -1).trim();
-    return group.length > 0 && group.split(/\s+/).every(token =>
+    return group.length > 0 && group.split(/[\s\/,]+/).every(token =>
       options.has(normalize(token)) || /^[hi]$/i.test(token),
     );
   };

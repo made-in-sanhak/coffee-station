@@ -34,20 +34,31 @@ function matchNames(menus: MenuRow[], cafeName: string) {
   return candidates;
 }
 
-function withoutOptions(text: string, sizes: Set<string>) {
-  // 괄호 안의 옵션과 앞뒤 옵션만 제거합니다. 메뉴명 안의 단어는 보존합니다.
-  const words = text.normalize('NFKC').replace(/[()[\]]/g, ' ').trim().split(/\s+/);
-  const options = new Set([...sizes, 'ice', 'iced', 'hot', '아이스', '핫', '따뜻한']);
-  while (words.length > 1 && options.has(normalize(words[0]))) words.shift();
-  while (words.length > 1 && options.has(normalize(words[words.length - 1]))) words.pop();
-  return normalize(words.join(' '));
+function optionVariants(text: string, options: Set<string>) {
+  const words = text.replace(/\bT\s*\/\s*O\s*$/i, ' T/O')
+    .match(/\([^()]*\)|\[[^\[\]]*\]|[^\s()[\]]+/g) ?? [];
+  const isOption = (word: string) => options.has(normalize(word)) || /^\(\s*[hi]\s*\)$/i.test(word);
+  const variants = new Set<string>();
+  // 한쪽만 제거한 후보도 남겨 표준명의 일부인 '아이스' 등을 보존합니다.
+  for (let start = 0; start < words.length; start++) {
+    for (let end = words.length; end > start; end--) {
+      if (start > 0 || end < words.length) variants.add(normalize(words.slice(start, end).join(' ')));
+      const last = words[end - 1];
+      if (!isOption(last) && !/^t\/o$/i.test(last)) break;
+    }
+    if (!isOption(words[start])) break;
+  }
+  return variants;
 }
 
-export async function matchReceiptMenus(draft: ReturnType<typeof parseReceipt>) {
+type ReceiptDraft = ReturnType<typeof parseReceipt>;
+
+export async function matchReceiptMenus(draft: ReceiptDraft, signal?: AbortSignal) {
   const storeKey = normalize(draft.storeName);
   if (!storeKey || !draft.items.some(item => normalize(item.menuName))) return draft;
 
   const [cafes] = await pool.execute<CafeRow[]>('SELECT CAST(cafe_id AS CHAR) AS id, name FROM cafes');
+  signal?.throwIfAborted();
   const stores = cafes.filter(cafe => normalize(cafe.name) === storeKey);
   if (stores.length !== 1) return draft;
 
@@ -55,17 +66,49 @@ export async function matchReceiptMenus(draft: ReturnType<typeof parseReceipt>) 
   const [menus] = await pool.execute<MenuRow[]>(`SELECT DISTINCT CAST(m.menu_id AS CHAR) AS id, m.standard_name AS name, p.size
     FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
     WHERE p.cafe_id=? AND p.sale_status='ON_SALE'`, [cafe.id]);
+  signal?.throwIfAborted();
   const candidates = matchNames(menus, cafe.name);
-  const sizes = new Set(menus.map(menu => normalize(menu.size)).filter(Boolean));
+  const options = new Set(['ice', 'iced', 'hot', '아이스', '핫', '따뜻한']);
+  for (const { size } of menus) {
+    const key = normalize(size);
+    if (key) options.add(key);
+  }
 
   return {
     ...draft,
     items: draft.items.map(item => {
       const name = item.menuName.normalize('NFKC').replace(/^\s*\[(?:포장|매장)\]\s*/, '');
-      const matches = candidates.get(normalize(name)) ?? candidates.get(withoutOptions(name, sizes));
-      if (matches?.size !== 1) return item;
+      let matches = candidates.get(normalize(name));
+      if (!matches) {
+        matches = new Map();
+        for (const variant of optionVariants(name, options)) {
+          for (const [id, standardName] of candidates.get(variant) ?? []) {
+            matches.set(id, standardName);
+          }
+        }
+      }
+      if (matches.size !== 1) return item;
       const [[matchedMenuId, standardMenuName]] = matches;
       return { ...item, matchedMenuId, standardMenuName };
     }),
   };
+}
+
+export async function matchReceiptMenusWithinDeadline(draft: ReceiptDraft, timeoutMs = 1500) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const fallback = new Promise<ReceiptDraft>(resolve => {
+    timer = setTimeout(() => {
+      resolve(draft);
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([matchReceiptMenus(draft, controller.signal), fallback]);
+  } catch (error) {
+    console.warn('영수증 메뉴 조회 실패', (error as { code?: string })?.code ?? 'unknown');
+    return draft;
+  } finally {
+    clearTimeout(timer);
+  }
 }

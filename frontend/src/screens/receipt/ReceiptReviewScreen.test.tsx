@@ -95,7 +95,7 @@ test('a rejected input unlocks editing and uses a new key for the corrected batc
   } finally { await act(() => tree.unmount()); }
 });
 
-test.each([3000, 0])('OCR total %i requires confirmation again after an item changes', async total => {
+test.each([3000, 0])('OCR total %i requires confirmation again only if the saved total changes', async total => {
   const { tree, replace } = await render({
     ...draft,
     scanned: true,
@@ -110,17 +110,23 @@ test.each([3000, 0])('OCR total %i requires confirmation again after an item cha
 
   await act(() => confirm().props.onPress());
   expect(save().props.disabled).toBe(false);
+  await act(() => control(tree, 'receipt-edit-store').props.onPress());
+  await act(() => control(tree, 'receipt-store-field').props.onChangeText('수정 매장'));
+  await act(() => control(tree, 'receipt-editor-done').props.onPress());
+  expect(save().props.disabled).toBe(false);
   await act(() => control(tree, 'receipt-edit-item-0').props.onPress());
   await act(() =>
     control(tree, 'receipt-menu-field').props.onChangeText('아이스 아메리카노'),
   );
+  expect(save().props.disabled).toBe(false);
+  await act(() => control(tree, 'receipt-amount-field').props.onChangeText('2200'));
   await act(() => control(tree, 'receipt-editor-done').props.onPress());
   expect(save().props.disabled).toBe(true);
 
   await act(() => confirm().props.onPress());
   await act(async () => save().props.onPress());
   expect(usePersonalStore.getState().purchases).toEqual([
-    expect.objectContaining({ menuName: '아이스 아메리카노', total: 2000 }),
+    expect.objectContaining({ cafeName: '수정 매장', menuName: '아이스 아메리카노', total: 2200 }),
   ]);
   expect(replace).toHaveBeenCalledWith('Calendar');
   await act(() => tree.unmount());

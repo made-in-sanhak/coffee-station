@@ -37,9 +37,7 @@ export default function ReceiptReviewScreen({
   const updateLocalPurchase = usePersonalStore(state => state.updateLocalPurchase);
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptDraftToForm(draft));
-  const [confirmedItems, setConfirmedItems] = useState<
-    ReceiptFormItem[] | null
-  >(null);
+  const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [editing, setEditing] = useState<'store' | 'date' | number | null>(
     null,
   );
@@ -59,7 +57,7 @@ export default function ReceiptReviewScreen({
     draft.total !== null &&
     draft.total !== amount;
   const needsAmountConfirmation =
-    totalMismatch && confirmedItems !== form.items;
+    totalMismatch && confirmedAmount !== amount;
   const updateItem = (key: keyof ReceiptFormItem, value: string) => {
     if (typeof editing !== 'number') return;
     const index = editing;
@@ -258,7 +256,7 @@ export default function ReceiptReviewScreen({
               testID="receipt-confirm-total"
               label="금액 차이 확인했어요"
               variant="outline"
-              onPress={() => setConfirmedItems(form.items)}
+              onPress={() => setConfirmedAmount(amount)}
             />
           )}
         </View>
@@ -378,6 +376,7 @@ export default function ReceiptReviewScreen({
                   />
                   <Field
                     label="이 메뉴의 합계 금액 (원)"
+                    testID="receipt-amount-field"
                     value={selected.amount}
                     keyboardType="number-pad"
                     onChangeText={value => updateItem('amount', value)}

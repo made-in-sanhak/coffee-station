@@ -9,6 +9,16 @@
 
 `repositories/reviews.py`는 리뷰 조회 계약과 MySQL 주입형 구현이다. `repositories/haengsin.py`와 `notebooks/real_data_ready.ipynb`는 승인된 행신 가격 자료 검증용이며 일반 리뷰 작업이나 현재 추천에 연결되지 않는다. 노트북의 DB 실행 기본값은 `False`다. 원본·staging 자료는 [행신 자료 설명](../backend/sql/staging/haengsin/README.md)에 남겼다.
 
+## 행신역 조사 리뷰
+
+`ai-jobs`의 Python 코드에서 백엔드와 같은 조사 자료를 `Review` 객체로 읽는다. 시드 매장에는 기존 시드 ID를 쓰고, 추가 조사 매장과 리뷰에는 로컬 분석용 ID를 쓴다. `cafe.analysis_repository()`는 `ReviewJobRunner`에 전달할 수 있다.
+
+```python
+from app import cafe_survey as cafe
+r = cafe.all_datas()
+r[0].cafe_id, r[0].review_id, r[0].content
+```
+
 ## 실행 및 검증
 
 Python 3.11 이상 환경에서 `ai-jobs/requirements.txt`를 설치한다. 노트북 실행은 `requirements-notebook.txt`, 행신 자료 검증은 `requirements-mysql.txt`를 추가로 설치한다. 기본 검증에는 DB·API 키가 필요하지 않다.

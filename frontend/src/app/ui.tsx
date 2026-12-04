@@ -34,6 +34,19 @@ export const tokens = {
   red: '#B04B3C',
   kakao: '#FEE500',
   font: 'NotoSansKR',
+  // 리디자인 v2(점주 로그인·타임딜)에서 쓰는 가격판 색
+  ink: '#15120F',
+  board: '#0A2C21',
+  deal: '#FFB21E',
+  dealSoft: '#FFF1D2',
+  sand: '#F5F2EC',
+  sale: '#DF3F2C',
+  saleSoft: '#FBE9E7',
+  scrim: 'rgba(10,8,6,0.6)',
+  onDarkMuted: 'rgba(255,255,255,0.62)',
+  onDarkFaint: 'rgba(255,255,255,0.4)',
+  onDarkLine: 'rgba(255,255,255,0.1)',
+  onDarkFill: 'rgba(255,255,255,0.08)',
 };
 export const formatMoney = (value: number | null | undefined) =>
   typeof value === 'number' && Number.isFinite(value)

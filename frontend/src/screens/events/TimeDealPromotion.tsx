@@ -1,9 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Coffee, Timer, X, Zap } from 'lucide-react-native';
 import { useResource } from '../../app/api';
-import { Button, formatMoney } from '../../app/ui';
+import { Button, formatMoney, tokens } from '../../app/ui';
 import type { Cafe, Deal, Event } from '../../app/domain';
-import { Asset, Badge, P, Row, Txt, s } from '../owner/ownerUi';
 import { remainingTime } from '../order/orderFlow';
 import { selectPromotion } from './promotionModel';
 
@@ -13,6 +20,7 @@ type PromotionNavigation = {
   isFocused?: () => boolean;
   addListener?: (event: 'focus' | 'blur', listener: () => void) => () => void;
 };
+// 리디자인 v2 15-A(가운데 타임딜 팝업)와 15-B(팝업을 닫은 뒤 남는 검은 띠)
 export default function TimeDealPromotion({
   navigation,
 }: {
@@ -33,7 +41,6 @@ export default function TimeDealPromotion({
   const events = useResource<Event[]>('/api/events');
   const deals = useResource<Deal[]>('/api/deals');
   const cafes = useResource<Cafe[]>('/api/cafes');
-  const timerStarted = useRef(Date.now());
   const [open, setOpen] = useState(false),
     [now, setNow] = useState(Date.now()),
     [error, setError] = useState<string | null>(null);
@@ -65,7 +72,6 @@ export default function TimeDealPromotion({
       ? Math.round((1 - deal.price / deal.originalPrice) * 100)
       : 0;
   const time = remainingTime(deal?.endsAt, now);
-  const handAngle = (Math.floor((now - timerStarted.current) / 1000) % 12) * 30;
   function openOrder() {
     const current = selectPromotion(
       events.data ?? [],
@@ -90,6 +96,9 @@ export default function TimeDealPromotion({
       );
     }
   }
+  const option = deal
+    ? [deal.temperature, deal.size].filter(Boolean).join(' · ')
+    : '';
   return (
     <>
       {deal && (
@@ -97,29 +106,20 @@ export default function TimeDealPromotion({
           accessibilityRole="button"
           accessibilityLabel="타임딜 주문"
           onPress={openOrder}
-          style={[styles.countdown, styles.gradient]}
+          style={styles.bar}
         >
-          <TimerClock angle={handAngle} />
-          <View style={{ marginRight: 4 }}>
-            <Txt size={17} bold color={P.white}>
-              {time}
-            </Txt>
-            <Txt size={11} color={P.soft}>
-              남음
-            </Txt>
+          <Timer size={20} color={tokens.deal} strokeWidth={2.5} />
+          <Text style={styles.barTime}>{time}</Text>
+          <View style={styles.grow}>
+            <Text style={styles.barCafe} numberOfLines={1}>
+              {deal.cafeName}에서
+            </Text>
+            <Text style={styles.barTitle} numberOfLines={1}>
+              {deal.menuName} {percent}% 할인 중
+            </Text>
           </View>
-          <View style={s.grow}>
-            <Txt size={12} color={P.soft}>
-              {deal.cafeName}
-            </Txt>
-            <Txt size={15} bold color={P.white}>
-              {deal.menuName} {percent}%
-            </Txt>
-          </View>
-          <View style={styles.orderPill}>
-            <Txt size={13} bold color={P.green}>
-              주문
-            </Txt>
+          <View style={styles.barPill}>
+            <Text style={styles.barPillText}>주문</Text>
           </View>
         </Pressable>
       )}
@@ -134,144 +134,100 @@ export default function TimeDealPromotion({
             <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
               {deal && (
                 <>
-                  <View style={[styles.hero, styles.gradient]}>
-                    <View style={{ position: 'absolute', left: 200, top: -40 }}>
-                      <Asset name="popupEllipse" />
+                  <View style={styles.hero}>
+                    <View style={styles.glow} />
+                    <View style={styles.heroCup}>
+                      <Coffee size={104} color={tokens.white} strokeWidth={2} />
                     </View>
-                    <View style={{ position: 'absolute', left: 214, top: 60 }}>
-                      <Asset name="popupCoffee" />
+                    <View style={styles.tag}>
+                      <Zap size={14} color={tokens.ink} strokeWidth={2.5} />
+                      <Text style={styles.tagText}>타임딜</Text>
                     </View>
-                    <Row style={styles.dealTag}>
-                      <Asset name="zap" />
-                      <Txt size={12} bold>
-                        타임 딜
-                      </Txt>
-                    </Row>
-                    <Txt
-                      size={14}
-                      color={P.soft}
-                      style={{ position: 'absolute', left: 20, top: 70 }}
-                    >
+                    <Text style={styles.heroCafe} numberOfLines={1}>
                       {deal.cafeName}
                       {selectedCafe?.distance != null
                         ? ` · ${selectedCafe.distance}m`
                         : ''}
-                    </Txt>
-                    <Txt
-                      size={52}
-                      bold
-                      color={P.white}
-                      style={{
-                        position: 'absolute',
-                        left: 18,
-                        top: 110,
-                        lineHeight: 58,
-                      }}
-                    >
-                      {percent}% OFF
-                    </Txt>
+                    </Text>
+                    <View style={styles.heroRate}>
+                      <Text style={styles.heroPercent}>{percent}%</Text>
+                      <Text style={styles.heroSale}>할인</Text>
+                    </View>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="이벤트 팝업 닫기"
+                      hitSlop={8}
                       onPress={() => setOpen(false)}
                       style={styles.close}
                     >
-                      <Asset name="close" />
+                      <X size={18} color={tokens.white} strokeWidth={2.5} />
                     </Pressable>
                   </View>
-                  <View style={styles.popupBody}>
-                    <View style={{ gap: 4 }}>
-                      <Txt size={21} bold>
-                        {deal.menuName}
-                      </Txt>
-                      <Txt size={13} color={P.muted}>
-                        {event?.description || `${percent}% 할인 · 매장 픽업`}
-                      </Txt>
+                  <View style={styles.body}>
+                    <View style={styles.titleBlock}>
+                      <Text style={styles.title}>{deal.menuName}</Text>
+                      <Text style={styles.description}>
+                        {event?.description ||
+                          `마감 전에 주문하면 ${percent}% 할인돼요 · 매장 픽업`}
+                      </Text>
                     </View>
-                    <Row
-                      style={{
-                        backgroundColor: P.card,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        borderRadius: 14,
-                        gap: 10,
-                      }}
-                    >
-                      <View style={[s.iconBox, { width: 36, height: 36 }]}>
-                        <Asset name="setCoffee" />
+                    <View style={styles.item}>
+                      <View style={styles.thumb}>
+                        <Coffee size={18} color={tokens.ink} strokeWidth={2.5} />
                       </View>
-                      <View style={s.grow}>
-                        <Txt size={12} bold>
-                          {deal.menuName}
-                        </Txt>
-                        <Txt size={11} color={P.muted}>
-                          {[deal.temperature, deal.size]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </Txt>
+                      <View style={styles.grow}>
+                        <Text style={styles.itemName}>{deal.menuName}</Text>
+                        {!!option && (
+                          <Text style={styles.itemOption}>{option}</Text>
+                        )}
                       </View>
-                    </Row>
-                    <Row
-                      style={{
-                        backgroundColor: P.redSoft,
-                        paddingHorizontal: 14,
-                        paddingVertical: 12,
-                        borderRadius: 16,
-                        gap: 14,
-                      }}
-                    >
-                      <TimerClock popup angle={handAngle} />
-                      <View style={s.grow}>
-                        <Txt size={30} bold color={P.red}>
-                          {time}
-                        </Txt>
-                        <Txt size={12} color={P.muted}>
-                          남음 · 이 시간 안에 주문하면 할인
-                        </Txt>
-                      </View>
-                    </Row>
-                    <Row style={{ flexWrap: 'wrap' }}>
-                      <Txt
-                        size={14}
-                        color={P.muted}
-                        style={{ textDecorationLine: 'line-through' }}
-                      >
+                      <Text style={styles.itemOption}>
                         {formatMoney(deal.originalPrice)}
-                      </Txt>
-                      <Txt size={24} bold color={P.red}>
-                        {formatMoney(deal.price)}
-                      </Txt>
-                      <Badge tone="red">
-                        {formatMoney(deal.originalPrice - deal.price)} 할인
-                      </Badge>
-                    </Row>
-                    <Button label="주문하기" onPress={openOrder} />
-                    <Row>
+                      </Text>
+                    </View>
+                    <View style={styles.timer}>
+                      <Timer size={28} color={tokens.ink} strokeWidth={2.5} />
+                      <Text style={styles.timerTime}>{time}</Text>
+                      <Text style={styles.timerLabel}>마감까지 남은 시간</Text>
+                    </View>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.original}>
+                        {formatMoney(deal.originalPrice)}
+                      </Text>
+                      <Text style={styles.price}>{formatMoney(deal.price)}</Text>
+                      <View style={styles.save}>
+                        <Text style={styles.saveText}>
+                          {formatMoney(deal.originalPrice - deal.price)} 할인
+                        </Text>
+                      </View>
+                    </View>
+                    <Button
+                      label={`${formatMoney(deal.price)}에 주문하기`}
+                      onPress={openOrder}
+                      style={styles.order}
+                    />
+                    <View style={styles.footer}>
                       <Pressable
                         accessibilityRole="button"
+                        hitSlop={8}
                         onPress={() => {
                           void hideToday();
                         }}
                       >
-                        <Txt size={13} color={P.muted}>
+                        <Text style={styles.footerMuted}>
                           오늘 하루 보지 않기
-                        </Txt>
+                        </Text>
                       </Pressable>
-                      <View style={s.grow} />
+                      <View style={styles.grow} />
                       <Pressable
                         accessibilityRole="button"
+                        hitSlop={8}
                         onPress={() => setOpen(false)}
                       >
-                        <Txt size={13} bold>
-                          닫기
-                        </Txt>
+                        <Text style={styles.footerClose}>닫기</Text>
                       </Pressable>
-                    </Row>
-                    {error && (
-                      <Txt size={12} color={P.red}>
-                        {error}
-                      </Txt>
-                    )}
+                    </View>
+                    {error && <Text style={styles.error}>{error}</Text>}
                   </View>
                 </>
               )}
@@ -282,100 +238,43 @@ export default function TimeDealPromotion({
     </>
   );
 }
-function TimerClock({
-  popup = false,
-  angle = 0,
-}: {
-  popup?: boolean;
-  angle?: number;
-}) {
-  const size = popup ? 72 : 44;
-  return (
-    <View style={{ width: size, height: size }}>
-      <View style={StyleSheet.absoluteFill}>
-        <Asset name={popup ? 'popupFace' : 'timerFace'} />
-      </View>
-      <View style={StyleSheet.absoluteFill}>
-        <Asset name={popup ? 'popupTrack' : 'timerTrack'} />
-      </View>
-      <View style={StyleSheet.absoluteFill}>
-        <Asset name={popup ? 'popupProgress' : 'timerProgress'} />
-      </View>
-      {Array.from({ length: 12 }, (_, i) => (
-        <View
-          key={i}
-          style={{
-            position: 'absolute',
-            width: size,
-            height: size,
-            transform: [{ rotate: `${i * 30}deg` }],
-          }}
-        >
-          <View
-            style={{
-              position: 'absolute',
-              left: size / 2 - 0.75,
-              top: size * 0.22,
-              width: 1.5,
-              height: size * 0.07,
-              backgroundColor: P.border,
-            }}
-          />
-        </View>
-      ))}
-      <View
-        style={{
-          position: 'absolute',
-          width: size,
-          height: size,
-          transform: [{ rotate: `${angle}deg` }],
-        }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            left: size / 2 - 1,
-            top: size * 0.2,
-            width: 2,
-            height: size * 0.3,
-            borderRadius: 1,
-            backgroundColor: popup ? P.red : P.star,
-          }}
-        />
-      </View>
-      <View
-        style={{ position: 'absolute', left: size * 0.44, top: size * 0.44 }}
-      >
-        <Asset name={popup ? 'popupPin' : 'timerPin'} />
-      </View>
-    </View>
-  );
-}
+const font = { fontFamily: tokens.font };
 const styles = StyleSheet.create({
-  gradient: {
-    backgroundColor: P.green,
-    experimental_backgroundImage: 'linear-gradient(90deg, #1F5A3E, #3E7D5C)',
-  },
-  countdown: {
-    marginHorizontal: 20,
+  grow: { flex: 1 },
+  bar: {
+    marginHorizontal: 16,
     marginTop: 6,
     marginBottom: 12,
-    padding: 14,
-    borderRadius: 20,
+    minHeight: 56,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: tokens.ink,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     elevation: 8,
   },
-  orderPill: {
-    backgroundColor: P.white,
+  barTime: {
+    ...font,
+    fontSize: 20,
+    fontWeight: '800',
+    color: tokens.deal,
+    marginRight: 6,
+  },
+  barCafe: { ...font, fontSize: 12, color: tokens.onDarkMuted },
+  barTitle: { ...font, fontSize: 14, fontWeight: '700', color: tokens.white },
+  barPill: {
+    backgroundColor: tokens.deal,
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 10,
   },
+  barPillText: { ...font, fontSize: 13, fontWeight: '700', color: tokens.ink },
   dim: {
     flex: 1,
-    backgroundColor: 'rgba(20,13,8,0.6)',
+    backgroundColor: tokens.scrim,
     justifyContent: 'center',
     padding: 20,
   },
@@ -385,36 +284,142 @@ const styles = StyleSheet.create({
     maxHeight: '92%',
     alignSelf: 'center',
     borderRadius: 24,
-    backgroundColor: P.white,
+    backgroundColor: tokens.white,
     overflow: 'hidden',
     elevation: 12,
   },
-  hero: { height: 214, overflow: 'hidden' },
-  dealTag: {
+  hero: {
+    height: 196,
+    overflow: 'hidden',
+    backgroundColor: tokens.board,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+  },
+  glow: {
     position: 'absolute',
-    left: 20,
-    top: 20,
-    backgroundColor: P.star,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
+    right: -60,
+    top: -50,
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    backgroundColor: tokens.onDarkFill,
+  },
+  heroCup: { position: 'absolute', right: 10, top: 70, opacity: 0.14 },
+  tag: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
+    backgroundColor: tokens.deal,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 13,
+  },
+  tagText: { ...font, fontSize: 12, fontWeight: '700', color: tokens.ink },
+  heroCafe: {
+    ...font,
+    marginTop: 16,
+    marginRight: 40,
+    fontSize: 14,
+    fontWeight: '600',
+    color: tokens.onDarkMuted,
+  },
+  heroRate: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  heroPercent: {
+    ...font,
+    fontSize: 64,
+    lineHeight: 76,
+    fontWeight: '900',
+    color: tokens.deal,
+    letterSpacing: -1,
+  },
+  heroSale: {
+    ...font,
+    fontSize: 28,
+    lineHeight: 44,
+    fontWeight: '800',
+    color: tokens.white,
   },
   close: {
     position: 'absolute',
     right: 12,
-    top: 12,
+    top: 14,
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: P.white,
+    backgroundColor: tokens.onDarkLine,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  popupBody: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 16,
-    gap: 14,
+  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, gap: 12 },
+  titleBlock: { gap: 4 },
+  title: {
+    ...font,
+    fontSize: 21,
+    fontWeight: '800',
+    color: tokens.ink,
+    letterSpacing: -0.5,
   },
+  description: { ...font, fontSize: 13, lineHeight: 19, color: tokens.muted },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: tokens.sand,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  thumb: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: tokens.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemName: { ...font, fontSize: 12, fontWeight: '700', color: tokens.ink },
+  itemOption: { ...font, fontSize: 11, color: tokens.muted },
+  timer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: tokens.dealSoft,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  timerTime: {
+    ...font,
+    fontSize: 30,
+    lineHeight: 38,
+    fontWeight: '800',
+    color: tokens.ink,
+  },
+  timerLabel: { ...font, fontSize: 13, fontWeight: '600', color: tokens.muted },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  original: {
+    ...font,
+    fontSize: 14,
+    color: tokens.muted,
+    textDecorationLine: 'line-through',
+  },
+  price: { ...font, fontSize: 26, fontWeight: '800', color: tokens.sale },
+  save: {
+    backgroundColor: tokens.saleSoft,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  saveText: { ...font, fontSize: 12, fontWeight: '700', color: tokens.sale },
+  order: { height: 56, borderRadius: 16 },
+  footer: { flexDirection: 'row', alignItems: 'center', paddingTop: 2 },
+  footerMuted: { ...font, fontSize: 13, color: tokens.muted },
+  footerClose: { ...font, fontSize: 13, fontWeight: '700', color: tokens.ink },
+  error: { ...font, fontSize: 12, color: tokens.sale },
 });

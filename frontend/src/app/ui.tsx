@@ -1,5 +1,5 @@
 import React from 'react';
-import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg';
 import {
   ActivityIndicator,
   Image,
@@ -331,6 +331,7 @@ export function Screen({
   footer,
   floating,
   contentStyle,
+  surface,
 }: {
   title?: string;
   navigation: Navigation;
@@ -344,10 +345,13 @@ export function Screen({
   // 본문 위에 떠 있는 요소(예: 플로팅 버튼). 하단 탭 바로 위 영역에 배치됩니다.
   floating?: React.ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
+  // 디자인 바탕이 흰색인 화면(카페 상세·모임 상세)은 상태 표시줄과 아래 안전 영역까지 흰색으로 칠한다.
+  surface?: 'white';
 }) {
+  const white = surface === 'white' && headerTone !== 'dark';
   return (
     <SafeAreaView
-      style={[styles.screen, headerTone === 'dark' && styles.darkScreen]}
+      style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
       edges={['top', 'left', 'right', 'bottom']}
     >
       {/* 머리가 검은 화면은 상태 표시줄 글씨를 흰색으로 둔다. 화면마다 두어 뒤로 가면 원래 색으로 돌아간다. */}
@@ -380,7 +384,7 @@ export function Screen({
           <HeaderMain navigation={navigation} />
         )
       ) : null}
-      <View style={[styles.flex, styles.screenBackground]}>
+      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
         {scroll ? (
           <ScrollView
             style={styles.flex}
@@ -561,10 +565,16 @@ export function Board({ children, style, accessibilityLabel }: {
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Svg width="100%" height="100%">
           <Defs>
+            {/* 디자인 가격판: 위에서 40%까지 흰 6% 광택 + 5px 점무늬 */}
+            <LinearGradient id="board-gloss" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={tokens.white} stopOpacity={0.06} />
+              <Stop offset="0.4" stopColor={tokens.white} stopOpacity={0} />
+            </LinearGradient>
             <Pattern id="board-dots" width={5} height={5} patternUnits="userSpaceOnUse">
               <Rect width={1} height={1} fill={tokens.onDarkFill} />
             </Pattern>
           </Defs>
+          <Rect width="100%" height="100%" fill="url(#board-gloss)" />
           <Rect width="100%" height="100%" fill="url(#board-dots)" />
         </Svg>
       </View>
@@ -598,6 +608,7 @@ export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.bg },
   screenBackground: { backgroundColor: tokens.bg },
   darkScreen: { backgroundColor: tokens.ink },
+  whiteScreen: { backgroundColor: tokens.white },
   darkHeader: { backgroundColor: tokens.ink },
   darkIcon: { tintColor: tokens.white },
   darkTitle: { color: tokens.white },

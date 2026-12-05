@@ -448,6 +448,7 @@ export default function MeetupDetailScreen({
       navigation={navigation}
       header={false}
       scroll={false}
+      surface="white"
       contentStyle={styles.surface}
       footer={
         meetup && (

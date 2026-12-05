@@ -6,6 +6,7 @@ import OwnerMenusScreen from '../src/screens/owner/OwnerMenusScreen';
 import { api } from '../src/app/api';
 const mockReload = jest.fn(),
   mockResource = jest.fn();
+let mockMenusLoading = false;
 const mockCafes = [
   {
     id: 'cafe-a',
@@ -75,6 +76,8 @@ jest.mock('../src/app/api', () => ({
         error: null,
         reload: mockReload,
       };
+    if (path.includes('/menus') && mockMenusLoading)
+      return { data: undefined, loading: true, error: null, reload: mockReload };
     return {
       data: path.includes('/menus') ? mockDashboard('cafe-a').menus : [],
       loading: false,
@@ -113,6 +116,26 @@ function text(tree: Renderer.ReactTestRenderer) {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  mockMenusLoading = false;
+});
+
+test('owner menu counts appear only after the menus load', async () => {
+  const screen = (
+    <OwnerMenusScreen
+      navigation={navigation as never}
+      route={{ params: { cafeId: 'cafe-a' } } as never}
+    />
+  );
+  mockMenusLoading = true;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(screen); });
+  expect(text(tree)).toContain('메뉴를 불러오는 중');
+  expect(text(tree)).not.toMatch(/전체\s+0/);
+  mockMenusLoading = false;
+  await act(() => tree.update(React.cloneElement(screen)));
+  expect(text(tree)).not.toContain('메뉴를 불러오는 중');
+  expect(text(tree)).toMatch(/전체\s+1/);
+  await act(() => tree.unmount());
 });
 
 test('owner dashboard displays recorded metrics and daily chart instead of permanent placeholders', async () => {

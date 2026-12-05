@@ -1,14 +1,8 @@
-
 import React, { useState } from 'react';
-import {
-  ScrollView,
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  StatusBar,
-} from 'react-native';
+import { ScrollView, View, Text, Pressable, StyleSheet, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Check, ChevronLeft, Coffee, CupSoda, Moon } from 'lucide-react-native';
+import { Button, Chip, tokens } from '../../app/ui';
 import type { UserPreferences } from '../../store/preferenceStore';
 
 type PreferenceScreenProps = {
@@ -20,313 +14,153 @@ type PreferenceScreenProps = {
   saveError?: string | null;
 };
 
-const GREEN = '#205C43';
-const BACKGROUND = '#F7F3ED';
-const TEXT = '#29251F';
-const BORDER = '#E8E1D8';
-
-const brands = [
-  '아이스 아메리카노',
-  '카페라떼',
-  '콜드브루',
-  '바닐라라떼',
-  '카푸치노',
-  '디카페인 아메리카노',
-  '카라멜 마끼아또',
-  '아인슈페너',
+const menus = [
+  '아이스 아메리카노', '카페라떼', '콜드브루', '바닐라라떼', '카푸치노',
+  '디카페인 아메리카노', '카라멜 마끼아또', '아인슈페너',
 ];
-
 const sizes = ['Regular', 'Large'];
 const orderMethods = ['테이크아웃', '매장 이용', '드라이브스루'];
 const cafeTypes = ['저가 브랜드', '프랜차이즈', '개인 카페'];
 const tastes = ['산미 적은', '고소한', '달달한', '디카페인', '우유 들어간'];
+const { space, radius } = tokens;
 
-export default function PreferenceScreen({
-  onSkip,
-  onStart,
-  initialPreferences,
-  editing = false,
-  saving = false,
-  saveError,
-}: PreferenceScreenProps) {
-  const [selectedBrands, setSelectedBrands] = useState(initialPreferences?.brands ?? []);
-  const [selectedSize, setSelectedSize] = useState(initialPreferences?.size ?? '');
-  const [selectedOrder, setSelectedOrder] = useState(initialPreferences?.orderMethod ?? '');
-  const [selectedCafe, setSelectedCafe] = useState(initialPreferences?.cafeType ?? '');
-  const [selectedTastes, setSelectedTastes] = useState(initialPreferences?.tastes ?? []);
-
-  const toggleItem = (
-    item: string,
-    selected: string[],
-    setSelected: React.Dispatch<React.SetStateAction<string[]>>,
-  ) => {
-    setSelected(
-      selected.includes(item)
-        ? selected.filter(value => value !== item)
-        : [...selected, item],
-    );
-  };
-
-  const Chip = ({
-    label,
-    selected,
-    onPress,
-  }: {
-    label: string;
-    selected: boolean;
-    onPress: () => void;
-  }) => (
-    <Pressable
-      onPress={onPress}
-      disabled={saving}
-      accessibilityRole="button"
-      accessibilityState={{ selected, disabled: saving }}
-      style={[styles.chip, selected && styles.selectedChip]}
-    >
-      <Text style={[styles.chipText, selected && styles.selectedChipText]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-
-  const Section = ({
-    title,
-    children,
-  }: {
-    title: string;
-    children: React.ReactNode;
-  }) => (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      <View style={styles.chipContainer}>{children}</View>
+function Choices({ title, items, selected, onChange, disabled }: {
+  title: string;
+  items: string[];
+  selected: string[];
+  onChange: (item: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <View style={s.section}>
+      <Text style={s.sectionHeading}>{title}</Text>
+      <View style={s.chips}>
+        {items.map(item => <Chip key={item} label={item} disabled={disabled} selected={selected.includes(item)} onPress={() => onChange(item)} />)}
+      </View>
     </View>
   );
+}
 
-  const handleStart = () => onStart({
-    brands: selectedBrands,
-    size: selectedSize,
-    orderMethod: selectedOrder,
-    cafeType: selectedCafe,
-    tastes: selectedTastes,
-  });
+const toggle = (items: string[], item: string) =>
+  items.includes(item) ? items.filter(value => value !== item) : [...items, item];
+
+export default function PreferenceScreen({
+  onSkip, onStart, initialPreferences, editing = false, saving = false, saveError,
+}: PreferenceScreenProps) {
+  const [step, setStep] = useState(1);
+  const [brands, setBrands] = useState(initialPreferences?.brands ?? []);
+  const [size, setSize] = useState(initialPreferences?.size ?? '');
+  const [orderMethod, setOrderMethod] = useState(initialPreferences?.orderMethod ?? '');
+  const [cafeType, setCafeType] = useState(initialPreferences?.cafeType ?? '');
+  const [selectedTastes, setTastes] = useState(initialPreferences?.tastes ?? []);
+
+  function next() {
+    if (editing || step === 3) return onStart({ brands, size, orderMethod, cafeType, tastes: selectedTastes });
+    setStep(step + 1);
+  }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
       <StatusBar barStyle="dark-content" />
-
-      <View style={styles.header}>
-        <Text style={styles.headerText}>{editing ? '커피 취향 수정' : '처음 한 번만 설정해요'}</Text>
-        <Pressable onPress={onSkip} disabled={saving} hitSlop={12} accessibilityRole="button">
-          <Text style={styles.skipText}>{editing ? '취소' : '건너뛰기'}</Text>
+      <View style={s.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="이전 화면" hitSlop={8} disabled={saving}
+          onPress={() => editing || step === 1 ? onSkip() : setStep(step - 1)}>
+          <ChevronLeft size={24} color={tokens.ink} />
+        </Pressable>
+        {editing && <Text style={s.sectionHeading}>커피 취향 수정</Text>}
+        <Pressable accessibilityRole="button" hitSlop={8} disabled={saving} onPress={onSkip}>
+          <Text style={s.skip}>{editing ? '취소' : '건너뛰기'}</Text>
         </Pressable>
       </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        <View style={styles.titleArea}>
-          <Text style={styles.title}>어떤 커피를 자주 드세요?</Text>
-          <Text style={styles.subtitle}>
-            고른 메뉴의 가격으로 지도 마커를 보여드려요
-          </Text>
-        </View>
-
-        <Section title="자주 마시는 메뉴 (여러 개 선택 가능)">
-          {brands.map(item => (
-            <Chip
-              key={item}
-              label={item}
-              selected={selectedBrands.includes(item)}
-              onPress={() =>
-                toggleItem(item, selectedBrands, setSelectedBrands)
-              }
-            />
-          ))}
-        </Section>
-
-        <Section title="사이즈 (하나만 선택 가능)">
-          {sizes.map(item => (
-            <Chip
-              key={item}
-              label={item}
-              selected={selectedSize === item}
-              onPress={() =>
-                setSelectedSize(selectedSize === item ? '' : item)
-              }
-            />
-          ))}
-        </Section>
-
-        <Section title="주로 이용하는 방식 (하나만 선택 가능)">
-          {orderMethods.map(item => (
-            <Chip
-              key={item}
-              label={item}
-              selected={selectedOrder === item}
-              onPress={() =>
-                setSelectedOrder(selectedOrder === item ? '' : item)
-              }
-            />
-          ))}
-        </Section>
-
-        <Section title="선호 카페 유형 (하나만 선택 가능)">
-          {cafeTypes.map(item => (
-            <Chip
-              key={item}
-              label={item}
-              selected={selectedCafe === item}
-              onPress={() =>
-                setSelectedCafe(selectedCafe === item ? '' : item)
-              }
-            />
-          ))}
-        </Section>
-
-        <Section title="취향 (여러 개 선택 가능)">
-          {tastes.map(item => (
-            <Chip
-              key={item}
-              label={item}
-              selected={selectedTastes.includes(item)}
-              onPress={() =>
-                toggleItem(item, selectedTastes, setSelectedTastes)
-              }
-            />
-          ))}
-        </Section>
-
-        <View style={styles.notice}>
-          <Text style={styles.noticeText}>
-            첫 번째 메뉴가 지도 마커 기본값이 되고, 나머지는 지도 상단 칩에서
-            바꿔볼 수 있어요.
-          </Text>
-        </View>
+      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+        {!editing && <View style={s.progress}>
+          {[1, 2, 3].map(number => <View key={number} style={[s.step, number <= step && s.stepActive]} />)}
+          <Text style={s.stepLabel}>{step}/3</Text>
+        </View>}
+        {(editing || step === 1) && (
+          <>
+            <Text style={s.title}>{'자주 마시는 메뉴를\n골라 주세요'}</Text>
+            <Text style={s.subtitle}>{'처음 고른 메뉴 가격으로 지도를 보여 드려요.\n지도 위에서 언제든 바꿀 수 있어요.'}</Text>
+            <View style={s.tiles}>
+              {menus.map((item, index) => {
+                const active = brands.includes(item);
+                const first = brands[0] === item;
+                const Icon = index === 5 ? Moon : index === 0 || index === 2 ? CupSoda : Coffee;
+                const label = index === 6 ? '카라멜 마키아또' : item;
+                return (
+                  <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: active, disabled: saving }}
+                    accessibilityLabel={label} disabled={saving} onPress={() => setBrands(toggle(brands, item))}
+                    style={[s.tile, active && s.tileActive]}>
+                    <View style={s.tileTop}>
+                      <Icon size={24} color={active ? tokens.white : tokens.ink} />
+                      {first && <Text style={s.first}>지도 기본</Text>}
+                      <View style={s.grow} />
+                      <View style={[s.check, active && s.checkActive]}>{active && <Check size={16} color={tokens.ink} />}</View>
+                    </View>
+                    <Text numberOfLines={1} adjustsFontSizeToFit style={[s.menu, active && s.menuActive]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        )}
+        {(editing || step === 2) && (
+          <>
+            {!editing && <Text style={s.title}>주로 어떻게 드세요?</Text>}
+            <Choices title="사이즈 (하나만 선택 가능)" items={sizes} selected={[size]}
+              onChange={item => setSize(item === size ? '' : item)} disabled={saving} />
+            <Choices title="주로 이용하는 방식 (하나만 선택 가능)" items={orderMethods} selected={[orderMethod]}
+              onChange={item => setOrderMethod(item === orderMethod ? '' : item)} disabled={saving} />
+          </>
+        )}
+        {(editing || step === 3) && (
+          <>
+            {!editing && <Text style={s.title}>좋아하는 커피 취향을 골라 주세요</Text>}
+            <Choices title="선호 카페 유형 (하나만 선택 가능)" items={cafeTypes} selected={[cafeType]}
+              onChange={item => setCafeType(item === cafeType ? '' : item)} disabled={saving} />
+            <Choices title="취향 (여러 개 선택 가능)" items={tastes} selected={selectedTastes}
+              onChange={item => setTastes(toggle(selectedTastes, item))} disabled={saving} />
+          </>
+        )}
       </ScrollView>
-
-      <View style={styles.footer}>
-        {saveError && <Text accessibilityRole="alert" style={styles.saveError}>{saveError}</Text>}
-        <Pressable style={styles.startButton} onPress={handleStart} disabled={saving} accessibilityRole="button">
-          <Text style={styles.startButtonText}>
-            {saving ? '저장 중…' : editing ? '저장하기' : '시작하기'}
-          </Text>
-        </Pressable>
+      <View style={s.footer}>
+        {saveError && <Text accessibilityRole="alert" style={s.error}>{saveError}</Text>}
+        <Button
+          label={editing ? '저장하기' : step === 3 ? '시작하기' : step === 1 ? `다음  ·  ${brands.length}개 선택` : '다음'}
+          onPress={next} loading={saving} style={s.button}
+        />
+        {!editing && step === 1 && <Text style={s.footerNote}>사이즈·이용 방식·취향은 다음 단계에서 골라요</Text>}
       </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: BACKGROUND,
-  },
-  header: {
-    height: 58,
-    paddingHorizontal: 22,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerText: {
-    fontSize: 14,
-    color: '#77716A',
-    fontWeight: '500',
-  },
-  skipText: {
-    fontSize: 14,
-    color: '#55504A',
-    fontWeight: '600',
-  },
-  scrollContent: {
-    paddingHorizontal: 22,
-    paddingTop: 22,
-    paddingBottom: 20,
-  },
-  titleArea: {
-    marginBottom: 25,
-  },
-  title: {
-    fontSize: 25,
-    fontWeight: '700',
-    color: TEXT,
-    marginBottom: 9,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: '#8A837B',
-  },
-  section: {
-    marginBottom: 21,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: TEXT,
-    marginBottom: 12,
-  },
-  chipContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 9,
-  },
-  chip: {
-    minHeight: 40,
-    paddingHorizontal: 15,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedChip: {
-    backgroundColor: GREEN,
-    borderColor: GREEN,
-  },
-  chipText: {
-    fontSize: 13,
-    color: '#514B44',
-    fontWeight: '500',
-  },
-  selectedChipText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-  },
-  notice: {
-    backgroundColor: '#F0E9DF',
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-    marginTop: 2,
-  },
-  noticeText: {
-    fontSize: 12,
-    lineHeight: 19,
-    color: '#71685E',
-  },
-  footer: {
-    paddingHorizontal: 22,
-    paddingTop: 12,
-    paddingBottom: 14,
-    backgroundColor: BACKGROUND,
-  },
-  startButton: {
-    height: 54,
-    borderRadius: 12,
-    backgroundColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveError: {
-    color: '#9F352D',
-    marginBottom: 8,
-  },
-  startButtonText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: tokens.bg },
+  header: { height: tokens.size.header, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.card },
+  skip: { fontFamily: tokens.font, fontWeight: '700', color: tokens.muted, fontSize: 15, paddingRight: space.card },
+  body: { paddingHorizontal: space.page, paddingBottom: space.wide },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.card },
+  step: { height: 4, flex: 1, borderRadius: 2, backgroundColor: tokens.line },
+  stepActive: { backgroundColor: tokens.ink },
+  stepLabel: { fontFamily: tokens.fontNumbers, fontSize: 16, color: tokens.muted, marginLeft: space.compact },
+  title: { fontFamily: tokens.fontExtrabold, fontSize: 28, lineHeight: 36, letterSpacing: -0.84, color: tokens.ink, marginBottom: space.compact },
+  subtitle: { fontFamily: tokens.font, color: tokens.textSecondary, fontSize: 15, lineHeight: 23, marginBottom: space.wide },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.compact },
+  tile: { flexBasis: '48.5%', minHeight: 84, backgroundColor: tokens.white, borderWidth: 1.5, borderColor: tokens.line, borderRadius: radius.tile, padding: space.md, gap: space.sm, justifyContent: 'space-between' },
+  tileActive: { backgroundColor: tokens.ink, borderColor: tokens.ink },
+  tileTop: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  menu: { fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 15 },
+  menuActive: { color: tokens.white },
+  first: { fontFamily: tokens.font, fontWeight: '700', fontSize: 12, color: tokens.ink, backgroundColor: tokens.deal, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3 },
+  grow: { flex: 1 },
+  check: { width: 24, height: 24, borderRadius: 8, borderWidth: 1.8, borderColor: tokens.textFaint, alignItems: 'center', justifyContent: 'center' },
+  checkActive: { backgroundColor: tokens.deal, borderColor: tokens.deal },
+  section: { gap: space.compact, marginTop: space.page },
+  sectionHeading: { fontFamily: tokens.font, fontWeight: '700', fontSize: 16, color: tokens.ink },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  footer: { paddingHorizontal: space.page, paddingTop: space.md, paddingBottom: space.card, gap: space.compact },
+  button: { backgroundColor: tokens.ink },
+  footerNote: { fontFamily: tokens.font, fontSize: 13, color: tokens.muted, textAlign: 'center' },
+  error: { fontFamily: tokens.font, fontSize: 13, color: tokens.errorInk, textAlign: 'center' },
 });

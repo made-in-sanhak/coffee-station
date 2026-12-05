@@ -970,7 +970,8 @@ const v2Styles = StyleSheet.create({
   segmentTextActiveDark: { color: tokens.white },
   segmentTextDisabled: { opacity: 0.45 },
   storeLogo: { borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  storeLogoText: { fontFamily: tokens.font, fontWeight: '800', color: tokens.white },
+  // Android는 Pretendard에 굵기 800을 주면 Bold 파일을 쓰므로 ExtraBold 글꼴을 직접 고른다.
+  storeLogoText: { fontFamily: tokens.fontExtrabold, color: tokens.white },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 68, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: tokens.v2.stroke },
   rank: { minWidth: 22, fontFamily: tokens.fontNumbersStrong, color: tokens.v2.faint, fontSize: 22, textAlign: 'center' },
   rankLowest: { color: tokens.green },

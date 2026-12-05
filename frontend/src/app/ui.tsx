@@ -15,7 +15,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaView, type EdgeInsets } from 'react-native-safe-area-context';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
 
 const palette = {
@@ -346,13 +346,22 @@ export function Screen({
   floating?: React.ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
   // 디자인 바탕이 흰색인 화면(카페 상세·모임 상세)은 상태 표시줄과 아래 안전 영역까지 흰색으로 칠한다.
-  surface?: 'white';
+  // 'dark'는 카메라 화면처럼 본문까지 검은 화면이다. 머리만 검은 화면은 아래 안전 영역을 본문 바탕색으로 둔다.
+  surface?: 'white' | 'dark';
 }) {
   const white = surface === 'white' && headerTone !== 'dark';
+  // 아래 안전 영역(제스처 바 자리)은 바로 위에 닿는 면과 같은 색으로 칠한다.
+  const bottomArea = tab
+    ? styles.tabBottomArea
+    : surface === 'dark'
+      ? styles.darkScreen
+      : white
+        ? styles.whiteScreen
+        : styles.screenBackground;
   return (
     <SafeAreaView
       style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
-      edges={['top', 'left', 'right', 'bottom']}
+      edges={['top', 'left', 'right']}
     >
       {/* 머리가 검은 화면은 상태 표시줄 글씨를 흰색으로 둔다. 화면마다 두어 뒤로 가면 원래 색으로 돌아간다. */}
       <StatusBar barStyle={headerTone === 'dark' ? 'light-content' : 'dark-content'} />
@@ -402,9 +411,18 @@ export function Screen({
       </View>
       {footer}
       {tab ? <TabBar navigation={navigation} active={tab} /> : null}
+      <SafeAreaView edges={['bottom']} style={bottomArea} />
     </SafeAreaView>
   );
 }
+// 바닥 시트(Modal)는 화면 맨 아래까지 그려져 제스처 바·내비게이션 바와 겹친다.
+// 시트 내용 맨 끝에 두면 그 높이만큼 띄운다. Modal 안의 SafeAreaView는 안전 영역을 받지 못해 앱 최상단 값을 쓴다.
+export function SheetBottomInset() {
+  const height = React.useContext(SafeAreaInsetsContext ?? NoSafeAreaInsets)?.bottom ?? 0;
+  return <View style={{ height }} />;
+}
+// 테스트처럼 안전 영역 모듈을 SafeAreaView만으로 흉내 낼 때 쓰는 빈 값
+const NoSafeAreaInsets = React.createContext<EdgeInsets | null>(null);
 export function Card({
   children,
   style,
@@ -609,6 +627,7 @@ export const styles = StyleSheet.create({
   screenBackground: { backgroundColor: tokens.bg },
   darkScreen: { backgroundColor: tokens.ink },
   whiteScreen: { backgroundColor: tokens.white },
+  tabBottomArea: { backgroundColor: tokens.surface },
   darkHeader: { backgroundColor: tokens.ink },
   darkIcon: { tintColor: tokens.white },
   darkTitle: { color: tokens.white },

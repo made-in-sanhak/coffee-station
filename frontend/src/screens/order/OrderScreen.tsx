@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, MessageCircle, Minus, Pencil, Plus, Ticket } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { ApiError } from '../../api/client';
-import { Button, Empty, Screen, formatMoney, tokens } from '../../app/ui';
+import { Button, Empty, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
 import { useConfigStore } from '../../store/configStore';
@@ -505,6 +505,7 @@ export default function OrderScreen({
               variant="quiet"
               onPress={() => setCouponOpen(false)}
             />
+            <SheetBottomInset />
           </View>
         </View>
       </Modal>
@@ -525,6 +526,7 @@ export default function OrderScreen({
               주문 이행에 필요한 제공 동의를 거부하면 주문할 수 없습니다.
             </OText>
             <Button label="확인" onPress={() => setPrivacyOpen(false)} />
+            <SheetBottomInset />
           </View>
         </View>
       </Modal>

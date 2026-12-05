@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { CircleCheck, Minus, Plus } from 'lucide-react-native';
 import type { PurchaseInput } from '../../app/domain';
-import { tokens } from '../../app/ui';
+import { SheetBottomInset, tokens } from '../../app/ui';
 import type { MockCalendarIntake } from '../../api/mocks/rewards';
 
 export default function ReceiptIntakeSheet({
@@ -159,6 +159,7 @@ export default function ReceiptIntakeSheet({
               <Text style={styles.skipLabel}>카페인 기록 건너뛰기</Text>
             </Pressable>
           </ScrollView>
+          <SheetBottomInset />
         </View>
       </View>
     </Modal>

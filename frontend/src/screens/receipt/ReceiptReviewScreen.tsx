@@ -15,7 +15,7 @@ import type { Purchase, PurchaseInput } from '../../app/domain';
 import { mockReceiptId, useMockRewards } from '../../api/mocks/rewards';
 import { useMockCaffeine } from '../../api/mocks/caffeine';
 import { native } from '../../app/native';
-import { tokens, Button, Field, Screen, formatMoney } from '../../app/ui';
+import { tokens, Button, Field, Screen, SheetBottomInset, formatMoney } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
@@ -497,6 +497,7 @@ export default function ReceiptReviewScreen({
                 onPress={() => setEditing(null)}
               />
             </ScrollView>
+            <SheetBottomInset />
           </View>
         </KeyboardAvoidingView>
       </Modal>

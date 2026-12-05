@@ -101,6 +101,7 @@ export default function ReceiptScreen({
       navigation={navigation}
       header={false}
       headerTone="dark"
+      surface="dark"
       scroll={false}
       contentStyle={st.body}
     >

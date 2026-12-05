@@ -155,7 +155,7 @@ test('rules fallback is identified instead of reporting an AI success', async ()
   });
   expect(rendered(tree!)).toContain('조건 기반 추천 결과');
   expect(rendered(tree!)).not.toContain('AI 추천 결과');
-  expect(rendered(tree!)).toContain('조건에 맞는 카페가 없습니다.');
+  expect(rendered(tree!)).toContain('조건에 맞는 카페가 없어요');
   await act(() => tree!.unmount());
 });
 
@@ -191,7 +191,7 @@ test('a recommendation shows the caffeine warning and decaf option until Korean 
   }] });
   const assessment = {
     date: '2026-11-30',
-    projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
+    knownCaffeineMg: 456, projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
     unknownCount: 1, recommendationConditions: { tastes: ['DECAF'] },
   };
   jest.mocked(api.get).mockResolvedValueOnce(assessment);
@@ -202,17 +202,17 @@ test('a recommendation shows the caffeine warning and decaf option until Korean 
     await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
     await act(async () => button(tree, '예상 카페인 확인').props.onPress());
     expect(api.get).toHaveBeenCalledWith('/api/caffeine/assessment', { menuId: '102' });
-    expect(rendered(tree)).toContain('오늘 기록 기준 예상 656mg');
-    expect(rendered(tree)).toContain('함량 미확인 기록 1건');
-    await act(() => button(tree, '디카페인 대안 보기').props.onPress());
+    expect(rendered(tree)).toContain('예상 656mg, 기준 400mg');
+    expect(rendered(tree)).toContain('함량 미확인 1건 제외');
+    await act(() => button(tree, '디카페인으로 다시 찾기').props.onPress());
     expect(push).toHaveBeenCalledWith('RecommendationResult', {
       request: { ...request, tastes: ['디카페인'], knownCaffeineOnly: true },
     });
     await act(() => { jest.advanceTimersByTime(1000); });
-    expect(rendered(tree)).not.toMatch(/656mg|400mg 초과|디카페인 대안 보기/);
+    expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
     jest.mocked(api.get).mockResolvedValueOnce(assessment);
     await act(async () => button(tree, '예상 카페인 확인').props.onPress());
-    expect(rendered(tree)).not.toMatch(/656mg|400mg 초과|디카페인 대안 보기/);
+    expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
   } finally {
     await act(() => tree?.unmount());
     jest.useRealTimers();

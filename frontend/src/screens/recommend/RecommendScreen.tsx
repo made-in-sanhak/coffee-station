@@ -3,18 +3,19 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Button, Chip, Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { api } from '../../app/api';
+import { mockPrepareRecommendation } from '../../api/mocks/recommendationChat';
+import { isParkMockToken } from '../../integration/parkSession';
+import { useAuthStore } from '../../store/authStore';
 import { usePersonalStore } from '../../store/personalStore';
+import { env } from '../../utils/env';
 import {
   DEFAULT_PREFERENCES,
   type RecommendationRequest,
 } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import {
-  PageTitle,
-  SocialIcon,
-  SocialText as Text,
-} from '../community/SocialParts';
+import { SocialIcon, SocialText as Text } from '../community/SocialParts';
 import { makeRecommendationRequest } from './recommendModel';
+import { RecommendationEmptyDialog, RecommendationSummary } from './RecommendationUi';
 import {fromProductConditions, toProductConditions, type ProductProposal} from './recommendContract';
 
 const purposes = ['테이크아웃', '공부·작업', '대화', '드라이브스루'];
@@ -35,8 +36,12 @@ type RecommendationDraft = Pick<
 
 export default function RecommendScreen({
   navigation,
+  route,
 }: RootStackScreenProps<'Recommend'>) {
   const preferences = usePersonalStore(state => state.preferences);
+  const previewSession = useAuthStore(state => state.sessionRevision);
+  const previewToken = useAuthStore(state => state.accessToken);
+  const preview = __DEV__ && env.useMockApi && isParkMockToken(previewToken);
   const personalReady = usePersonalStore(state => state.hydrated);
   const onboarded = usePersonalStore(state => state.onboarded);
   const [request, setRequest] = useState<RecommendationDraft>({
@@ -46,6 +51,13 @@ export default function RecommendScreen({
     query: '',
   });
   const [locating, setLocating] = useState(false);
+  const [empty, setEmpty] = useState(false);
+  useEffect(() => {
+    if (route?.params?.emptyResult) {
+      setEmpty(true);
+      navigation.setParams({ emptyResult: undefined });
+    }
+  }, [route?.params?.emptyResult, navigation]);
   const [listening, setListening] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [proposal, setProposal] = useState<ProductProposal | null>(null);
@@ -117,7 +129,7 @@ export default function RecommendScreen({
       ...previous,
       [name]: previous[name].includes(value)
         ? previous[name].filter(item => item !== value)
-        : [...previous[name], value],
+        : name === 'purposes' ? [value] : [...previous[name], value],
     }));
   };
   const submit = async () => {
@@ -147,19 +159,19 @@ export default function RecommendScreen({
       });
 
       if (request.query.trim()) {
-        const prepared = await api.post<ProductProposal>(
-          '/api/recommendations/chat/prepare',
-          {
-            message: request.query.trim(),
-            selectedConditions: toProductConditions(normalizedRequest),
-            location: Object.keys(location).length
-              ? {
-                  lat: (location as { latitude: number }).latitude,
-                  lng: (location as { longitude: number }).longitude,
-                }
-              : undefined,
-          },
-        );
+        const input = {
+          message: request.query.trim(),
+          selectedConditions: toProductConditions(normalizedRequest),
+          location: Object.keys(location).length
+            ? {
+                lat: (location as { latitude: number }).latitude,
+                lng: (location as { longitude: number }).longitude,
+              }
+            : undefined,
+        };
+        const prepared = preview
+          ? mockPrepareRecommendation(input, previewSession)
+          : await api.post<ProductProposal>('/api/recommendations/chat/prepare', input);
 
         if (
           mounted.current &&
@@ -197,64 +209,40 @@ export default function RecommendScreen({
     ? '이 조건으로 카페 찾기'
     : request.query.trim()
     ? '검색 조건 확인하기'
-    : '카페 찾기';
+    : 'AI 추천 받기';
+  const reset = () => {
+    inputVersion.current++;
+    setProposal(null);
+    setHint(null);
+    setRequest({ budget: undefined, purposes: [], tastes: [], query: '' });
+  };
 
   return (
     <Screen
       navigation={navigation}
+      header={false}
       tab="recommend"
       contentStyle={styles.content}
     >
-      <PageTitle
-        title="어떤 커피가 필요하세요?"
-        subtitle="예산과 확인 가능한 메뉴 조건으로 카페를 찾아드려요"
-      />
-      <View style={styles.request}>
-        <TextInput
-          testID="recommend-query"
-          accessibilityLabel="추천 요청"
-          value={request.query}
-          onChangeText={query => {
-            inputVersion.current++;
-            setProposal(null);
-            setHint(null);
-            setRequest(previous => ({ ...previous, query }));
-          }}
-          placeholder="예: 5천 원 이하 디카페인 메뉴를 찾아줘"
-          placeholderTextColor={tokens.muted}
-          multiline
-          editable={!listening && !locating}
-          style={styles.query}
-          maxLength={200}
-        />
-        <Pressable
-          testID="recommend-voice"
-          accessibilityLabel={
-            listening ? '음성 입력 중' : '음성으로 추천 조건 입력'
-          }
-          accessibilityRole="button"
-          accessibilityState={{
-            busy: listening,
-            disabled: listening || locating,
-          }}
-          disabled={listening || locating}
-          onPress={voiceInput}
-          hitSlop={12}
-        >
-          <SocialIcon name="mic" />
+      <View style={styles.headingRow}>
+        <Text accessibilityRole="header" style={styles.heading}>AI 추천</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="추천 조건 초기화" onPress={reset} hitSlop={8}>
+          <Text style={styles.optional}>초기화</Text>
         </Pressable>
       </View>
-      {hint && <Notice>{hint}</Notice>}
+      <RecommendationSummary input={{
+        budget: request.budget ?? null, purposes: request.purposes, tastes: request.tastes,
+        ...(request.travel ?? defaultTravel),
+      }} />
       {proposal?.status === 'NEEDS_CLARIFICATION' && (
         <Notice>추가 확인이 필요합니다: {proposal.unresolved.join(', ')}</Notice>
       )}
-      <Notice>자연어를 입력해도 선택한 조건을 유지합니다. 문장에 명시한 예산·목적은 우선 적용하고, 취향은 선택한 항목과 합칩니다. 조건을 해제하려면 칩에서 변경해 주세요.</Notice>
       <View style={styles.group}>
         <Text style={styles.label}>예산</Text>
         <View style={styles.chips}>
           {[
-            { label: '3천원 이하', value: 3000 },
-            { label: '5천원 이하', value: 5000 },
+            { label: '3,000원 이하', value: 3000 },
+            { label: '5,000원 이하', value: 5000 },
             { label: '상관없음', value: null },
           ].map(item => (
             <Chip
@@ -271,7 +259,7 @@ export default function RecommendScreen({
         </View>
       </View>
       <View style={styles.group}>
-        <Text style={styles.label}>이용 목적</Text>
+        <Text style={styles.label}>방문 목적</Text>
         <View style={styles.chips}>
           {[...new Set([...purposes, ...request.purposes])].map(label => (
             <Chip
@@ -284,7 +272,10 @@ export default function RecommendScreen({
         </View>
       </View>
       <View style={styles.group}>
-        <Text style={styles.label}>취향</Text>
+        <View style={styles.headingRow}>
+          <Text style={styles.label}>커피 취향</Text>
+          <Text style={styles.optional}>여러 개 고를 수 있어요</Text>
+        </View>
         <View style={styles.chips}>
           {tastes.map(label => (
             <Chip
@@ -297,7 +288,7 @@ export default function RecommendScreen({
         </View>
       </View>
       <View style={styles.group}>
-        <Text style={styles.label}>이동 거리</Text>
+        <Text style={styles.label}>이동 시간</Text>
         <View style={styles.chips}>
           {[
             { label: '도보 5분', mode: 'walk' as const, minutes: 5 },
@@ -333,7 +324,45 @@ export default function RecommendScreen({
           </Text>
         )}
       </View>
-      <View style={styles.spacer} />
+      <View style={styles.headingRow}>
+        <Text style={styles.label}>추가 요청</Text><Text style={styles.optional}>선택</Text>
+      </View>
+      <View style={styles.request}>
+        <TextInput
+          testID="recommend-query"
+          accessibilityLabel="추천 요청"
+          value={request.query}
+          onChangeText={query => {
+            inputVersion.current++;
+            setProposal(null);
+            setHint(null);
+            setRequest(previous => ({ ...previous, query }));
+          }}
+          placeholder={'분위기나 필요한 시설을 적어 주세요\n예) 콘센트, 조용한 곳'}
+          placeholderTextColor={tokens.v2.faint}
+          multiline
+          editable={!listening && !locating}
+          style={styles.query}
+          maxLength={200}
+        />
+        <Pressable
+          testID="recommend-voice"
+          accessibilityLabel={
+            listening ? '음성 입력 중' : '음성으로 추천 조건 입력'
+          }
+          accessibilityRole="button"
+          accessibilityState={{
+            busy: listening,
+            disabled: listening || locating,
+          }}
+          disabled={listening || locating}
+          onPress={voiceInput}
+          hitSlop={12}
+        >
+          <SocialIcon name="mic" />
+        </Pressable>
+      </View>
+      {hint && <Notice>{hint}</Notice>}
       {confirmedProposal && (
         <Notice>
           {`최종 검색 조건: ${confirmedProposal.conditions.maxPrice === null ? '예산 제한 없음' : `${confirmedProposal.conditions.maxPrice}원 이하`}, ${confirmedProposal.conditions.purpose === 'DRIVE_THRU' ? '드라이브스루' : '목적 제한 없음'}, ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ') || '취향 제한 없음'}. 자연어 근거: ${Object.values(confirmedProposal.evidence).join(', ') || '없음'}`}
@@ -350,20 +379,24 @@ export default function RecommendScreen({
         loading={locating}
         disabled={listening}
       />
+      <RecommendationEmptyDialog visible={empty} onClose={() => setEmpty(false)} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 18, flexGrow: 1, paddingTop: 8, paddingBottom: 14 },
+  content: { gap: tokens.space.board, flexGrow: 1, paddingTop: tokens.space.compact, paddingBottom: 14 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  heading: { fontFamily: tokens.font, color: tokens.ink, fontWeight: '800', fontSize: 22 },
+  optional: { fontFamily: tokens.font, fontWeight: '600', color: tokens.v2.muted, fontSize: 13 },
   request: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
     padding: 14,
-    borderWidth: 1.5,
-    borderColor: tokens.green,
-    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: tokens.v2.stroke,
+    borderRadius: tokens.radius.control,
     backgroundColor: tokens.white,
   },
   query: {
@@ -372,7 +405,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 22,
     color: tokens.text,
-    minHeight: 44,
+    minHeight: 68,
     padding: 0,
     textAlignVertical: 'top',
   },
@@ -385,5 +418,4 @@ const styles = StyleSheet.create({
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   travelHint: { color: tokens.muted, fontSize: 12, lineHeight: 18 },
-  spacer: { flexGrow: 1, minHeight: 2 },
 });

@@ -107,7 +107,7 @@ test.each(['fresh', 'saved'])(
         .map(chip => chip.props.label);
     expect(selectedChips()).toEqual([]);
     await act(async () => {
-      await action('카페 찾기')();
+      await action('AI 추천 받기')();
     });
     expect(navigation.navigate).toHaveBeenLastCalledWith(
       'RecommendationResult',
@@ -123,19 +123,19 @@ test.each(['fresh', 'saved'])(
     );
 
     await act(() => {
-      action('5천원 이하')();
+      action('5,000원 이하')();
       action('테이크아웃')();
       action('고소한')();
       action('도보 5분')();
     });
     expect(selectedChips()).toEqual([
-      '5천원 이하',
+      '5,000원 이하',
       '테이크아웃',
       '고소한',
       '도보 5분',
     ]);
     await act(async () => {
-      await action('카페 찾기')();
+      await action('AI 추천 받기')();
     });
     expect(navigation.navigate).toHaveBeenLastCalledWith(
       'RecommendationResult',
@@ -239,7 +239,7 @@ test('natural-language preparation sends selected chips and confirms merged cond
   try {
     const { tree, input, navigation } = await render();
     await act(() => {
-      tree.root.findAllByType(Chip).find(node => node.props.label === '3천원 이하')!.props.onPress();
+      tree.root.findAllByType(Chip).find(node => node.props.label === '3,000원 이하')!.props.onPress();
       tree.root.findAllByType(Chip).find(node => node.props.label === '우유 들어간')!.props.onPress();
       input().props.onChangeText('5천 원 이하 디카페인 메뉴를 찾아줘');
     });
@@ -283,22 +283,22 @@ test('saved preferences preselect recommendation chips and later edits retain th
   } });
   const { tree, input } = await render();
   const selected = () => tree.root.findAllByType(Chip).filter(node => node.props.selected).map(node => node.props.label);
-  expect(selected()).toEqual(['5천원 이하', '디카페인', '차로 10분']);
+  expect(selected()).toEqual(['5,000원 이하', '디카페인', '차로 10분']);
   await act(() => input().props.onChangeText('입력 중인 문장'));
-  await act(() => tree.root.findAllByType(Chip).find(node => node.props.label === '3천원 이하')!.props.onPress());
+  await act(() => tree.root.findAllByType(Chip).find(node => node.props.label === '3,000원 이하')!.props.onPress());
   await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
-  expect(selected()).toContain('3천원 이하');
+  expect(selected()).toContain('3,000원 이하');
   await act(() => usePersonalStore.setState({ preferences: {
     ...usePersonalStore.getState().preferences,
     sizes: ['Large'], menus: ['카페라떼'], temperatures: ['HOT'],
     cafeTypes: ['개인 카페'], purposes: ['테이크아웃'], tastes: ['고소한', '디카페인'],
   } }));
-  expect(selected()).toEqual(['3천원 이하', '디카페인', '차로 10분']);
+  expect(selected()).toEqual(['3,000원 이하', '디카페인', '차로 10분']);
   expect(input().props.value).toBe('입력 중인 문장');
   await act(() => usePersonalStore.setState({ preferences: {
     ...DEFAULT_PREFERENCES, priceMax: 3000, purposes: ['테이크아웃'], tastes: ['우유 들어간'],
   } }));
-  expect(selected()).toEqual(['3천원 이하', '우유 들어간', '도보 10분']);
+  expect(selected()).toEqual(['3,000원 이하', '우유 들어간', '도보 10분']);
   expect(input().props.value).toBe('입력 중인 문장');
 });
 

@@ -19,6 +19,8 @@ const request: RecommendationRequest = {
   tastes: ['디카페인'],
   travelMode: 'drive',
   travelMinutes: 10,
+  latitude: 37.62,
+  longitude: 126.83,
   query: '',
 };
 type Props = React.ComponentProps<typeof RecommendationResultScreen>;
@@ -57,7 +59,10 @@ test('AI 추천을 기다리는 동안 조건을 표시하고 취소로 돌아�
   await act(() => action('취소')());
   expect(navigation.goBack).toHaveBeenCalledTimes(1);
   expect(mockPost).toHaveBeenCalledWith('/api/recommendations/search', {
-    conditions: { maxPrice: 5000, purpose: 'DRIVE_THRU', tastes: ['DECAF'] },
+    conditions: {
+      maxPrice: 5000, purpose: 'DRIVE_THRU', tastes: ['DECAF'],
+      lat: 37.62, lng: 126.83, travelMode: 'drive', travelMinutes: 10,
+    },
   });
 });
 
@@ -71,6 +76,20 @@ test('추천 오류 화면의 다시 시도는 같은 확인 요청을 보낸다
     ['/api/recommendations/chat/confirm', { proposalId: 'confirmed-proposal', confirmed: true }],
     ['/api/recommendations/chat/confirm', { proposalId: 'confirmed-proposal', confirmed: true }],
   ]);
+});
+
+test('위치를 받지 못한 검색은 결과에 이동 시간 미적용을 안내한다', async () => {
+  mockPost.mockResolvedValue({ mode: 'rules', items: [{
+    cafe: { id: '11', name: '행신 카페', address: '행신로 1', latitude: 37.62, longitude: 126.83 },
+    score: 0, reasons: [],
+  }] });
+  await render({ request: { ...request, latitude: undefined, longitude: undefined } });
+  expect(mockPost).toHaveBeenCalledWith('/api/recommendations/search', {
+    conditions: { maxPrice: 5000, purpose: 'DRIVE_THRU', tastes: ['DECAF'] },
+  });
+  const screen = JSON.stringify(tree!.toJSON());
+  expect(screen).toContain('현재 위치를 확인하지 못해 이동 시간 조건을 적용하지 못했어요.');
+  expect(screen).not.toContain('차로 10분');
 });
 
 test('빈 추천 결과는 뒤로 돌아가 기존 조건 화면에서 안내한다', async () => {

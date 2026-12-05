@@ -8,7 +8,14 @@ const request: RecommendationRequest = {
 test('supported chips map to the DB request without a natural-language field', () => {
   expect(toProductConditions({...request, purposes:['드라이브스루'], tastes:['디카페인','우유 들어간'],
     latitude:37.62,longitude:126.83})).toEqual({maxPrice:5000,purpose:'DRIVE_THRU',
-    tastes:['DECAF','MILK'],lat:37.62,lng:126.83});
+    tastes:['DECAF','MILK'],lat:37.62,lng:126.83,travelMode:'walk',travelMinutes:10});
+});
+
+test('이동 시간은 위치가 있는 상품 검색 요청에만 포함한다', () => {
+  expect(toProductConditions({...request, travelMinutes:5, latitude:37.62, longitude:126.83})).toEqual({
+    maxPrice:5000,purpose:null,tastes:[],lat:37.62,lng:126.83,travelMode:'walk',travelMinutes:5,
+  });
+  expect(toProductConditions(request)).toEqual({maxPrice:5000,purpose:null,tastes:[]});
 });
 
 test('review-derived preferences are rejected rather than silently dropped', () => {
@@ -17,8 +24,11 @@ test('review-derived preferences are rejected rather than silently dropped', () 
 });
 
 test('natural-language result labels use confirmed conditions rather than old chips', () => {
-  const confirmed=fromProductConditions({maxPrice:3000,purpose:null,tastes:['DECAF']},'3천원 디카페인');
+  const confirmed=fromProductConditions({maxPrice:3000,purpose:null,tastes:['DECAF'],
+    lat:37.62,lng:126.83,travelMode:'walk',travelMinutes:5},'3천원 디카페인');
   expect(confirmed.budget).toBe(3000);
   expect(confirmed.tastes).toEqual(['디카페인']);
   expect(confirmed.purposes).toEqual([]);
+  expect(confirmed.travelMode).toBe('walk');
+  expect(confirmed.travelMinutes).toBe(5);
 });

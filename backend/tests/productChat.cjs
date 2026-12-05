@@ -23,6 +23,15 @@ test('explicit natural-language budget overrides chips and tastes are deduplicat
   });
 });
 
+test('사용자가 고른 이동 시간과 위치가 서명된 조건에 남는다',async()=>{
+  const location={lat:37.62,lng:126.83};
+  const proposal=await prepareProductChat('1','5천 원 이하 디카페인 메뉴를 찾아줘',undefined,location,
+    {...location,travelMode:'walk',travelMinutes:5});
+  assert.deepEqual(confirmProductChat('1',proposal.proposalId),{
+    maxPrice:5000,purpose:null,tastes:['DECAF'],...location,travelMode:'walk',travelMinutes:5,
+  });
+});
+
 test('invalid selected conditions fail before invoking the provider',async()=>{
   let calls=0;
   await assert.rejects(prepareProductChat('1','추천',async()=>{calls++;},undefined,

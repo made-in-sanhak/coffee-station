@@ -11,6 +11,7 @@ import { usePersonalStore } from '../../store/personalStore';
 import { env } from '../../utils/env';
 import {
   DEFAULT_PREFERENCES,
+  type Coordinate,
   type RecommendationRequest,
 } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -141,10 +142,10 @@ export default function RecommendScreen({
     setHint(null);
     setLocating(true);
 
-    let location = {};
+    let location: Coordinate | undefined;
 
     try {
-      location = await native.getLocation();
+      location = await (preview ? native.getLocation() : native.requestLocation());
     } catch {
       // 위치 권한이 없어도 검색 가능
     }
@@ -163,12 +164,7 @@ export default function RecommendScreen({
         const input = {
           message: request.query.trim(),
           selectedConditions: toProductConditions(normalizedRequest),
-          location: Object.keys(location).length
-            ? {
-                lat: (location as { latitude: number }).latitude,
-                lng: (location as { longitude: number }).longitude,
-              }
-            : undefined,
+          location: location && { lat: location.latitude, lng: location.longitude },
         };
         const prepared = preview
           ? mockPrepareRecommendation(input, previewSession)
@@ -339,11 +335,10 @@ export default function RecommendScreen({
             />
           ))}
         </View>
-        {request.travel ? null : (
+        {(!request.travel || !preview) && (
           <Text style={styles.travelHint}>
-            선택하지 않으면{' '}
-            {defaultTravel.travelMode === 'walk' ? '도보' : '차로'}{' '}
-            {defaultTravel.travelMinutes}분을 기준으로 찾아요.
+            {!request.travel && `선택하지 않으면 ${defaultTravel.travelMode === 'walk' ? '도보' : '차로'} ${defaultTravel.travelMinutes}분을 기준으로 찾아요.`}
+            {!preview && `${request.travel ? '' : ' '}이동 범위는 현재 위치에서 매장까지의 직선거리로 어림해요.`}
           </Text>
         )}
       </View>

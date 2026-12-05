@@ -16,27 +16,38 @@ export type LoginReturnTarget =
 export type RootStackParamList = {
   MidtermTest: undefined;
   Preference: undefined;
-  Recommendation: undefined;
+  Recommendation: { emptyResult?: true } | undefined;
   Notification: undefined;
   Login: { owner?: boolean; returnTo?: LoginReturnTarget } | undefined;
   KakaoLogin: { returnTo?: LoginReturnTarget } | undefined;
   OwnerLogin: undefined;
   OwnerInvite: { code?: string } | undefined;
   OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe; development?: boolean };
+  OwnerVerification: undefined;
   OwnerMenuOnboarding: { cafe: OwnerInviteCafe };
   MenuBoardCapture: { mode: MenuBoardMode; cafe: OwnerInviteCafe };
   MenuBoardProcessing: undefined;
   MenuBoardReview: undefined;
-  MenuRegisterDone: { count: number; counts: Record<MenuBoardCategory, number> };
+  MenuRegisterDone: { count: number; counts: Record<MenuBoardCategory, number>; preview?: { initial: string; price: number } };
   MenuBoardDiff: undefined;
   Map: undefined;
+  Home: undefined;
   Settings: undefined;
   Preferences: undefined;
   LocationPermission: undefined;
   PlaceSearch: undefined;
-  CafeDetail: { cafeId: string; cafe?: Cafe };
-  Compare: { menu?: string } | undefined;
-  Recommend: undefined;
+  CafeDetail: { cafeId: string; cafe?: Cafe; orderMenuId?: string };
+  MenuOrderPreview: {
+    cafeName: string;
+    menuName: string;
+    size: string;
+    temperature: string;
+    unitPrice: number;
+    shotCount: number;
+    quantity: number;
+  };
+  Compare: { menu?: string; size?: string; temperature?: 'HOT' | 'ICE' } | undefined;
+  Recommend: { emptyResult?: true } | undefined;
   RecommendationResult: { request: RecommendationRequest; proposalId?: string };
   Community:
     | { tab?: 'reviews' | 'meetups'; cafeId?: string; cafeName?: string }
@@ -48,7 +59,8 @@ export type RootStackParamList = {
   Receipt: undefined;
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
   Calendar: undefined;
-  Caffeine: undefined;
+  Caffeine: { orderId?: string; menuName?: string; quantity?: number } | undefined;
+  CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings' } | undefined;
   Coupons: undefined;
   Owner: undefined;
   OwnerMenus: { cafeId?: string; mode?: 'event'; refreshedAt?: number } | undefined;

@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from './types';
 import { tokens } from '../app/ui';
 import MapScreen from '../screens/map/MapScreen';
+import HomeScreen from '../screens/home/HomeScreen';
 import PlaceSearchScreen from '../screens/map/PlaceSearchScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import KakaoLoginScreen from '../screens/auth/KakaoLoginScreen';
@@ -63,8 +64,8 @@ export default function RootNavigator() {
           {({ navigation }) => <ParkPreferencesRoute navigation={navigation} onboarding />}
         </Stack.Screen>}
         <Stack.Screen
-          name="Map"
-          component={MapScreen}
+          name="Home"
+          component={HomeScreen}
           listeners={({ navigation }) => ({
             focus: () => {
               const destination = useAuthStore.getState().takeLoginReturn();
@@ -72,6 +73,7 @@ export default function RootNavigator() {
             },
           })}
         />
+        <Stack.Screen name="Map" component={MapScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Preferences" component={ParkPreferencesRoute} />
         <Stack.Screen name="Notification" component={NotificationScreen} />

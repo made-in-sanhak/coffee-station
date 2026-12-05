@@ -32,7 +32,7 @@ test('skip succeeds without reading or overwriting inaccessible personal records
     await act(async () => tree.root.findByType(PreferenceScreen).props.onSkip());
     expect(hydrate).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
-    expect(navigation.replace).toHaveBeenCalledWith('Map');
+    expect(navigation.replace).toHaveBeenCalledWith('Home');
   } finally { hydrate.mockRestore(); save.mockRestore(); await act(() => tree.unmount()); }
 });
 jest.mock('../src/app/native', () => ({ native: { secureGet: jest.fn(async () => null), secureSet: jest.fn(async () => {}) } }));
@@ -50,7 +50,7 @@ test('a fresh development launch has login and isolated MVP test, no Map bypass'
   await act(() => tree!.unmount());
 });
 
-test('Park login opens first preferences, completion retains Large and opens Map', async () => {
+test('Park login opens first preferences, completion retains Large and opens Home', async () => {
   let tree: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<RootNavigator />); useAuthStore.getState().setSession(fixture); });
   expect(routes(tree!)[0]).toBe('Preference');
@@ -61,9 +61,9 @@ test('Park login opens first preferences, completion retains Large and opens Map
   await act(async () => form.root.findByType(PreferenceScreen).props.onStart({ brands: ['카페라떼'], size: 'Large', orderMethod: '매장 이용', cafeType: '개인 카페', tastes: ['고소한'] }));
   expect(usePreferenceStore.getState().isCompleted).toBe(true);
   expect(usePreferenceStore.getState().preferences?.size).toBe('Large');
-  expect(navigation.replace).toHaveBeenCalledWith('Map');
+  expect(navigation.replace).toHaveBeenCalledWith('Home');
   await act(() => form.unmount());
-  expect(routes(tree!)[0]).toBe('Map');
+  expect(routes(tree!)[0]).toBe('Home');
   await act(() => tree!.unmount());
 });
 
@@ -77,9 +77,9 @@ test('Park preference skip retains flow and preview private-action login routes 
   await act(() => { form = Renderer.create(element); });
   await act(async () => form.root.findByType(PreferenceScreen).props.onSkip());
   expect(usePreferenceStore.getState().preferences).toBeNull();
-  expect(navigation.replace).toHaveBeenCalledWith('Map');
+  expect(navigation.replace).toHaveBeenCalledWith('Home');
   await act(() => form.unmount());
-  for (const name of ['Map','Login','KakaoLogin','LocationPermission','Recommend','Community','Calendar','Receipt','CafeDetail','Order','OwnerInvite','OwnerStoreConfirm'])
+  for (const name of ['Home','Map','Login','KakaoLogin','LocationPermission','Recommend','Community','Calendar','Receipt','CafeDetail','Order','OwnerInvite','OwnerStoreConfirm'])
     expect(routes(tree!)).toContain(name);
   expect(routes(tree!)).not.toContain('Garage');
   await act(() => useAuthStore.getState().logout());
@@ -126,7 +126,7 @@ test.each(['save', 'skip'])('onboarding %s waits for storage and stays retryable
     expect(form.root.findByType(PreferenceScreen).props.saveError).toContain('다시 시도');
     await act(async () => { await submit(); });
     expect(usePreferenceStore.getState().isCompleted).toBe(true);
-    expect(routes(tree)[0]).toBe('Map');
+    expect(routes(tree)[0]).toBe('Home');
     expect(write).toHaveBeenCalledTimes(2);
   } finally {
     write.mockRestore();

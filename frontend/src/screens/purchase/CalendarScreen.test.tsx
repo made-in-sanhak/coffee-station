@@ -118,7 +118,7 @@ test.each(['local', 'server'])(
     expect(statValues(tree)).toEqual({
       '이번 달 지출': '4,000원',
       구매: '2잔',
-      '작성 리뷰': '—',
+      리뷰: '—',
       '한 잔 평균': '2,000원',
     });
     expect(rendered).not.toMatch(/누적 주유|방문 카페|아낀 금액/);
@@ -127,13 +127,12 @@ test.each(['local', 'server'])(
 );
 
 function statValues(tree: Renderer.ReactTestRenderer) {
-  const labels = ['이번 달 지출', '구매', '작성 리뷰', '한 잔 평균'];
+  const labels = [['이번 달 지출', 'spend'], ['구매', 'cups'], ['리뷰', 'reviews'], ['한 잔 평균', 'average']];
   return Object.fromEntries(
-    labels.map(label => {
-      const node = tree.root
+    labels.map(([label, id]) => {
+      const value = tree.root
         .findAllByType(Text)
-        .find(text => text.props.children === label)!;
-      const value = node.parent!.findAllByType(Text)[1].props.children;
+        .find(text => text.props.testID === `calendar-summary-${id}`)!.props.children;
       return [label, Array.isArray(value) ? value.join('') : value];
     }),
   );
@@ -183,8 +182,8 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
   });
   const rendered = JSON.stringify(tree.toJSON());
   expect(rendered).toContain('사용 가능 쿠폰 ');
-  expect(rendered).toContain('다음 쿠폰까지 영수증 1회 · 눌러서 쿠폰 보기');
-  expect(statValues(tree)['작성 리뷰']).toBe('7개');
+  expect(rendered).toContain('영수증 한 장 더 인증하면 1장 더 받아요');
+  expect(statValues(tree)['리뷰']).toBe('7개');
   expect(statValues(tree)['한 잔 평균']).toBe('—');
   const shortcut = tree.root.findAll(
     node =>

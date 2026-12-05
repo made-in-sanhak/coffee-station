@@ -69,6 +69,8 @@ purpose는 DRIVE_THRU 또는 null. tastes는 DECAF, MILK만 허용한다.
 
 export async function prepareProductChat(userId: string, input: unknown, extractor?: Extractor,
   location?: unknown, selectedConditions?: unknown) {
+  if (env.nodeEnv === 'production' && env.extractionMode !== 'gemini')
+    throw new AppError(503, '운영 자연어 추천은 실제 Gemini 설정이 필요합니다.');
   if (typeof input !== 'string' || !input.trim() || input.length > 200)
     throw new AppError(422,'자연어 요청을 확인해 주세요.');
   const message = input.trim();

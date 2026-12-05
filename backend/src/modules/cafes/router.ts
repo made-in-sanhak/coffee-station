@@ -1,3 +1,4 @@
+import { assertProductionDemo } from '../../config/productionDemo';
 import {Router} from 'express';
 import {pool} from '../../config/db';
 import {env} from '../../config/env';
@@ -67,7 +68,8 @@ export async function nearby(q:Record<string,unknown>,query:Select=select) {
 // '/options' 는 '/:id' 보다 먼저 정의해야 'options' 가 매장 ID로 잡히지 않습니다.
 const router=Router();
 router.get('/options',async(_req,res)=>{
-  if(env.nodeEnv==='production'||env.catalogMode!=='mysql-seed') throw new AppError(503,'개발용 DB 지도 조회를 활성화하세요.');
+  if(env.nodeEnv==='production') assertProductionDemo('map');
+  if(env.catalogMode!=='mysql-seed') throw new AppError(503,'DB 지도 조회를 활성화하세요.');
   try {
     const rows=await select(`SELECT DISTINCT p.size FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
       WHERE p.source IN ('DEMO','OWNER') AND p.sale_status='ON_SALE' AND m.brand_id IS NULL AND m.is_decaf=0
@@ -80,7 +82,8 @@ router.get('/options',async(_req,res)=>{
 //  - menu 없음: 매장 목록·이름 검색(query) (이벤트·리뷰 작성·모임 화면).
 router.get('/',async(req,res)=>{
   if(req.query.menu===undefined){res.json(ok(await listCafes(req.query)));return;}
-  if(env.nodeEnv==='production'||env.catalogMode!=='mysql-seed') throw new AppError(503,'개발용 DB 지도 조회를 활성화하세요.');
+  if(env.nodeEnv==='production') assertProductionDemo('map');
+  if(env.catalogMode!=='mysql-seed') throw new AppError(503,'DB 지도 조회를 활성화하세요.');
   res.json(ok(await nearby(req.query)));
 });
 router.get('/:id/menus',async(req,res)=>{res.json(ok(await getCafeMenus(req.params.id)));});

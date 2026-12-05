@@ -16,7 +16,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "db:community": "npm run build && node scripts/apply-community.cjs",
-    "dev:watch": "tsx watch src/server.ts"
+    "dev:watch": "tsx watch src/server.ts",
+    "db:production": "node scripts/production-db.cjs"
   },
   "dependencies": {
     "cors": "^2.8.6",

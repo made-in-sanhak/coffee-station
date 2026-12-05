@@ -4,6 +4,8 @@ import path from "node:path";
 import { AppError } from "../../common/AppError";
 import { ocrUsageDirectory } from "../../config/ocrUsage";
 import { env } from "../../config/env";
+import { assertProductionDemo } from '../../config/productionDemo';
+import { reserveOcrAttempts, reserveOcrUser } from '../receipts/ocrBudget';
 import { bad, object } from "../community/validation";
 
 export type Category = "COFFEE" | "DECAF" | "BEVERAGE" | "TEA";
@@ -302,25 +304,26 @@ async function reserve(
   }
 }
 
-export async function readMenuPhotos(photos: ReturnType<typeof menuPhotos>) {
+export async function readMenuPhotos(photos: ReturnType<typeof menuPhotos>, userId?: string) {
+  const production = env.nodeEnv === 'production';
+  if (production) assertProductionDemo('ocr');
   const month = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 7);
   const limit = Number(process.env.CLOVA_OCR_CALL_LIMIT);
-  const ledger = ocrUsageDirectory();
+  const ledger = production ? '' : ocrUsageDirectory();
   const url = URL.parse(process.env.CLOVA_OCR_URL ?? "");
   const secret = process.env.CLOVA_OCR_SECRET?.trim();
   if (
-    env.nodeEnv !== "development" ||
-    env.host !== "127.0.0.1" ||
+    (!production && (env.nodeEnv !== "development" || env.host !== "127.0.0.1")) ||
     process.env.CLOVA_OCR_BUDGET_MONTH !== month ||
     !Number.isInteger(limit) ||
     limit < 1 ||
     limit > 100 ||
-    !ledger ||
-    !path.isAbsolute(ledger) ||
+    (!production && (!ledger || !path.isAbsolute(ledger))) ||
     !url ||
     url.protocol !== "https:" ||
     !url.hostname.endsWith(".apigw.ntruss.com") ||
     !url.pathname.endsWith("/general") ||
+    url.username || url.password || url.search || url.hash ||
     !secret
   ) {
     throw new AppError(
@@ -328,10 +331,12 @@ export async function readMenuPhotos(photos: ReturnType<typeof menuPhotos>) {
       "메뉴판 사진 인식이 아직 활성화되지 않았어요. 직접 입력할 수 있어요."
     );
   }
-  await reserve(ledger, month, limit, photos.length);
+  const release = production ? await reserveOcrUser(userId ?? '') : undefined;
   let pages: MenuCandidate[][];
   try {
-    pages = await Promise.all(
+    if (production) await reserveOcrAttempts(month, limit, photos.length);
+    else await reserve(ledger, month, limit, photos.length);
+    const results = await Promise.allSettled(
       photos.map(async (photo) => {
         const response = await fetch(url, {
           method: "POST",
@@ -354,9 +359,14 @@ export async function readMenuPhotos(photos: ReturnType<typeof menuPhotos>) {
         return parseMenuBoard(await response.json());
       })
     );
-  } catch {
+    // 한 장이 먼저 실패해도 나머지 제공자 호출이 끝날 때까지 사용자 슬롯을 유지한다.
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
+    pages = results.map(result => (result as PromiseFulfilledResult<MenuCandidate[]>).value);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     throw new AppError(502, "메뉴판 인식 서비스에 연결하지 못했어요.");
-  }
+  } finally { await release?.(); }
   if (pages.some((page) => !page.length))
     throw new AppError(
       422,

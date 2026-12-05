@@ -1,5 +1,7 @@
 # 앱 ↔ Express API 안내
 
+운영 시연의 명시적 활성화·DB 적용·로그인·공유 OCR 예산 계약은 [운영 시연 절차](production-demo.md)를 따른다. 지도 가격 조회와 제품 추천은 기능별 설정으로 열 수 있으며 개발용 추천 경로는 계속 차단한다. 운영 영수증 OCR도 서비스 로그인이 필요하다. 아래 과거의 production 일괄 차단 설명은 기본 비활성 상태를 뜻한다.
+
 > 현재 구현 안내. 제품 목표 API 초안은 `산학프로젝트/최신 문서/커피 주유소 · API 명세서`에 있다. 추천 탭 구현과 검증 범위는 [추천 MVP 구현 기준](recommendation-mvp-implementation.md) 참조.
 
 현재 구현된 AI 경로와 요청·응답은 [실시간 추천](ai-recommendation.md)을 따른다. 공통 성공 응답은 `{"success":true,"data":{},"message":null}`이다. `/health`는 서버·DB 상태를 보고한다.
@@ -44,7 +46,7 @@
 
 ## 개발용 추천 탭 경로 (2026-11-11)
 
-현재 Express 접두사는 `/api/recommendations`이며 `/api/v1` 제품 명세와 다르다. `NODE_ENV=production`에서는 모든 추천 경로가 503으로 차단된다. `MVP_CATALOG_MODE=mysql-seed`에서 행신 DEMO 가격만 조회한다.
+현재 Express 접두사는 `/api/recommendations`이며 `/api/v1` 제품 명세와 다르다. `NODE_ENV=production`에서는 기본적으로 추천 경로가 503이며, 명시적 운영 시연 설정으로 제품 경로만 활성화할 수 있다. `MVP_CATALOG_MODE=mysql-seed`에서 행신 DEMO 가격만 조회한다.
 
 아래 세 경로는 `Authorization: Bearer <accessToken>`이 필요하다. Gemini 조건 추출만 사용자별로 분당 10회, 한국 시간 기준 일일 50회, 동시 1회로 제한한다. 한도 초과는 429를 반환하며 호출 기록은 실행 인스턴스들이 같은 MySQL에서 공유한다. 카페인 미리보기는 별도 한도를 사용한다.
 

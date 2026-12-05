@@ -19,9 +19,10 @@ const request = () =>
   mockUseResource.mock.calls
     .filter(([path]) => path === '/api/menus/compare')
     .slice(-1)[0][1];
+// 가격판 숫자와 '원'은 글꼴이 달라 나눠 그리므로, 읽기 이름(접근성 라벨)으로 평균 금액을 확인합니다.
 const average = () =>
   tree!.root.findAll(n => n.props.testID === 'comparison-average')[0].props
-    .children;
+    .accessibilityLabel;
 async function mount(menu: string) {
   await act(async () => {
     tree = Renderer.create(

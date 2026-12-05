@@ -1,12 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { Check, ChevronDown, Flame, Info, SlidersHorizontal, Snowflake } from 'lucide-react-native';
 import { useResource } from '../../app/api';
 import type { Comparison, ComparisonItem } from '../../app/domain';
-import { Chip, Empty, Notice, Screen, V2PriceBoard, V2PriceRow, V2Segment, formatMoney, tokens } from '../../app/ui';
-import ExploreIcon from '../../components/map/ExploreIcon';
+import { Empty, Notice, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
+import { ChoiceSegment, RankedPriceRow, StatsBoard, fonts } from '../../components/map/ExploreParts';
+import { storeBrand } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
-import { cafePrice, distanceLabel, MENU_CHOICES, priceSummary, sizeLabel, temperatureLabel, type CafeSort } from '../map/exploreLogic';
+import {
+  cheapestMenu, distanceLabel, isDemoSource, MENU_CHOICES, priceSummary, sizeLabel, temperatureLabel, walkLabel,
+  type CafeSort,
+} from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
 
 const SORTS: { value: CafeSort; label: string }[] = [
@@ -15,9 +21,51 @@ const SORTS: { value: CafeSort; label: string }[] = [
   { value: 'rating', label: '평점순' },
 ];
 const TEMPERATURES = [
-  { value: 'ICE', label: '아이스' },
-  { value: 'HOT', label: '핫' },
+  { value: 'ICE', label: '아이스', icon: Snowflake },
+  { value: 'HOT', label: '핫', icon: Flame },
 ] as const;
+const VERIFIED_SOURCES = ['OWNER', 'RECEIPT'];
+
+// 가격판 아래 가격 범위 막대(04): 왼쪽이 최저, 오른쪽이 최고입니다. 매장 점은 가격 순서대로 위아래를 번갈아 놓습니다.
+function PriceRange({ items, min, max, average, onOpen }: {
+  items: ComparisonItem[];
+  min: number;
+  max: number;
+  average: number;
+  onOpen: (cafeId: string) => void;
+}) {
+  const position = (price: number) => (max > min ? ((price - min) / (max - min)) * 100 : 50) + '%';
+  const points = [...items].sort((left, right) => left.price - right.price);
+  return (
+    <View style={styles.range} accessibilityLabel={'가격 범위 ' + formatMoney(min) + '부터 ' + formatMoney(max)}>
+      <View style={styles.rangeTrack}>
+        <Svg width="100%" height={4}>
+          <Defs>
+            <LinearGradient id="compare-range" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={tokens.deal} stopOpacity={1} />
+              <Stop offset="1" stopColor={tokens.white} stopOpacity={0.25} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height={4} rx={2} fill="url(#compare-range)" />
+        </Svg>
+      </View>
+      <View pointerEvents="box-none" style={styles.rangeArea}>
+        <View pointerEvents="none" style={[styles.averageMark, { left: position(average) }]}>
+          <Text style={[fonts.p700, styles.averageLabel]}>평균</Text>
+          <View style={styles.averageLine} />
+        </View>
+        {points.map((item, index) => (
+          <Pressable key={item.cafeId} onPress={() => onOpen(item.cafeId)} accessibilityRole="button"
+            accessibilityLabel={item.cafeName + ' 가격판에서 보기'}
+            style={[styles.point, { left: position(item.price) }, index % 2 === 0 ? styles.pointUpper : styles.pointLower,
+              item.price === min && styles.pointLowest]}>
+            <Text numberOfLines={1} style={[fonts.p800, styles.pointText]}>{storeBrand(item.cafeName).letter}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 export default function CompareScreen({ navigation, route }: RootStackScreenProps<'Compare'>) {
   const preferences = usePersonalStore(state => state.preferences);
@@ -32,9 +80,11 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
   const result = useResource<Comparison>('/api/menus/compare', { menu, size, temperature, ...center, radius: 1000, sort });
   const items = useMemo<ComparisonItem[]>(() => {
     const actual = result.data?.items ?? cafes.flatMap(cafe => {
-      const price = cafePrice(cafe, menu, size, temperature);
-      return price === null ? [] : [{
-        cafeId: cafe.id, cafeName: cafe.name, rating: cafe.rating, distance: cafe.distance, price, size, temperature,
+      const option = cheapestMenu(cafe, menu, size, temperature);
+      return option === null ? [] : [{
+        cafeId: cafe.id, cafeName: cafe.name, rating: cafe.rating, distance: cafe.distance, price: option.price, size, temperature,
+        // 지도에서 받은 시연 가격도 목록에서 '시연 가격'으로 보이게 출처를 함께 넘깁니다.
+        source: option.isDemo ? 'DEMO' : option.source,
       }];
     });
     return [...actual].filter(item => Number.isFinite(item.price) && item.price >= 0).sort((left, right) =>
@@ -48,62 +98,60 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
   const summary = priceSummary(prices);
   const unknown = cafes.filter(cafe => !items.some(item => item.cafeId === cafe.id));
   const sizes = [...new Set(['Regular', 'Large', size, ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size))])];
-  const today = new Date().toLocaleDateString('en-CA');
-  const todayCount = items.filter(item => item.checkedAt && new Date(item.checkedAt).toLocaleDateString('en-CA') === today).length;
   const openCafe = (id: string) => navigation.navigate('CafeDetail', { cafeId: id, cafe: cafes.find(cafe => cafe.id === id) });
-  const horizontalPosition = (price: number) => {
-    const range = (summary.max ?? 0) - (summary.min ?? 0);
-    return 4 + (range > 0 ? ((price - (summary.min ?? 0)) / range) * 92 : 46);
-  };
+  const hasDemo = items.some(item => isDemoSource(item.source));
+  // 디자인 문구는 확인된 출처(점주 등록·영수증)만 있을 때 씁니다. 시연 가격을 확인된 가격처럼 말하지 않습니다.
+  const sourceNote = hasDemo ? '시연 가격이 섞여 있어요. 확인된 가격만 점주 등록·영수증 인증을 기준으로 해요'
+    : items.length && items.every(item => VERIFIED_SOURCES.includes(item.source ?? '')) ? '가격은 점주 등록과 영수증 인증을 기준으로 해요'
+      : '가격은 지점마다 다를 수 있어요. 출처와 확인일은 카페 상세에서 볼 수 있어요.';
+  const closeChooser = () => setChooser(null);
 
   return (
     <Screen navigation={navigation} title="메뉴 가격 비교" contentStyle={styles.content}>
       <View style={styles.heading}>
         <View style={styles.headingInfo}>
-          <Text style={styles.menuName}>{menu.replace(/^아이스\s+/, '')}</Text>
+          <Text style={[fonts.p800, styles.menuName]}>{menu.replace(/^아이스\s+/, '')}</Text>
           <View style={styles.criteria}>
-            <Text style={styles.tag}>{temperatureLabel(temperature)}</Text>
-            <Text style={styles.tag}>{sizeLabel(size)}</Text>
-            <Text style={styles.meta}>· 내 주변 {items.length + unknown.length}곳</Text>
+            <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{temperatureLabel(temperature)}</Text></View>
+            <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeLabel(size)}</Text></View>
+            <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
           </View>
         </View>
-        <Chip testID="compare-menu" label="조건 변경" onPress={() => setChooser('menu')} />
-      </View>
-      <V2PriceBoard summary={summary} averageTestID="comparison-average">
-        {summary.average !== null && (
-          <View style={styles.priceGraph} accessibilityLabel={'가격 범위 ' + formatMoney(summary.min) + '부터 ' + formatMoney(summary.max)}>
-            <View style={styles.rangeTrack} />
-            <View style={[styles.averageLine, { left: horizontalPosition(summary.average) + '%' }]}>
-              <Text style={styles.averageLabel}>평균</Text>
-            </View>
-            {items.map((item, index) => (
-              <Pressable key={item.cafeId} onPress={() => openCafe(item.cafeId)} accessibilityRole="button"
-                accessibilityLabel={item.cafeName + ' 가격판에서 보기'}
-                style={[styles.graphPoint, { left: horizontalPosition(item.price) + '%' },
-                  index % 2 === 0 ? styles.graphPointUpper : styles.graphPointLower,
-                  item.price === summary.min && styles.graphPointLowest]}>
-                <Text numberOfLines={1} style={styles.graphPointText}>{item.cafeName.charAt(0)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-      </V2PriceBoard>
-      <View style={styles.heading}>
-        <Text style={styles.sectionTitle}>매장별 가격</Text>
-        <Pressable accessibilityLabel="매장별 가격 정렬" accessibilityRole="button" onPress={() => setChooser('sort')} style={styles.sort}>
-          <Text style={styles.meta}>{SORTS.find(item => item.value === sort)?.label}</Text><ExploreIcon name="chevronDown" />
+        <Pressable testID="compare-menu" accessibilityRole="button" accessibilityLabel="조건 변경"
+          onPress={() => setChooser('menu')} style={styles.change}>
+          <SlidersHorizontal size={16} color={tokens.ink} strokeWidth={2} />
+          <Text style={[fonts.p700, styles.changeText]}>조건 변경</Text>
         </Pressable>
       </View>
-      <View>
-        {items.map(item => (
-          <V2PriceRow key={item.cafeId} name={item.cafeName} meta={distanceLabel(item.distance)}
-            badge={item.source === 'OWNER' ? '점주 확인' : item.source === 'DEMO' ? '시연 가격' : undefined}
-            price={item.price} average={summary.average} lowest={item.price === summary.min}
-            rank={sort === 'price' ? prices.indexOf(item.price) + 1 : undefined}
-            accessibilityLabel={item.cafeName + ' ' + formatMoney(item.price) + ' 상세'} onPress={() => openCafe(item.cafeId)} />
-        ))}
-        {unknown.map(cafe => (
-          <V2PriceRow key={cafe.id} name={cafe.name} meta={distanceLabel(cafe.distance)} price={null}
+      <StatsBoard summary={summary} variant="compare" averageTestID="comparison-average">
+        {summary.average !== null && summary.min !== null && summary.max !== null && (
+          <PriceRange items={items} min={summary.min} max={summary.max} average={summary.average} onOpen={openCafe} />
+        )}
+      </StatsBoard>
+      <View style={styles.sectionHeading}>
+        <Text style={[fonts.p800, styles.sectionTitle]}>매장별 가격</Text>
+        <Pressable accessibilityLabel="매장별 가격 정렬" accessibilityRole="button" onPress={() => setChooser('sort')}
+          hitSlop={8} style={styles.sort}>
+          <Text style={[fonts.p600, styles.sortText]}>{SORTS.find(item => item.value === sort)?.label}</Text>
+          <ChevronDown size={16} color={tokens.v2.muted} strokeWidth={2} />
+        </Pressable>
+      </View>
+      <View style={styles.list}>
+        {items.map((item, index) => {
+          const lowest = item.price === summary.min;
+          return (
+            <RankedPriceRow key={item.cafeId} name={item.cafeName}
+              meta={[distanceLabel(item.distance), walkLabel(item.distance)].filter(Boolean).join(' · ')}
+              note={isDemoSource(item.source) ? '시연 가격 · 확인일 미확인' : undefined}
+              pill={lowest ? { label: '최저', tone: 'lowest' } : item.source === 'OWNER' ? { label: '점주 확인', tone: 'owner' } : undefined}
+              price={item.price} average={summary.average} lowest={lowest} divider={index > 0}
+              rank={sort === 'price' ? prices.indexOf(item.price) + 1 : undefined}
+              accessibilityLabel={item.cafeName + ' ' + formatMoney(item.price) + ' 상세'} onPress={() => openCafe(item.cafeId)} />
+          );
+        })}
+        {unknown.map((cafe, index) => (
+          <RankedPriceRow key={cafe.id} name={cafe.name} price={null} divider={items.length + index > 0}
+            meta={[distanceLabel(cafe.distance), walkLabel(cafe.distance)].filter(Boolean).join(' · ')}
             accessibilityLabel={cafe.name + ' 가격 미등록 상세'} onPress={() => openCafe(cafe.id)} />
         ))}
         {!items.length && !unknown.length && (
@@ -111,45 +159,53 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
         )}
       </View>
       <View style={styles.source}>
-        <ExploreIcon name="shield" />
-        <Text style={styles.sourceText}>가격은 지점마다 다를 수 있어요. 출처와 확인일은 카페 상세에서 볼 수 있어요.
-          {todayCount > 0 ? ' · 오늘 확인 ' + todayCount + '곳' : ''}
-        </Text>
+        <Info size={16} color={tokens.v2.muted} strokeWidth={2} />
+        <Text style={[fonts.p400, styles.sourceText]}>{sourceNote}</Text>
       </View>
       {result.error && !items.length ? <Notice>{result.error}</Notice> : null}
-      <Modal visible={chooser !== null} transparent animationType="slide" onRequestClose={() => setChooser(null)}>
-        <Pressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={() => setChooser(null)} />
-        <View style={styles.menuSheet} accessibilityViewIsModal>
-          <Text style={styles.sectionTitle}>{chooser === 'menu' ? '비교 조건' : '매장별 가격 정렬'}</Text>
-          <ScrollView keyboardShouldPersistTaps="handled">
+      <Modal visible={chooser !== null} transparent animationType="slide" onRequestClose={closeChooser}>
+        <Pressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
+        <View style={styles.sheet} accessibilityViewIsModal>
+          <View style={styles.grab} />
+          <Text style={[fonts.p800, styles.sheetTitle]}>{chooser === 'menu' ? '비교 조건' : '매장별 가격 정렬'}</Text>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
             {chooser === 'menu' && (
               <>
-                <Text style={styles.meta}>온도</Text>
-                <V2Segment items={TEMPERATURES} value={temperature} onChange={setSelectedTemperature} />
-                <Text style={styles.meta}>사이즈</Text>
-                <V2Segment items={sizes.map(value => ({ value, label: sizeLabel(value) }))} value={size} onChange={setSize} />
-                <Text style={styles.meta}>메뉴</Text>
-                {[...new Set([...MENU_CHOICES, menu])].map(label => (
-                  <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: menu === label }}
-                    onPress={() => {
-                      setMenu(label);
-                      setSelectedTemperature(current => current === undefined || !label.startsWith('아이스 ') ? current : 'ICE');
-                      setChooser(null);
-                    }}
-                    style={styles.menuOption}>
-                    <Text style={[styles.optionLabel, menu === label && styles.selected]}>{label}</Text>
-                  </Pressable>
-                ))}
+                <View style={styles.sheetSection}>
+                  <Text style={[fonts.p700, styles.sheetLabel]}>온도</Text>
+                  <ChoiceSegment items={TEMPERATURES} value={temperature} onChange={setSelectedTemperature} />
+                </View>
+                <View style={styles.sheetSection}>
+                  <Text style={[fonts.p700, styles.sheetLabel]}>사이즈</Text>
+                  <ChoiceSegment items={sizes.map(value => ({ value, label: sizeLabel(value) }))} value={size} onChange={setSize} />
+                </View>
+                <View>
+                  <Text style={[fonts.p700, styles.sheetLabel]}>메뉴</Text>
+                  {[...new Set([...MENU_CHOICES, menu])].map(label => (
+                    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: menu === label }}
+                      onPress={() => {
+                        setMenu(label);
+                        setSelectedTemperature(current => current === undefined || !label.startsWith('아이스 ') ? current : 'ICE');
+                        closeChooser();
+                      }}
+                      style={styles.option}>
+                      <Text style={[fonts.p600, styles.optionText, menu === label && styles.optionSelected]}>{label}</Text>
+                      {menu === label && <Check size={18} color={tokens.green} strokeWidth={2} />}
+                    </Pressable>
+                  ))}
+                </View>
               </>
             )}
             {chooser === 'sort' && SORTS.map(item => (
               <Pressable key={item.value} accessibilityRole="button" accessibilityLabel={item.label}
                 accessibilityState={{ selected: sort === item.value }}
-                onPress={() => { setSort(item.value); setChooser(null); }} style={styles.menuOption}>
-                <Text style={[styles.optionLabel, item.value === sort && styles.selected]}>{item.label}</Text>
+                onPress={() => { setSort(item.value); closeChooser(); }} style={styles.option}>
+                <Text style={[fonts.p600, styles.optionText, item.value === sort && styles.optionSelected]}>{item.label}</Text>
+                {item.value === sort && <Check size={18} color={tokens.green} strokeWidth={2} />}
               </Pressable>
             ))}
           </ScrollView>
+          <SheetBottomInset />
         </View>
       </Modal>
     </Screen>
@@ -157,29 +213,57 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 14 },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  content: { paddingTop: 0, gap: 0 },
+  heading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 16 },
   headingInfo: { flex: 1, gap: 6 },
-  menuName: { fontFamily: tokens.font, fontSize: 22, fontWeight: '800', color: tokens.ink },
-  criteria: { flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
-  tag: { backgroundColor: tokens.v2.pale, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, fontFamily: tokens.font, color: tokens.v2.label, fontWeight: '700', fontSize: 13 },
-  meta: { fontFamily: tokens.font, color: tokens.v2.muted, fontSize: 13, lineHeight: 22 },
-  sectionTitle: { fontFamily: tokens.font, color: tokens.ink, fontWeight: '800', fontSize: 19 },
-  sort: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  priceGraph: { height: 68, marginHorizontal: 7 },
-  rangeTrack: { position: 'absolute', height: 4, top: 35, left: 0, right: 0, borderRadius: 2, backgroundColor: tokens.onDarkMuted },
-  averageLine: { position: 'absolute', width: 1, height: 45, top: 15, backgroundColor: tokens.onDarkMuted },
-  averageLabel: { position: 'absolute', width: 32, left: -16, top: -15, textAlign: 'center', color: tokens.white, fontFamily: tokens.font, fontWeight: '700', fontSize: 11 },
-  graphPoint: { width: 20, height: 20, marginLeft: -10, position: 'absolute', borderRadius: 10, backgroundColor: tokens.white, alignItems: 'center', justifyContent: 'center' },
-  graphPointUpper: { top: 18 },
-  graphPointLower: { top: 40 },
-  graphPointLowest: { backgroundColor: tokens.deal },
-  graphPointText: { color: tokens.ink, fontFamily: tokens.font, fontWeight: '800', fontSize: 10 },
-  source: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sourceText: { flex: 1, fontFamily: tokens.font, fontSize: 12, color: tokens.v2.muted },
-  scrim: { flex: 1, backgroundColor: tokens.scrim },
-  menuSheet: { backgroundColor: tokens.white, padding: 20, paddingBottom: 30, gap: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '74%' },
-  menuOption: { paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: tokens.v2.stroke },
-  optionLabel: { fontFamily: tokens.font, fontSize: 15, color: tokens.ink },
-  selected: { color: tokens.green, fontWeight: '700' },
+  menuName: { fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55, color: tokens.ink },
+  criteria: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  tag: { height: 26, paddingHorizontal: 9, borderRadius: 8, backgroundColor: tokens.v2.pale, justifyContent: 'center' },
+  tagText: { fontSize: 13, lineHeight: 18.85, letterSpacing: -0.13, color: tokens.v2.label },
+  meta: { fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.v2.muted },
+  change: {
+    height: 32, paddingHorizontal: 11, borderRadius: 10, borderWidth: 1.5, borderColor: tokens.v2.stroke,
+    backgroundColor: tokens.white, flexDirection: 'row', alignItems: 'center', gap: 4,
+  },
+  changeText: { fontSize: 13, letterSpacing: -0.26, color: tokens.ink },
+  range: { height: 53, marginTop: 3 },
+  rangeTrack: { position: 'absolute', top: 28.5, left: 8, right: 8, height: 4 },
+  rangeArea: { position: 'absolute', top: 0, bottom: 0, left: 8, right: 8 },
+  averageMark: { position: 'absolute', top: 0, width: 40, marginLeft: -20, alignItems: 'center' },
+  averageLabel: { fontSize: 11, lineHeight: 16, letterSpacing: -0.18, color: tokens.onDarkStrong },
+  averageLine: { width: 2, height: 28, marginTop: 0.5, backgroundColor: tokens.white },
+  point: {
+    position: 'absolute', width: 22, height: 18, marginLeft: -11, borderRadius: 5,
+    backgroundColor: tokens.white, alignItems: 'center', justifyContent: 'center',
+  },
+  pointUpper: { top: 10.5 },
+  pointLower: { top: 34.5 },
+  pointLowest: { backgroundColor: tokens.deal },
+  pointText: { fontSize: 10, lineHeight: 14.5, letterSpacing: -0.18, color: tokens.ink },
+  sectionHeading: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 26, marginBottom: 12,
+  },
+  sectionTitle: { fontSize: 19, lineHeight: 25.65, letterSpacing: -0.38, color: tokens.ink },
+  sort: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  sortText: { fontSize: 14, letterSpacing: -0.18, color: tokens.v2.muted },
+  list: { marginBottom: 8 },
+  source: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  sourceText: { flex: 1, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.v2.muted },
+  scrim: { flex: 1, backgroundColor: tokens.explore.sheetScrim },
+  sheet: {
+    // 아래 여백은 마지막 칸 사이 간격(14)과 SheetBottomInset(제스처 바 높이)이 맡습니다.
+    backgroundColor: tokens.white, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 0, gap: 14,
+    borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '80%',
+  },
+  grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 2.5, backgroundColor: tokens.v2.stroke },
+  sheetTitle: { fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55, color: tokens.ink },
+  sheetBody: { gap: 20, paddingTop: 6, paddingBottom: 4 },
+  sheetSection: { gap: 8 },
+  sheetLabel: { fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18, color: tokens.v2.label },
+  option: {
+    minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderBottomWidth: 1, borderBottomColor: tokens.v2.pale,
+  },
+  optionText: { fontSize: 16, letterSpacing: -0.18, color: tokens.ink },
+  optionSelected: { color: tokens.green },
 });

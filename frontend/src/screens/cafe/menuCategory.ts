@@ -65,4 +65,5 @@ export function countMenusByCategory(menus: Parameters<typeof getMenuCategory>[0
   return counts;
 }
 
-export const COLLAPSED_MENU_COUNT = 3;
+// 메뉴 분류(03-1)에서 '전체 보기' 전에 보여 줄 줄 수
+export const COLLAPSED_MENU_COUNT = 4;

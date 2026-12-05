@@ -125,11 +125,17 @@ export const distanceLabel = (distance?: number) =>
     ? `${(distance / 1000).toFixed(1)}km`
     : `${Math.round(distance)}m`;
 
+// 걷는 속도를 분당 70m(시속 4.2km)로 어림합니다. 거리를 모르면 시간을 적지 않습니다.
+export const walkLabel = (distance?: number) =>
+  distance == null || !Number.isFinite(distance) || distance < 0
+    ? ''
+    : `도보 ${Math.max(1, Math.ceil(distance / 70))}분`;
+
 export const MENU_CHOICES = [
   '아이스 아메리카노',
   '카페라떼',
-  '콜드브루',
   '바닐라라떼',
+  '콜드브루',
   '카푸치노',
   '디카페인 아메리카노',
   '카라멜 마키아또',
@@ -139,5 +145,29 @@ export const MENU_CHOICES = [
 export const temperatureLabel = (value: string) =>
   value === 'ICE' ? '아이스' : value === 'HOT' ? '핫' : value;
 
+// 메뉴 옵션은 이름+사이즈+온도로 구분합니다. 이름에 온도가 없으면 앞에 붙여
+// '아메리카노 라지'가 아이스·핫 두 줄로 똑같이 보이지 않게 합니다. 확인되지 않은 온도는 붙이지 않습니다.
+export function optionName(name: string, temperature?: string | null) {
+  const trimmed = name.trim();
+  if (temperature === 'ICE')
+    return /^(아이스|ice)(\s|$)/i.test(trimmed) ? trimmed : '아이스 ' + trimmed;
+  if (temperature === 'HOT')
+    return /^(핫|따뜻한|뜨거운|hot)(\s|$)/i.test(trimmed) ? trimmed : '핫 ' + trimmed;
+  return trimmed;
+}
+
 export const sizeLabel = (value: string) =>
   value === 'Regular' ? '레귤러' : value === 'Large' ? '라지' : value;
+
+// 서버 비교 응답은 시연 가격 출처를 문장('시연 데이터 …')으로 줍니다. 두 표기를 모두 시연으로 봅니다.
+export const isDemoSource = (source?: string | null) =>
+  source === 'DEMO' || (typeof source === 'string' && source.startsWith('시연'));
+
+// 가격 확인일을 디자인 표기(2026.10.11 · 10.11)로 바꿉니다. 날짜가 아니면 그대로 둡니다.
+export function dottedDate(value: string, withYear = true) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return (withYear ? date.getFullYear() + '.' : '') + month + '.' + day;
+}

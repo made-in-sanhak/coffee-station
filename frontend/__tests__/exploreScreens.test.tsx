@@ -467,7 +467,8 @@ test('comparison computes its average from returned prices instead of the design
   const average = tree!.root.findAll(
     node => node.props.testID === 'comparison-average',
   )[0];
-  expect(average.props.children).toBe('3,500원');
+  expect(average.props.accessibilityLabel).toBe('3,500원');
+  expect(JSON.stringify(tree!.toJSON())).toContain('3,500');
   expect(JSON.stringify(tree!.toJSON())).not.toContain('2,871원');
   await act(() => tree!.unmount());
 });

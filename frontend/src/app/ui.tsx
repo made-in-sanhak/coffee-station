@@ -153,6 +153,13 @@ export const tokens = {
     noticeInk: '#0D3B2D',
     shadow: '#000000',
   },
+  // 지도·카페 상세·메뉴 가격 비교 (02·02-C·02-D·02-F·03·03-1·03-2·03-B·04)
+  explore: {
+    myLocation: '#2F6FDB',
+    logoPaik: '#8C6A26',
+    reviewAvatar: '#B79D7C',
+    sheetScrim: 'rgba(10,8,6,0.52)',
+  },
   radius: { chip: 999, control: 16, tile: 18, card: 20, board: 22 },
   space: { xs: 4, sm: 8, compact: 10, md: 12, card: 16, board: 18, page: 20, wide: 24 },
   size: { header: 56, action: 56, tabBar: 62, tabPillWidth: 56, tabPillHeight: 32, tabIcon: 22 },

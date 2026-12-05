@@ -1,6 +1,7 @@
 import type { Coordinate } from '../../types/store';
 import { tokens } from '../../app/ui';
 import { KAKAO_MAP_LOAD_TIMEOUT_MS } from './mapConfig';
+import { withAlpha } from './storeBrand';
 
 // WebView 안에서 카카오 지도 JavaScript SDK 를 띄우는 페이지입니다.
 // 앱 → 지도: window.coffeeMap.* 호출 (KakaoMapView 가 injectJavaScript 로 실행)
@@ -13,38 +14,41 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <style>
   html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+  /* 지도 가격 핀(02): 흰 핀 · 최저는 가격판 색과 '최저' 꼬리표 · 고른 핀은 검정 */
   .price-marker {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 10px 5px 6px;
-    border-radius: 9px;
+    gap: 5px;
+    padding: 5px 7px 5px 6px;
+    border-radius: 12px;
     border: 0;
     background: ${tokens.white};
     color: ${tokens.ink};
-    font: 800 19px/20px sans-serif;
+    font: 800 19px/20px 'Barlow Condensed', 'Roboto Condensed', sans-serif-condensed, sans-serif;
     font-variant-numeric: tabular-nums;
-    box-shadow: 0 4px 12px ${tokens.onDarkFill};
+    box-shadow: 0 4px 12px ${withAlpha(tokens.ink, 0.16)};
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
   }
   .price-marker::after {
     content: '';
     position: absolute;
-    left: calc(50% - 5px);
-    bottom: -4px;
-    width: 10px;
-    height: 10px;
+    left: calc(50% - 6px);
+    bottom: -5px;
+    width: 12px;
+    height: 12px;
+    border-bottom-right-radius: 3px;
     transform: rotate(45deg);
     background: inherit;
   }
-  .price-marker.selected, .price-marker.lowest { background: ${tokens.board}; color: ${tokens.white}; }
-  .price-marker.lowest { color: ${tokens.deal}; }
+  .price-marker.lowest { background: ${tokens.board}; color: ${tokens.deal}; }
+  .price-marker.selected { background: ${tokens.ink}; color: ${tokens.white}; }
+  .price-marker.lowest.selected { color: ${tokens.deal}; }
   .price-marker.lowest::before {
     content: '최저';
     position: absolute;
-    top: -16px;
+    top: -14px;
     left: 50%;
     transform: translateX(-50%);
     padding: 2px 6px;
@@ -52,6 +56,7 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
     background: ${tokens.deal};
     color: ${tokens.ink};
     font: 800 11px/16px sans-serif;
+    letter-spacing: -0.18px;
   }
   .marker-title {
     width: 20px;
@@ -59,9 +64,10 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
     border-radius: 6px;
     display: grid;
     place-items: center;
-    background: ${tokens.brown};
+    background: ${tokens.v2.logos[0]};
     color: ${tokens.white};
-    font: 800 9px/20px sans-serif;
+    font: 800 8px/20px sans-serif;
+    letter-spacing: -0.18px;
   }
 </style>
 </head>
@@ -179,10 +185,11 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
           el.type = 'button';
           el.className = 'price-marker' + (marker.lowest ? ' lowest' : '');
           el.setAttribute('aria-label', [marker.title, marker.label].filter(Boolean).join(' '));
-          if (marker.title) {
+          if (marker.title || marker.initial) {
             var title = document.createElement('span');
             title.className = 'marker-title';
-            title.textContent = marker.title.trim().charAt(0);
+            title.textContent = marker.initial || marker.title.trim().charAt(0);
+            if (marker.color) title.style.background = marker.color;
             el.appendChild(title);
           }
           var label = document.createElement('span');

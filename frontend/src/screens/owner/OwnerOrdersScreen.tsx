@@ -113,7 +113,7 @@ export default function OwnerOrdersScreen({
             ['done', `완료 ${count('PICKED_UP')}`],
             ['cancelled', '취소'],
           ].map(([id, label]) => (
-            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: tab === id }}
+            <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: tab === id }}
               onPress={() => setTab(id)} style={[styles.tab, tab === id && styles.activeTab]}>
               <Txt size={16} bold color={tab === id ? tokens.ink : tokens.muted}>{label}</Txt>
             </Pressable>

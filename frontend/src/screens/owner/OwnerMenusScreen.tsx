@@ -50,6 +50,7 @@ export default function OwnerMenusScreen({
   const deals = useResource<Deal[]>('/api/owner/deals', { cafeId }, !!cafeId);
   const [search, setSearch] = useState(''),
     [categoryFilter, setCategoryFilter] = useState<MenuCategory | '전체' | '품절'>('전체'),
+    [boardUpdate, setBoardUpdate] = useState(false),
     [changes, setChanges] = useState<Record<string, Partial<MenuInput>>>({});
   const [editor, setEditor] = useState<Draft | null>(null),
     [error, setError] = useState<string | null>(null),
@@ -258,14 +259,19 @@ export default function OwnerMenusScreen({
       navigation={navigation}
       title="메뉴·가격 관리"
       headerTone="dark"
+      headerRight={<Pressable accessibilityRole="button" accessibilityLabel="메뉴판 갱신 보기"
+        accessibilityState={{ selected: boardUpdate }} onPress={() => setBoardUpdate(current => !current)}
+        style={styles.boardHeaderAction} hitSlop={8}>
+        <Camera size={20} color={boardUpdate ? tokens.deal : tokens.white} />
+      </Pressable>}
       contentStyle={{ paddingTop: 8, flexGrow: 1 }}
       footer={<View style={styles.footer}>
-        <Button label={count ? '바꾼 ' + count + '건 저장하기' : '변경 사항 저장'}
+        <Button testID="owner-save-menu-changes" label={count ? '바꾼 ' + count + '건 저장하기' : '변경 사항 저장'}
           loading={busy} disabled={!count} onPress={() => { void saveChanges(); }} />
         <Txt size={12} color={tokens.muted} style={s.mutedCenter}>저장하면 손님 지도에 바로 반영돼요</Txt>
       </View>}
     >
-      <Row
+      {!boardUpdate && <Row
         style={{
           backgroundColor: P.soft,
           padding: tokens.space.card,
@@ -277,8 +283,8 @@ export default function OwnerMenusScreen({
         <Txt size={14} color={P.green} style={s.grow}>
           바꾼 가격에는 ‘점주 확인’ 표시와 확인 날짜가 손님에게 같이 보여요
         </Txt>
-      </Row>
-      <Pressable
+      </Row>}
+      {boardUpdate && <Pressable
         accessibilityRole="button"
         testID="owner-menus-board-update"
         disabled={!selectedCafe}
@@ -308,7 +314,7 @@ export default function OwnerMenusScreen({
           </Txt>
         </View>
         <View style={styles.boardAction}><Txt size={13} bold>수정</Txt></View>
-      </Pressable>
+      </Pressable>}
       {(dashboard.error || menus.error || deals.error) && (
         <Empty
           message={dashboard.error ?? menus.error ?? deals.error!}
@@ -817,6 +823,7 @@ export default function OwnerMenusScreen({
 }
 const styles = StyleSheet.create({
   footer: { backgroundColor: tokens.sand, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, gap: tokens.space.sm },
+  boardHeaderAction: { width: 24, alignItems: 'center', justifyContent: 'center' },
   boardUpdate: {
     flexDirection: 'row',
     alignItems: 'center',

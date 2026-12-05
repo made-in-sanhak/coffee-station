@@ -250,6 +250,7 @@ export default function OwnerScreen({
       {(reception.enabled || !cafe) && (
         <Button label="점주 인증 신청하기" variant="quiet" onPress={() => navigation.navigate('OwnerVerification')} />
       )}
+      {reception.enabled && <Button label="초대 코드 입력" variant="quiet" onPress={() => navigation.navigate('OwnerInvite')} />}
       <Modal
         transparent
         visible={selectOpen}

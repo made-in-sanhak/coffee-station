@@ -241,12 +241,14 @@ export default function MenuBoardDiffScreen({
                         <Text style={[o.badgeText, badge.text]}>{badgeLabel}</Text>
                       </View>
                     </View>
-                    <Text style={[styles.meta, item.kind === 'MISSING' && styles.missingText]}>{detail(item)}</Text>
+                    <View style={styles.priceLine}>
+                      <Text style={[styles.meta, item.kind === 'MISSING' && styles.missingText]}>{detail(item)}</Text>
+                      <View style={styles.priceBox}>
+                        {item.kind === 'PRICE_CHANGED' && <Text style={styles.priorPrice}>{formatMoney(item.previousPrice) + ' →'}</Text>}
+                        <Text style={[styles.price, item.kind === 'MISSING' && styles.priorPrice]}>{formatMoney(item.price)}</Text>
+                      </View>
+                    </View>
                   </Pressable>
-                  <View style={styles.priceBox}>
-                    {item.kind === 'PRICE_CHANGED' && <Text style={styles.priorPrice}>{formatMoney(item.previousPrice) + ' →'}</Text>}
-                    <Text style={[styles.price, item.kind === 'MISSING' && styles.priorPrice]}>{formatMoney(item.price)}</Text>
-                  </View>
                 </View>
                 {isNew && !!item.existingOptions?.length && (
                   <View style={styles.hint}>
@@ -385,15 +387,16 @@ const styles = StyleSheet.create({
   missingCard: { borderColor: tokens.sale },
   footer: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.sand },
   summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: tokens.line, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.white },
   checked: { backgroundColor: tokens.green, borderColor: tokens.green },
   missingText: { color: tokens.sale },
   text: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  meta: { fontFamily: tokens.font, fontSize: 11, lineHeight: 15, color: tokens.muted },
+  meta: { flex: 1, fontFamily: tokens.font, fontSize: 12, lineHeight: 17, color: tokens.muted },
+  priceLine: { flexDirection: 'row', alignItems: 'baseline', gap: tokens.space.sm },
   priceBox: {
-    alignItems: 'flex-end',
+    flexDirection: 'row', alignItems: 'baseline', gap: tokens.space.xs,
   },
   priorPrice: { fontFamily: tokens.fontNumbers, fontSize: 16, color: tokens.muted },
   hint: {

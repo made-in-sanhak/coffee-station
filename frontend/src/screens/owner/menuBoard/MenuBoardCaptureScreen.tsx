@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Camera, ChevronRight, Pencil, X } from 'lucide-react-native';
+import { Camera, Images, Pencil, X } from 'lucide-react-native';
 import { Button, Screen, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useMenuBoardStore } from '../../../store/menuBoardStore';
@@ -51,16 +51,49 @@ export default function MenuBoardCaptureScreen({
   };
 
   return (
-    <Screen navigation={navigation} title={update ? '메뉴판으로 갱신' : '메뉴판 등록'} contentStyle={o.content}>
-      <View style={styles.titleBlock}>
-        <Text style={o.pageTitle}>{update ? '바뀐 메뉴판을 찍어 주세요' : '메뉴판을 찍어 주세요'}</Text>
-        <Text style={o.pageSubtitle}>
-          {update
-            ? '등록된 메뉴와 비교해 바뀐 가격과 새 메뉴를 찾아 드려요'
-            : '메뉴 이름과 가격을 자동으로 읽어 등록해 드려요'}
-        </Text>
-      </View>
-      <ReceiptViewfinder
+    <Screen navigation={navigation} title={update ? '수정' : '메뉴판 촬영'} headerTone="dark" contentStyle={[o.content, !update && styles.cameraContent]}
+      footer={!update ? <View style={styles.cameraFooter}>
+        {images.length > 0 && (
+          <Button testID="menu-board-read" label={`메뉴판 ${images.length}장 읽기`} disabled={busy}
+            onPress={() => navigation.navigate('MenuBoardProcessing')} />
+        )}
+        <View style={styles.cameraControls}>
+          <Pressable accessibilityRole="button" accessibilityLabel="앨범에서 선택" testID="menu-board-album"
+            disabled={busy} onPress={() => pick(false)} style={styles.cameraSide}>
+            <View style={styles.cameraIcon}><Images size={20} color={tokens.white} /></View>
+            <Text style={styles.cameraLabel}>앨범</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={images.length ? '한 장 더 찍기' : '촬영하기'}
+            testID="menu-board-camera" disabled={busy} onPress={() => pick(true)} style={styles.shutter}>
+            <View style={styles.shutterFill} />
+          </Pressable>
+          <Pressable accessibilityRole="button" testID="menu-board-manual" onPress={manual} style={styles.cameraSide}>
+            <View style={styles.cameraIcon}><Pencil size={20} color={tokens.white} /></View>
+            <Text style={styles.cameraLabel}>직접 입력</Text>
+          </Pressable>
+        </View>
+      </View> : <View style={styles.updateFooter}>
+        {images.length > 0 && (
+          <Button testID="menu-board-read" label={`메뉴판 ${images.length}장 읽기`} disabled={busy}
+            onPress={() => navigation.navigate('MenuBoardProcessing')} />
+        )}
+        <View style={styles.buttons}>
+          <Button testID="menu-board-album" label="앨범에서 선택" variant="outline"
+            disabled={busy} onPress={() => pick(false)} style={[styles.flex, o.whiteButton]} textStyle={o.darkLabel} />
+          <Button testID="menu-board-camera" label="촬영하기" disabled={busy} onPress={() => pick(true)}
+            style={[styles.flex, o.darkButton]} />
+        </View>
+      </View>}
+    >
+      {!update && <View style={styles.cameraTip}>
+        <Camera size={18} color={tokens.white} />
+        <Text style={styles.cameraLabel}>메뉴판이 여러 면이면 나눠 찍어도 돼요</Text>
+      </View>}
+      {update ? <View style={styles.updatePreview}>
+        {images.length > 0 ? (
+          <Image source={{ uri: images[images.length - 1].uri }} resizeMode="contain" style={StyleSheet.absoluteFill} accessibilityLabel="선택한 메뉴판" />
+        ) : <MenuBoardIllustration updated />}
+      </View> : <ReceiptViewfinder
         imageUri={images[images.length - 1]?.uri}
         imageLabel="선택한 메뉴판"
         hint="메뉴판 한 면이 다 보이게 맞춰 주세요"
@@ -69,7 +102,8 @@ export default function MenuBoardCaptureScreen({
             <MenuBoardIllustration />
           </View>
         }
-      />
+      />}
+      {!update && <Text style={styles.lightTip}>흐리거나 빛이 비치면 가격을 잘못 읽을 수 있어요</Text>}
       {images.length > 0 && (
         <View style={styles.thumbs}>
           {images.map((image, index) => (
@@ -89,64 +123,30 @@ export default function MenuBoardCaptureScreen({
           ))}
         </View>
       )}
-      <View style={styles.buttons}>
-        <Button
-          testID="menu-board-camera"
-          label={images.length ? '한 장 더 찍기' : '촬영하기'}
-          variant={images.length ? 'outline' : 'primary'}
-          disabled={busy}
-          onPress={() => pick(true)}
-          style={styles.flex}
-        />
-        <Button
-          testID="menu-board-album"
-          label="앨범에서 선택"
-          variant="outline"
-          disabled={busy}
-          onPress={() => pick(false)}
-          style={styles.flex}
-        />
-      </View>
-      {images.length > 0 && (
-        <Button
-          testID="menu-board-read"
-          label={`메뉴판 ${images.length}장 읽기`}
-          disabled={busy}
-          onPress={() => navigation.navigate('MenuBoardProcessing')}
-        />
-      )}
       {error && (
         <Text accessibilityRole="alert" style={o.error}>
           {error}
         </Text>
       )}
-      {!update && (
-        <Pressable
-          accessibilityRole="button"
-          testID="menu-board-manual"
-          onPress={manual}
-          style={({ pressed }) => [o.linkRow, pressed && o.pressed]}
-        >
-          <Pencil size={18} color={tokens.text} strokeWidth={1.8} />
-          <Text style={[o.body, styles.flex]}>메뉴판이 없나요? 직접 입력하기</Text>
-          <ChevronRight size={18} color={tokens.muted} />
-        </Pressable>
-      )}
-      <View style={styles.tip}>
-        <Camera size={18} color={tokens.green} strokeWidth={2} />
-        <View style={styles.flex}>
-          <Text style={[o.body, o.bold, styles.green]}>메뉴판이 여러 면이면 나눠서 찍어도 돼요</Text>
-          <Text style={[o.muted, styles.green]}>흐리거나 빛 반사가 있으면 가격을 잘못 읽을 수 있어요</Text>
-        </View>
-      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  titleBlock: { gap: 4 },
   flex: { flex: 1 },
-  placeholder: { position: 'absolute', top: 44 },
+  cameraContent: { backgroundColor: tokens.ink, paddingTop: tokens.space.sm },
+  placeholder: { position: 'absolute', top: 32, left: 44, right: 44, alignItems: 'center' },
+  updatePreview: { flex: 1, minHeight: 340, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: tokens.inkSoft, borderRadius: tokens.radius.card, padding: tokens.space.page },
+  cameraTip: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: tokens.space.sm, paddingHorizontal: tokens.space.md, paddingVertical: tokens.space.sm, backgroundColor: tokens.onDarkCard, borderRadius: tokens.radius.chip },
+  lightTip: { fontFamily: tokens.font, fontSize: 12, color: tokens.onDarkMuted, textAlign: 'center' },
+  cameraFooter: { paddingHorizontal: tokens.space.wide, paddingBottom: tokens.space.wide, paddingTop: tokens.space.card, backgroundColor: tokens.ink, gap: tokens.space.sm },
+  cameraControls: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cameraSide: { alignItems: 'center', gap: tokens.space.xs, minWidth: 64 },
+  cameraIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.onDarkCard },
+  cameraLabel: { fontFamily: tokens.fontSemibold, fontSize: 13, color: tokens.white },
+  shutter: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center', borderRadius: 38, borderWidth: 3, borderColor: tokens.white },
+  shutterFill: { width: 60, height: 60, borderRadius: 30, backgroundColor: tokens.white },
+  updateFooter: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.sand, gap: tokens.space.sm },
   buttons: { flexDirection: 'row', gap: 8 },
   thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   thumb: { width: 56, height: 56, borderRadius: 10, overflow: 'hidden', backgroundColor: tokens.card },
@@ -162,13 +162,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: tokens.text,
   },
-  tip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: tokens.greenLight,
-  },
-  green: { color: tokens.green },
 });

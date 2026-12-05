@@ -167,7 +167,7 @@ test('update capture keeps several photos, hides manual entry and starts reading
     tree = Renderer.create(<MenuBoardCaptureScreen {...({ navigation, route: route('MenuBoardCapture', { mode: 'update', cafe }) } as any)} />);
   });
   expect(useMenuBoardStore.getState().mode).toBe('update');
-  expect(texts(tree)).toContain('바뀐 메뉴판을 찍어 주세요');
+  expect(texts(tree)).toContain('수정');
   expect(find(tree, 'menu-board-manual')).toBeUndefined();
   expect(find(tree, 'menu-board-read')).toBeUndefined();
   await act(async () => {
@@ -218,7 +218,7 @@ test('cancelling while reading goes back and never opens the result', async () =
   await act(() => {
     tree = Renderer.create(<MenuBoardProcessingScreen {...({ navigation, route: route('MenuBoardProcessing') } as any)} />);
   });
-  expect(texts(tree)).toEqual(expect.arrayContaining(['사진 올리기', '진행 중', '대기']));
+  expect(tree.root.findAll(node => node.props.accessibilityLabel === '메뉴판 인식 진행 중')[0].props.accessibilityState).toEqual({ busy: true });
   await act(() => find(tree, 'menu-board-cancel').props.onPress());
   expect(navigation.goBack).toHaveBeenCalled();
   await act(async () => {
@@ -238,9 +238,9 @@ test('review registers only switched-on menus and an edited low-confidence price
     tree = Renderer.create(<MenuBoardReviewScreen {...({ navigation, route: route('MenuBoardReview') } as any)} />);
   });
   expect(find(tree, 'menu-review-submit').props.label).toBe('메뉴 7개 등록하기');
-  expect(texts(tree)).toContain('확인 필요 2개');
+  expect(texts(tree)).toContain('확인 필요 2');
   await act(() => find(tree, 'menu-review-price-1', 'onChangeText').props.onChangeText('3,000'));
-  expect(texts(tree)).toContain('확인 필요 1개');
+  expect(texts(tree)).toContain('확인 필요 1');
   await act(() => find(tree, 'menu-review-toggle-6').props.onPress());
   expect(find(tree, 'menu-review-submit').props.label).toBe('메뉴 6개 등록하기');
   await act(async () => {
@@ -255,7 +255,7 @@ test('review registers only switched-on menus and an edited low-confidence price
     index: 1,
     routes: [
       { name: 'Map' },
-      { name: 'MenuRegisterDone', params: { count: 6, counts: { COFFEE: 4, DECAF: 1, BEVERAGE: 1, TEA: 0 } } },
+      { name: 'MenuRegisterDone', params: { count: 6, counts: { COFFEE: 4, DECAF: 1, BEVERAGE: 1, TEA: 0 }, preview: { initial: '메', price: 2000 } } },
     ],
   });
   await act(() => tree.unmount());
@@ -287,7 +287,7 @@ test('done screen sends the owner to the center or the menu list without a back 
       <MenuRegisterDoneScreen {...({ navigation, route: route('MenuRegisterDone', { count: 7, counts: { COFFEE: 4, DECAF: 1, BEVERAGE: 1, TEA: 1 } }) } as any)} />,
     );
   });
-  expect(texts(tree)).toEqual(expect.arrayContaining(['메뉴 7개를 등록했어요', '4개', '커피']));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['메뉴 7개를 등록했어요', '4', '커피']));
   await act(() => find(tree, 'menu-done-owner').props.onPress());
   expect(navigation.reset).toHaveBeenLastCalledWith({ index: 1, routes: [{ name: 'Map' }, { name: 'Owner' }] });
   await act(() => find(tree, 'menu-done-menus').props.onPress());
@@ -308,12 +308,12 @@ test('diff applies only switched-on changes and returns to the refreshed menu li
     tree = Renderer.create(<MenuBoardDiffScreen {...({ navigation, route: route('MenuBoardDiff') } as any)} />);
   });
   const rendered = texts(tree);
-  expect(rendered).toEqual(expect.arrayContaining(['가격 변경 2', '새 메뉴 1', '메뉴판에 없음 1', 'Regular · ICE · 2,900원 → 3,000원', 'Regular · HOT · 반영하면 판매 중지로 바뀌어요']));
+  expect(rendered).toEqual(expect.arrayContaining(['가격 변경 2', '새 메뉴 1', '메뉴판에 없음 1', 'Regular · ICE', '2,900원 →', '3,000원', 'Regular · HOT · 반영하면 판매 중지로 바뀌어요']));
   expect(rendered).toContain('그대로인 메뉴 4개는 바뀌지 않아요');
-  expect(find(tree, 'menu-diff-apply').props.label).toBe('변경 3건 반영하기');
+  expect(find(tree, 'menu-diff-apply').props.label).toBe('3건 반영하기');
   expect(find(tree, 'menu-diff-toggle-3').props.accessibilityState).toEqual({ checked: false });
   await act(() => find(tree, 'menu-diff-toggle-3').props.onPress());
-  expect(find(tree, 'menu-diff-apply').props.label).toBe('변경 4건 반영하기');
+  expect(find(tree, 'menu-diff-apply').props.label).toBe('4건 반영하기');
   await act(() => find(tree, 'menu-diff-toggle-0').props.onPress());
   await act(async () => {
     await find(tree, 'menu-diff-apply').props.onPress();

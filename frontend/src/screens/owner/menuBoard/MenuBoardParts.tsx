@@ -1,13 +1,11 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Coffee } from 'lucide-react-native';
 import { tokens } from '../../../app/ui';
 import type { OwnerInviteCafe } from '../../../types/owner';
 import { Asset } from '../ownerUi';
 import { ownerOnboardingStyles as o } from '../invite/ownerOnboardingStyles';
 
 // Figma Illust/MenuBoard: 촬영 안내·인식 중 화면의 메뉴판 그림 (사진 대신 보여 주는 일러스트라 색을 그대로 씁니다)
-const BOARD = { board: '#2B2A26', frame: '#735438', chalk: '#F3E9D8', line: 'rgba(199,189,173,0.5)' };
 const SAMPLE = [
   ['아메리카노', '2,000'],
   ['카페라떼', '2,900'],
@@ -17,21 +15,38 @@ const SAMPLE = [
   ['자몽에이드', '3,800'],
   ['캐모마일티', '3,000'],
 ];
-export function MenuBoardIllustration() {
+export function MenuBoardIllustration({ compact = false, updated = false }: { compact?: boolean; updated?: boolean }) {
+  const entries = updated
+    ? [SAMPLE[0], ['카페라떼', '3,000'], ['바닐라라떼', '3,600'], ['단호박 라떼', '3,800'], SAMPLE[3], SAMPLE[4], SAMPLE[5]]
+    : SAMPLE;
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={styles.board}
+      style={[styles.board, compact && styles.compactBoard]}
     >
       <Text style={styles.boardTitle}>MENU</Text>
       <View style={styles.boardLine} />
-      {SAMPLE.map(([name, price]) => (
+      {(compact ? entries.slice(0, 6) : entries).map(([name, price]) => (
         <View key={name} style={styles.boardRow}>
           <Text style={styles.boardText}>{name}</Text>
           <Text style={[styles.boardText, styles.boardPrice]}>{price}</Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+export function RecognizedMenuIllustration() {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.recognizedBoard}>
+      {SAMPLE.slice(0, 4).map(([name, price]) => (
+        <View key={name} style={styles.recognizedRow}>
+          <Text style={styles.recognizedText}>{name}</Text>
+          <Text style={styles.recognizedPrice}>{price}</Text>
+        </View>
+      ))}
+      <Text style={styles.recognizedSuffix}>7개 읽음</Text>
     </View>
   );
 }
@@ -48,8 +63,8 @@ export function OwnerStoreCard({
 }) {
   return (
     <View style={[o.card, o.row, styles.storeCard]}>
-      <View style={o.storePhoto}>
-        <Coffee size={22} color={tokens.brown} strokeWidth={1.8} />
+      <View style={styles.storeMark}>
+        <Text style={styles.initial}>{cafe.name.charAt(0)}</Text>
       </View>
       <View style={styles.storeText}>
         <View style={styles.nameRow}>
@@ -101,65 +116,48 @@ export function CenterTitle({ title }: { title: string }) {
   );
 }
 
-export function NoticeBox({ children }: { children: React.ReactNode }) {
-  return (
-    <View style={styles.notice}>
-      <Asset name="shield" />
-      <Text style={styles.noticeText}>{children}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   board: {
-    width: 141,
+    width: '100%',
+    maxWidth: 290,
     paddingHorizontal: 11.5,
     paddingTop: 11.5,
     paddingBottom: 13,
-    gap: 5.8,
-    borderRadius: 7.2,
-    borderWidth: 2.9,
-    borderColor: BOARD.frame,
-    backgroundColor: BOARD.board,
-    transform: [{ rotate: '3deg' }],
-    elevation: 6,
+    gap: tokens.space.sm,
+    borderRadius: tokens.space.sm,
+    borderWidth: 3,
+    borderColor: tokens.brown,
+    backgroundColor: tokens.inkSoft,
   },
+  compactBoard: { flex: 1, gap: tokens.space.xs, transform: [{ rotate: '-5deg' }] },
   boardTitle: {
     fontFamily: tokens.font,
-    fontSize: 10.8,
+    fontSize: 15,
+    textAlign: 'center',
     fontWeight: '700',
     letterSpacing: 2.2,
-    color: BOARD.chalk,
+    color: tokens.sand,
   },
-  boardLine: { height: 0.72, backgroundColor: BOARD.line },
+  boardLine: { height: 1, backgroundColor: tokens.onDarkLine },
   boardRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 4 },
-  boardText: { fontFamily: tokens.font, fontSize: 7.9, color: BOARD.chalk },
-  boardPrice: { fontWeight: '700' },
+  boardText: { fontFamily: tokens.font, fontSize: 12, color: tokens.sand },
+  boardPrice: { fontFamily: tokens.fontNumbers },
+  recognizedBoard: { flex: 1, padding: tokens.space.md, borderRadius: tokens.radius.control, backgroundColor: tokens.white, gap: tokens.space.sm },
+  recognizedRow: { flexDirection: 'row', justifyContent: 'space-between', gap: tokens.space.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: tokens.line, paddingBottom: tokens.space.sm },
+  recognizedText: { fontFamily: tokens.font, color: tokens.ink, fontSize: 10 },
+  recognizedPrice: { fontFamily: tokens.fontNumbers, color: tokens.ink, fontSize: 12 },
+  recognizedSuffix: { fontFamily: tokens.fontSemibold, color: tokens.green, textAlign: 'center', fontSize: 12 },
   storeCard: { padding: 14, gap: 12 },
   storeText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  centerTitle: { height: 56, alignItems: 'center', justifyContent: 'center' },
+  storeMark: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.inkSoft },
+  initial: { fontFamily: tokens.fontExtrabold, fontSize: 19, color: tokens.white },
+  centerTitle: { height: tokens.size.header, marginHorizontal: -tokens.space.page, marginTop: -tokens.space.sm, backgroundColor: tokens.ink, alignItems: 'center', justifyContent: 'center' },
   centerTitleText: {
     fontFamily: tokens.font,
     fontSize: 17,
     lineHeight: 24,
     fontWeight: '700',
-    color: tokens.text,
-  },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: tokens.greenLight,
-  },
-  noticeText: {
-    flex: 1,
-    fontFamily: tokens.font,
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: '500',
-    color: tokens.green,
+    color: tokens.white,
   },
 });

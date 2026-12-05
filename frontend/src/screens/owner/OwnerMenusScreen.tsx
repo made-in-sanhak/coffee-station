@@ -11,7 +11,7 @@ import {
 import { native } from '../../app/native';
 import { koreanDealTime, parseDealTime } from './dealForm';
 import { api, useResource } from '../../app/api';
-import { Button, Card, Empty, Field, Screen, formatMoney } from '../../app/ui';
+import { Button, Card, Empty, Field, Screen, formatMoney, tokens } from '../../app/ui';
 import type {
   Deal,
   DealInput,
@@ -20,8 +20,9 @@ import type {
   OwnerDashboard,
 } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { Camera, ChevronRight } from 'lucide-react-native';
+import { Camera } from 'lucide-react-native';
 import { Asset, Badge, Line, P, Row, Txt, s } from './ownerUi';
+import { getMenuCategory, MENU_CATEGORIES, type MenuCategory } from '../cafe/menuCategory';
 
 type Draft = MenuInput & { id?: string };
 const blank: Draft = {
@@ -48,6 +49,7 @@ export default function OwnerMenusScreen({
   );
   const deals = useResource<Deal[]>('/api/owner/deals', { cafeId }, !!cafeId);
   const [search, setSearch] = useState(''),
+    [categoryFilter, setCategoryFilter] = useState<MenuCategory | '전체' | '품절'>('전체'),
     [changes, setChanges] = useState<Record<string, Partial<MenuInput>>>({});
   const [editor, setEditor] = useState<Draft | null>(null),
     [error, setError] = useState<string | null>(null),
@@ -247,23 +249,33 @@ export default function OwnerMenusScreen({
     }
   }
   const activeDeals = deals.data?.filter(d => d.cafeId === cafeId) ?? [];
+  const visibleMenus = (menus.data ?? []).filter(menu => menu.name.includes(search));
+  const matches = (menu: Menu, filter: typeof categoryFilter) =>
+    filter === '전체' || (filter === '품절' ? (changes[menu.id]?.available ?? menu.available) === false : getMenuCategory(menu) === filter);
+  const filters = ['전체', ...MENU_CATEGORIES, '품절'] as const;
   return (
     <Screen
       navigation={navigation}
       title="메뉴·가격 관리"
+      headerTone="dark"
       contentStyle={{ paddingTop: 8, flexGrow: 1 }}
+      footer={<View style={styles.footer}>
+        <Button label={count ? '바꾼 ' + count + '건 저장하기' : '변경 사항 저장'}
+          loading={busy} disabled={!count} onPress={() => { void saveChanges(); }} />
+        <Txt size={12} color={tokens.muted} style={s.mutedCenter}>저장하면 손님 지도에 바로 반영돼요</Txt>
+      </View>}
     >
       <Row
         style={{
           backgroundColor: P.soft,
-          padding: 12,
+          padding: tokens.space.card,
           borderRadius: 12,
           alignItems: 'flex-start',
         }}
       >
         <Asset name="shield" />
-        <Txt size={12} color={P.green} style={s.grow}>
-          수정한 가격은 "점주 확인" 표시와 확인일이 함께 노출돼요.
+        <Txt size={14} color={P.green} style={s.grow}>
+          바꾼 가격에는 ‘점주 확인’ 표시와 확인 날짜가 손님에게 같이 보여요
         </Txt>
       </Row>
       <Pressable
@@ -286,16 +298,16 @@ export default function OwnerMenusScreen({
           pressed && { opacity: 0.75 },
         ]}
       >
-        <Camera size={20} color={P.green} strokeWidth={2} />
+        <View style={styles.boardIcon}><Camera size={22} color={tokens.deal} strokeWidth={2} /></View>
         <View style={s.grow}>
-          <Txt bold color={P.green}>
-            메뉴판으로 메뉴 갱신
+          <Txt size={15} bold color={tokens.white}>
+            메뉴판이 바뀌었나요?
           </Txt>
-          <Txt size={12} color={P.green}>
-            메뉴판을 다시 찍으면 바뀐 가격과 새 메뉴를 찾아드려요
+          <Txt size={13} color={tokens.onDarkStrong}>
+            사진 한 장으로 바뀐 가격만 골라 반영해요
           </Txt>
         </View>
-        <ChevronRight size={18} color={P.green} />
+        <View style={styles.boardAction}><Txt size={13} bold>수정</Txt></View>
       </Pressable>
       {(dashboard.error || menus.error || deals.error) && (
         <Empty
@@ -303,6 +315,18 @@ export default function OwnerMenusScreen({
           onRetry={refresh}
         />
       )}
+      <View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+          {filters.map(filter => (
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: categoryFilter === filter }} key={filter}
+              onPress={() => setCategoryFilter(filter)} style={[styles.filter, categoryFilter === filter && styles.filterActive]}>
+              <Txt size={13} bold color={categoryFilter === filter ? tokens.white : tokens.textSecondary}>
+                {filter === '에이드·음료' ? '음료' : filter} {visibleMenus.filter(menu => matches(menu, filter)).length}
+              </Txt>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
       <Row>
         <Row style={styles.search}>
           <Asset name="search" />
@@ -332,8 +356,8 @@ export default function OwnerMenusScreen({
       </Row>
       <Card>
         <View style={{ gap: 12 }}>
-          {menus.data
-            ?.filter(m => m.name.includes(search))
+          {visibleMenus
+            .filter(menu => matches(menu, categoryFilter))
             .map((menu, index) => {
               const change = changes[menu.id],
                 m = { ...menu, ...change };
@@ -351,14 +375,14 @@ export default function OwnerMenusScreen({
                       style={s.grow}
                     >
                       <Row style={{ gap: 6, flexWrap: 'wrap' }}>
-                        <Txt
+                        <Txt size={16}
                           bold
                           color={m.available === false ? P.muted : P.text}
                         >
                           {m.name}
                         </Txt>
                         {change ? (
-                          <Badge tone="red">변경됨</Badge>
+                          <Badge tone="brown">바꿈</Badge>
                         ) : m.available === false ? (
                           <Badge tone="gray">품절</Badge>
                         ) : null}
@@ -374,8 +398,8 @@ export default function OwnerMenusScreen({
                       style={[
                         styles.price,
                         change?.price !== undefined && {
-                          backgroundColor: P.soft,
-                          borderColor: P.green,
+                          backgroundColor: tokens.dealSoft,
+                          borderColor: tokens.deal,
                         },
                       ]}
                     >
@@ -394,9 +418,9 @@ export default function OwnerMenusScreen({
                         }
                         style={{
                           textAlign: 'right',
-                          fontSize: 14,
-                          fontWeight: '700',
-                          color: change?.price !== undefined ? P.green : P.text,
+                          fontFamily: tokens.fontNumbers,
+                          fontSize: 22,
+                          color: P.text,
                           flex: 1,
                           padding: 0,
                         }}
@@ -455,6 +479,7 @@ export default function OwnerMenusScreen({
           </View>
           <Pressable
             accessibilityRole="button"
+          accessibilityLabel={activeDeals.length ? '이벤트 수정' : '이벤트 등록'}
             onPress={() => openDeal(activeDeals[0])}
             style={styles.small}
           >
@@ -484,15 +509,6 @@ export default function OwnerMenusScreen({
           {error}
         </Txt>
       )}
-      <View style={{ flex: 1, minHeight: 30 }} />
-      <Button
-        label={`변경 사항 저장 (${count})`}
-        loading={busy}
-        disabled={!count}
-        onPress={() => {
-          void saveChanges();
-        }}
-      />
       <Modal
         transparent
         visible={!!editor}
@@ -800,14 +816,20 @@ export default function OwnerMenusScreen({
   );
 }
 const styles = StyleSheet.create({
+  footer: { backgroundColor: tokens.sand, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, gap: tokens.space.sm },
   boardUpdate: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     padding: 14,
     borderRadius: 14,
-    backgroundColor: P.soft,
+    backgroundColor: tokens.board,
   },
+  boardIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: tokens.onDarkLine },
+  boardAction: { backgroundColor: tokens.deal, borderRadius: 10, paddingHorizontal: tokens.space.md, paddingVertical: tokens.space.sm },
+  filters: { gap: tokens.space.sm },
+  filter: { minHeight: 32, justifyContent: 'center', paddingHorizontal: tokens.space.md, borderRadius: tokens.radius.chip, borderWidth: 1, borderColor: tokens.line, backgroundColor: tokens.white },
+  filterActive: { backgroundColor: tokens.ink, borderColor: tokens.ink },
   search: {
     flex: 1,
     backgroundColor: P.white,
@@ -845,7 +867,7 @@ const styles = StyleSheet.create({
   },
   dim: {
     flex: 1,
-    backgroundColor: 'rgba(20,13,8,0.6)',
+    backgroundColor: tokens.scrim,
     justifyContent: 'flex-end',
   },
   sheet: {

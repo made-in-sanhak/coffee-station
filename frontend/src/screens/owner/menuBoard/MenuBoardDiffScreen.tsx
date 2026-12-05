@@ -15,7 +15,6 @@ import type { RootStackScreenProps } from '../../../navigation/types';
 import { useMenuBoardStore } from '../../../store/menuBoardStore';
 import type { MenuBoardCategory, MenuBoardTemperature, MenuDiffItem } from '../../../types/menuBoard';
 import { ownerOnboardingStyles as o } from '../invite/ownerOnboardingStyles';
-import { MenuToggle, NoticeBox } from './MenuBoardParts';
 import {
   categoryLabel,
   defaultDiffEnabled,
@@ -31,16 +30,16 @@ import {
 } from './menuBoardLogic';
 
 const BADGE: Record<MenuDiffItem['kind'], { label: string; box: object; text: object }> = {
-  PRICE_CHANGED: { label: '가격 변경', box: o.brownBadge, text: o.brownBadgeText },
+  PRICE_CHANGED: { label: '가격 변경', box: { backgroundColor: tokens.dealSoft }, text: { color: tokens.amberInk } },
   NEW: { label: '새 메뉴', box: {}, text: {} },
-  MISSING: { label: '메뉴판에 없음', box: { backgroundColor: tokens.card }, text: { color: tokens.muted } },
+  MISSING: { label: '메뉴판에 없음', box: { backgroundColor: tokens.errorBg }, text: { color: tokens.errorInk } },
 };
 
 // 메뉴명·사이즈·온도가 한 옵션이라 줄마다 사이즈와 온도를 함께 보여 줍니다.
 const option = (item: MenuDiffItem) => `${item.size ?? 'Regular'} · ${temperatureLabel(item.temperature)}`;
 const detail = (item: MenuDiffItem) => {
   if (item.kind === 'PRICE_CHANGED')
-    return `${option(item)} · ${formatMoney(item.previousPrice)} → ${formatMoney(item.price)}`;
+    return option(item);
   if (item.kind === 'NEW') return `${categoryLabel(item.category)} · ${option(item)} · 새로 등록`;
   return `${option(item)} · 반영하면 판매 중지로 바뀌어요`;
 };
@@ -166,12 +165,20 @@ export default function MenuBoardDiffScreen({
   };
 
   return (
-    <Screen navigation={navigation} title="변경 사항 확인" contentStyle={[o.content, styles.content]}>
-      <NoticeBox>
-        {changes.length
-          ? `등록된 메뉴와 비교해 ${changes.length}건이 달라요. 반영할 항목만 켜 주세요.`
-          : '등록된 메뉴와 달라진 곳이 없어요.'}
-      </NoticeBox>
+    <Screen navigation={navigation} title="바뀐 내용 확인" headerTone="dark" contentStyle={[o.content, styles.content]}
+      footer={<View style={styles.footer}>
+        {changes.length ? (
+          <Button testID="menu-diff-apply" label={`${selected.length}건 반영하기`}
+            disabled={selected.length === 0} loading={busy} onPress={apply} style={o.darkButton} />
+        ) : (
+          <Button testID="menu-diff-back" label="메뉴 관리로 돌아가기" onPress={() => backToMenus(false)} style={o.darkButton} />
+        )}
+      </View>}
+    >
+      <View style={styles.intro}>
+        <Text style={o.pageTitle}>{changes.length ? `메뉴판에서 ${changes.length}곳이 달라졌어요` : '바뀐 메뉴가 없어요'}</Text>
+        <Text style={o.pageSubtitle}>체크한 것만 반영돼요. 그대로인 메뉴 {unchanged.length}개는 바뀌지 않아요.</Text>
+      </View>
       {changes.length > 0 && (
         <View style={styles.summary}>
           {summary.priceChanged > 0 && (
@@ -192,10 +199,13 @@ export default function MenuBoardDiffScreen({
         </View>
       )}
       {changes.length > 0 && (
-        <View style={o.card}>
+        <View style={styles.cards}>
           {changes.map((item, index) => {
             const on = !!enabled[index];
             const badge = BADGE[item.kind];
+            const badgeLabel = item.kind === 'PRICE_CHANGED' && item.price !== null && typeof item.previousPrice === 'number'
+              ? item.price > item.previousPrice ? '가격 오름' : item.price < item.previousPrice ? '가격 내림' : badge.label
+              : badge.label;
             const isNew = item.kind === 'NEW';
             const editable = item.kind !== 'MISSING';
             const missing = diffItemMissing(item);
@@ -207,12 +217,16 @@ export default function MenuBoardDiffScreen({
                 temperature: item.temperature,
               });
             return (
-              <React.Fragment key={`${item.kind}-${item.menuId ?? item.name}-${index}`}>
-                {index > 0 && <View style={o.divider} />}
+              <View key={`${item.kind}-${item.menuId ?? item.name}-${index}`} style={[o.card, item.kind === 'MISSING' && styles.missingCard]}>
                 <View
                   testID={`menu-diff-row-${index}`}
-                  style={[styles.row, item.kind === 'MISSING' && !on && styles.dimmed]}
+                  style={styles.row}
                 >
+                  <Pressable accessibilityRole="checkbox" accessibilityLabel={item.name + ' ' + badgeLabel + ' 반영'}
+                    accessibilityState={{ checked: on }} testID={`menu-diff-toggle-${index}`} hitSlop={8}
+                    onPress={() => toggle(index, !on)} style={[styles.checkbox, on && styles.checked]}>
+                    {on && <Check size={16} color={tokens.white} />}
+                  </Pressable>
                   <Pressable
                     accessibilityRole={editable ? 'button' : undefined}
                     accessibilityLabel={editable ? `${item.name} ${isNew ? '새 메뉴 정보' : '가격'} 수정` : undefined}
@@ -224,20 +238,15 @@ export default function MenuBoardDiffScreen({
                     <View style={styles.nameRow}>
                       <Text style={[o.body, o.bold]}>{item.name}</Text>
                       <View style={[o.badge, badge.box]}>
-                        <Text style={[o.badgeText, badge.text]}>{badge.label}</Text>
+                        <Text style={[o.badgeText, badge.text]}>{badgeLabel}</Text>
                       </View>
                     </View>
-                    <Text style={styles.meta}>{detail(item)}</Text>
+                    <Text style={[styles.meta, item.kind === 'MISSING' && styles.missingText]}>{detail(item)}</Text>
                   </Pressable>
-                  <View style={[styles.priceBox, item.kind === 'PRICE_CHANGED' && styles.changedPrice]}>
-                    <Text style={styles.price}>{formatMoney(item.price)}</Text>
+                  <View style={styles.priceBox}>
+                    {item.kind === 'PRICE_CHANGED' && <Text style={styles.priorPrice}>{formatMoney(item.previousPrice) + ' →'}</Text>}
+                    <Text style={[styles.price, item.kind === 'MISSING' && styles.priorPrice]}>{formatMoney(item.price)}</Text>
                   </View>
-                  <MenuToggle
-                    testID={`menu-diff-toggle-${index}`}
-                    label={`${item.name} ${badge.label} 반영`}
-                    value={on}
-                    onChange={value => toggle(index, value)}
-                  />
                 </View>
                 {isNew && !!item.existingOptions?.length && (
                   <View style={styles.hint}>
@@ -293,7 +302,7 @@ export default function MenuBoardDiffScreen({
                     {rowErrors[index]}
                   </Text>
                 )}
-              </React.Fragment>
+              </View>
             );
           })}
         </View>
@@ -315,18 +324,6 @@ export default function MenuBoardDiffScreen({
         <Text accessibilityRole="alert" testID="menu-diff-error" style={o.error}>
           {error}
         </Text>
-      )}
-      <View style={o.spacer} />
-      {changes.length ? (
-        <Button
-          testID="menu-diff-apply"
-          label={`변경 ${selected.length}건 반영하기`}
-          disabled={selected.length === 0}
-          loading={busy}
-          onPress={apply}
-        />
-      ) : (
-        <Button testID="menu-diff-back" label="메뉴 관리로 돌아가기" onPress={() => backToMenus(false)} />
       )}
       <Modal visible={draft !== null} transparent animationType="slide" onRequestClose={() => setDraft(null)}>
         <KeyboardAvoidingView style={styles.scrim} behavior="height">
@@ -383,23 +380,22 @@ export default function MenuBoardDiffScreen({
 
 const styles = StyleSheet.create({
   content: { gap: 14 },
+  intro: { gap: tokens.space.xs },
+  cards: { gap: tokens.space.sm },
+  missingCard: { borderColor: tokens.sale },
+  footer: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.sand },
   summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dimmed: { opacity: 0.7 },
+  checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: tokens.line, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.white },
+  checked: { backgroundColor: tokens.green, borderColor: tokens.green },
+  missingText: { color: tokens.sale },
   text: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   meta: { fontFamily: tokens.font, fontSize: 11, lineHeight: 15, color: tokens.muted },
   priceBox: {
-    width: 96,
     alignItems: 'flex-end',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tokens.border,
-    backgroundColor: tokens.white,
   },
-  changedPrice: { backgroundColor: tokens.card },
+  priorPrice: { fontFamily: tokens.fontNumbers, fontSize: 16, color: tokens.muted },
   hint: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,8 +415,8 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.white,
   },
   smallButtonText: { fontFamily: tokens.font, fontSize: 13, lineHeight: 18, fontWeight: '700', color: tokens.green },
-  price: { fontFamily: tokens.font, fontSize: 14, lineHeight: 20, fontWeight: '700', color: tokens.green },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' },
+  price: { fontFamily: tokens.fontNumbersStrong, fontSize: 24, lineHeight: 26, color: tokens.ink },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: tokens.scrim },
   editor: {
     maxHeight: '88%',
     borderTopLeftRadius: 22,

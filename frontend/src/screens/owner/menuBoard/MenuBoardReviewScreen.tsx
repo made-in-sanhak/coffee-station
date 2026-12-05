@@ -14,10 +14,9 @@ import { registerMenus } from '../../../api/endpoints/menuBoard';
 import { Button, Chip, Field, Screen, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useMenuBoardStore } from '../../../store/menuBoardStore';
-import { rewardColors } from '../../receipt/RewardStyles';
 import { ownerOnboardingStyles as o } from '../invite/ownerOnboardingStyles';
 import { Asset } from '../ownerUi';
-import { MenuToggle, NoticeBox } from './MenuBoardParts';
+import { MenuToggle } from './MenuBoardParts';
 import {
   blankReviewItem,
   categoryLabel,
@@ -46,8 +45,10 @@ export default function MenuBoardReviewScreen({
   const [editing, setEditing] = useState<ReviewItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [onlyNeedsCheck, setOnlyNeedsCheck] = useState(false);
   const nextKey = useRef(0);
   const summary = reviewSummary(items);
+  const filtered = onlyNeedsCheck && summary.needsCheck > 0;
 
   const patch = (key: string, change: Partial<ReviewItem>) => {
     setItems(previous => previous.map(item => (item.key === key ? { ...item, ...change } : item)));
@@ -88,7 +89,10 @@ export default function MenuBoardReviewScreen({
         index: 1,
         routes: [
           { name: 'Map' },
-          { name: 'MenuRegisterDone', params: { count: result.count, counts: countByCategory(bulk) } },
+          { name: 'MenuRegisterDone', params: {
+            count: result.count, counts: countByCategory(bulk),
+            ...(bulk[0] ? { preview: { initial: cafe.name.charAt(0), price: bulk[0].price } } : {}),
+          } },
         ],
       });
     } catch (cause) {
@@ -99,21 +103,23 @@ export default function MenuBoardReviewScreen({
   };
 
   return (
-    <Screen navigation={navigation} title="인식 결과 확인" contentStyle={[o.content, styles.content]}>
-      <NoticeBox>
-        {items.length
-          ? `메뉴판에서 메뉴 ${items.length}개를 읽었어요. 가격이 맞는지 확인해 주세요. 누르면 고칠 수 있고, 끈 메뉴는 등록하지 않아요.`
-          : '등록할 메뉴를 직접 추가해 주세요. 끈 메뉴는 등록하지 않아요.'}
-      </NoticeBox>
+    <Screen navigation={navigation} title="인식 결과 확인" headerTone="dark" contentStyle={[o.content, styles.content]}
+      footer={<View style={styles.footer}>
+        <Button testID="menu-review-submit" label={`메뉴 ${summary.included}개 등록하기`}
+          disabled={summary.included === 0} loading={busy} onPress={register} style={o.darkButton} />
+        <Text style={styles.footerNote}>스위치를 끈 메뉴는 등록하지 않아요</Text>
+      </View>}
+    >
+      <View style={styles.intro}>
+        <Text style={o.pageTitle}>{items.length ? `메뉴 ${items.length}개를 읽었어요` : '등록할 메뉴를 추가해 주세요'}</Text>
+        <Text style={o.pageSubtitle}>가격이 맞는지 확인해 주세요. 누르면 고칠 수 있어요.</Text>
+      </View>
       <View style={styles.summaryRow}>
         <View style={styles.summary}>
-          <View style={o.badge}>
-            <Text style={o.badgeText}>전체 {summary.total}개</Text>
-          </View>
+          <Chip label={'전체 ' + summary.total} selected={!filtered} onPress={() => setOnlyNeedsCheck(false)} />
           {summary.needsCheck > 0 && (
-            <View style={[o.badge, styles.redBadge]}>
-              <Text style={[o.badgeText, styles.redText]}>확인 필요 {summary.needsCheck}개</Text>
-            </View>
+            <Chip label={'확인 필요 ' + summary.needsCheck} style={filtered ? undefined : styles.warningChip}
+              selected={filtered} onPress={() => setOnlyNeedsCheck(current => !current)} />
           )}
           {summary.unknownTemperature > 0 && (
             <View style={[o.badge, o.brownBadge]}>
@@ -135,10 +141,11 @@ export default function MenuBoardReviewScreen({
         <View style={o.card}>
           {items.map((item, index) => {
             const warn = needsCheck(item);
+            if (filtered && !warn) return null;
             return (
               <React.Fragment key={item.key}>
                 {index > 0 && <View style={o.divider} />}
-                <View style={styles.itemRow} testID={`menu-review-row-${index}`}>
+                <View style={[styles.itemRow, warn && styles.warningRow]} testID={`menu-review-row-${index}`}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${item.name || '이름 없는 메뉴'} 수정`}
@@ -152,13 +159,12 @@ export default function MenuBoardReviewScreen({
                       </Text>
                       {warn && (
                         <View style={[o.badge, styles.redBadge]}>
-                          <Text style={[o.badgeText, styles.redText]}>확인 필요</Text>
+                          <Text style={[o.badgeText, styles.redText]}>확인</Text>
                         </View>
                       )}
                     </View>
                     <Text style={styles.meta}>
-                      {categoryLabel(item.category)} ·{' '}
-                      {warn && item.note ? item.note : `${item.size} · ${temperatureLabel(item.temperature)}`}
+                      {warn && item.note ? item.note : `${categoryLabel(item.category)} · ${item.size} · ${temperatureLabel(item.temperature)}`}
                     </Text>
                   </Pressable>
                   <View style={[styles.priceBox, warn && styles.priceBoxWarn]}>
@@ -226,14 +232,6 @@ export default function MenuBoardReviewScreen({
           {error}
         </Text>
       )}
-      <View style={o.spacer} />
-      <Button
-        testID="menu-review-submit"
-        label={`메뉴 ${summary.included}개 등록하기`}
-        disabled={summary.included === 0}
-        loading={busy}
-        onPress={register}
-      />
       <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
         <KeyboardAvoidingView style={styles.scrim} behavior="height">
           <View style={styles.editor}>
@@ -312,8 +310,11 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   summary: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  redBadge: { backgroundColor: rewardColors.redLight },
-  redText: { color: tokens.red },
+  intro: { gap: tokens.space.xs },
+  redBadge: { backgroundColor: tokens.dealSoft },
+  redText: { color: tokens.amberInk },
+  warningChip: { borderColor: tokens.deal, backgroundColor: tokens.dealSoft },
+  warningRow: { backgroundColor: tokens.dealSoft, borderRadius: tokens.radius.control, padding: tokens.space.sm },
   smallButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -348,18 +349,19 @@ const styles = StyleSheet.create({
     borderColor: tokens.border,
     backgroundColor: tokens.white,
   },
-  priceBoxWarn: { borderColor: tokens.red, backgroundColor: rewardColors.redLight },
+  priceBoxWarn: { borderColor: tokens.deal, backgroundColor: tokens.white },
   priceInput: {
     flex: 1,
     padding: 0,
     textAlign: 'right',
-    fontFamily: tokens.font,
-    fontSize: 14,
-    fontWeight: '700',
-    color: tokens.green,
+    fontFamily: tokens.fontNumbers,
+    fontSize: 22,
+    color: tokens.ink,
   },
-  priceUnit: { fontFamily: tokens.font, fontSize: 14, fontWeight: '700', color: tokens.green },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' },
+  priceUnit: { fontFamily: tokens.fontSemibold, fontSize: 13, color: tokens.textSecondary },
+  footer: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.sand, gap: tokens.space.sm },
+  footerNote: { fontFamily: tokens.font, fontSize: 12, color: tokens.muted, textAlign: 'center' },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: tokens.scrim },
   editor: {
     maxHeight: '88%',
     borderTopLeftRadius: 22,

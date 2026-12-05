@@ -1,6 +1,5 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Text } from 'react-native';
 import OwnerMenusScreen from '../src/screens/owner/OwnerMenusScreen';
 import { api } from '../src/app/api';
 let mockDeals: any[] = [];
@@ -121,7 +120,7 @@ test('editing a deal sends its revision and allows closing it without modifying 
     tree.root.findAll(
       n =>
         typeof n.props.onPress === 'function' &&
-        n.findAllByType(Text).some(t => t.props.children === '수정'),
+        n.props.accessibilityLabel === '이벤트 수정',
     )[0];
   try {
     await act(() => open().props.onPress());

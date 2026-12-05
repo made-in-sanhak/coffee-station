@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ChevronLeft, Timer } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
-import { Button, Card, Chip, Empty, Screen, formatMoney } from '../../app/ui';
+import { Button, Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Order, OwnerDashboard } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { Badge, DetailRow, P, Row, Txt, s } from './ownerUi';
+import OrderReception, { useOrderReception } from './OrderReception';
+import { remainingTime } from '../order/orderFlow';
 
 export default function OwnerOrdersScreen({
   navigation,
@@ -16,28 +19,31 @@ export default function OwnerOrdersScreen({
   const dashboard = useResource<OwnerDashboard>('/api/owner/dashboard', {
     cafeId: route.params?.cafeId,
   });
+  const reception = useOrderReception(route.params?.cafeId ?? dashboard.data?.selectedCafeId);
   const [tab, setTab] = useState('new'),
     [busy, setBusy] = useState<string | null>(null),
     [error, setError] = useState<string | null>(null);
   const working = useRef(false);
   const [focused, setFocused] = useState(navigation.isFocused?.() !== false);
+  const { reload: reloadOrders } = orders;
+  const { reload: reloadDashboard } = dashboard;
   useEffect(() => {
     const focus = navigation.addListener?.('focus', () => {
       setFocused(true);
-      orders.reload();
-      dashboard.reload();
+      reloadOrders();
+      reloadDashboard();
     });
     const blur = navigation.addListener?.('blur', () => setFocused(false));
     return () => {
       focus?.();
       blur?.();
     };
-  }, [navigation, orders.reload, dashboard.reload]);
+  }, [navigation, reloadOrders, reloadDashboard]);
   useEffect(() => {
     if (!focused) return;
-    const timer = setInterval(orders.reload, 4000);
+    const timer = setInterval(reloadOrders, 4000);
     return () => clearInterval(timer);
-  }, [orders.reload, focused]);
+  }, [reloadOrders, focused]);
   async function transition(
     order: Order,
     action: 'accept' | 'reject' | 'ready' | 'complete',
@@ -76,65 +82,44 @@ export default function OwnerOrdersScreen({
   return (
     <Screen
       navigation={navigation}
-      title="주문 접수"
-      contentStyle={{ paddingTop: 8, gap: 12 }}
+      header={false}
+      headerTone="dark"
+      contentStyle={styles.content}
     >
-      <Row>
-        {[
-          [
-            '오늘 주문',
-            typeof dashboard.data?.todayOrders === 'number'
-              ? `${dashboard.data.todayOrders}건`
-              : '확인 불가',
-          ],
-          [
-            '오늘 매출',
-            typeof dashboard.data?.todaySales === 'number'
-              ? formatMoney(dashboard.data.todaySales)
-              : '확인 불가',
-          ],
-          ['정산 예정', '수수료 차감 후'],
-        ].map(([label, value]) => (
-          <View key={label} style={s.grow}>
-            <Card>
-              <Txt size={11} color={P.muted}>
-                {label}
-              </Txt>
-              <Txt
-                size={label === '정산 예정' ? 11 : 15}
-                bold
-                color={label === '정산 예정' ? P.muted : P.text}
-              >
-                {value}
-              </Txt>
-            </Card>
+      <View style={styles.darkHeader}>
+        <Row style={styles.headerTitle}>
+          <Pressable accessibilityRole="button" accessibilityLabel="이전 화면" onPress={() => navigation.goBack()} hitSlop={8}>
+            <ChevronLeft size={24} color={tokens.white} />
+          </Pressable>
+          <Txt size={22} bold color={tokens.white} style={s.grow}>주문 접수</Txt>
+          <Txt size={14} bold color={tokens.white}>{reception.label}</Txt>
+          <OrderReception {...reception} />
+        </Row>
+        <Row>
+          <OrderMetric label="오늘 주문" value={dashboard.data?.todayOrders} unit="건" highlight />
+          <OrderMetric label="오늘 매출" value={dashboard.data?.todaySales} unit="원" />
+          <View style={styles.metric}>
+            <Txt size={12} color={tokens.onDarkMuted}>정산 예정</Txt>
+            <Txt size={13} bold color={tokens.white}>수수료 차감 후</Txt>
           </View>
-        ))}
-      </Row>
-      <Row
-        style={{
-          backgroundColor: P.card,
-          padding: 4,
-          borderRadius: 12,
-          gap: 4,
-        }}
-      >
-        {[
-          ['new', `신규 ${count('PAID')}`],
-          ['making', `제조 중 ${count('ACCEPTED')}`],
-          ['ready', '픽업 대기'],
-          ['done', '완료'],
-          ['cancelled', '취소'],
-        ].map(([id, label]) => (
-          <View key={id} style={s.grow}>
-            <Chip
-              label={label}
-              selected={tab === id}
-              onPress={() => setTab(id)}
-            />
-          </View>
-        ))}
-      </Row>
+        </Row>
+      </View>
+      <View style={styles.tabs}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsContent}>
+          {[
+            ['new', `신규 ${count('PAID')}`],
+            ['making', `제조 중 ${count('ACCEPTED')}`],
+            ['ready', '픽업 대기'],
+            ['done', `완료 ${count('PICKED_UP')}`],
+            ['cancelled', '취소'],
+          ].map(([id, label]) => (
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: tab === id }}
+              onPress={() => setTab(id)} style={[styles.tab, tab === id && styles.activeTab]}>
+              <Txt size={16} bold color={tab === id ? tokens.ink : tokens.muted}>{label}</Txt>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
       {orders.loading && (
         <ActivityIndicator
           accessibilityLabel="주문 불러오는 중"
@@ -156,28 +141,28 @@ export default function OwnerOrdersScreen({
           style={{
             borderRadius: 16,
             borderWidth: o.status === 'PAID' ? 1.5 : 1,
-            borderColor: o.status === 'PAID' ? P.red : P.border,
+              borderColor: o.status === 'PAID' ? tokens.deal : P.border,
             backgroundColor: P.white,
             padding: 16,
             gap: 10,
           }}
         >
           <Row>
-            <Txt size={18} bold>
+            <Txt size={o.status === 'PAID' ? 32 : 28} style={styles.digits}>
               {o.pickupCode ?? o.id}
             </Txt>
+            <View style={[styles.orderType, o.dealId && styles.dealType]}>
+              <Txt size={12} bold>{o.dealId ? '타임딜' : '일반'}</Txt>
+            </View>
+            {o.status !== 'PAID' && (
             <Badge
               tone={
-                o.status === 'PAID'
-                  ? 'red'
-                  : o.status === 'ACCEPTED'
+                o.status === 'ACCEPTED'
                   ? 'brown'
                   : 'green'
               }
             >
-              {o.status === 'PAID'
-                ? '신규'
-                : o.status === 'ACCEPTED'
+              {o.status === 'ACCEPTED'
                 ? '제조 중'
                 : o.status === 'READY'
                 ? '픽업 대기'
@@ -187,6 +172,7 @@ export default function OwnerOrdersScreen({
                 ? '결제 실패'
                 : '완료'}
             </Badge>
+            )}
             <Txt size={11} color={P.muted} style={s.detailValue}>
               {Math.max(
                 0,
@@ -195,19 +181,19 @@ export default function OwnerOrdersScreen({
               분 전
             </Txt>
           </Row>
-          <Txt bold>
+          <Txt size={17} bold>
             {o.menuName} × {o.quantity}
           </Txt>
           {o.requestNote && (
             <View
               style={{
-                backgroundColor: P.card,
+                backgroundColor: tokens.dealSoft,
                 paddingHorizontal: 10,
                 paddingVertical: 8,
                 borderRadius: 10,
               }}
             >
-              <Txt size={12}>요청: {o.requestNote}</Txt>
+              <Txt size={14} color={tokens.amberInk}>{o.requestNote}</Txt>
             </View>
           )}
           <DetailRow label="픽업">
@@ -233,10 +219,13 @@ export default function OwnerOrdersScreen({
             </Txt>
           )}
           {o.status === 'PAID' && (
+            <OrderAcceptanceTimer paidAt={o.paidAt} />
+          )}
+          {o.status === 'PAID' && (
             <Row>
               <View style={s.grow}>
                 <Button
-                  label="거절 (자동 환불)"
+                  label="거절 · 환불"
                   variant="outline"
                   loading={busy === o.id}
                   disabled={!!busy || !!o.cancellationPending}
@@ -245,9 +234,9 @@ export default function OwnerOrdersScreen({
                   }}
                 />
               </View>
-              <View style={s.grow}>
+              <View style={styles.accept}>
                 <Button
-                  label="수락"
+                  label="수락하기"
                   loading={busy === o.id}
                   disabled={!!busy || !!o.cancellationPending}
                   onPress={() => {
@@ -259,8 +248,8 @@ export default function OwnerOrdersScreen({
           )}
           {o.status === 'ACCEPTED' && (
             <Button
-              label="픽업 준비 완료 알림 보내기"
-              variant="quiet"
+              label="픽업 준비 완료 알리기"
+              variant="soft"
               loading={busy === o.id}
               disabled={!!busy || !!o.cancellationPending}
               onPress={() => {
@@ -280,9 +269,59 @@ export default function OwnerOrdersScreen({
           )}
         </View>
       ))}
-      <Txt size={11} color={P.muted} style={s.mutedCenter}>
-        3분 안에 수락하지 않으면 자동 거절 · 환불돼요
-      </Txt>
     </Screen>
   );
 }
+
+function OrderMetric({ label, value, unit, highlight = false }: { label: string; value?: number; unit: string; highlight?: boolean }) {
+  return (
+    <View style={styles.metric}>
+      <Txt size={12} color={tokens.onDarkMuted}>{label}</Txt>
+      <Row>
+        <Txt size={28} color={highlight ? tokens.deal : tokens.white} style={styles.digits}>{value?.toLocaleString('ko-KR') ?? '—'}</Txt>
+        {typeof value === 'number' && <Txt size={12} color={tokens.white}>{unit}</Txt>}
+      </Row>
+    </View>
+  );
+}
+
+function OrderAcceptanceTimer({ paidAt }: { paidAt?: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const duration = 3 * 60 * 1000;
+  const paidTime = paidAt ? Date.parse(paidAt) : NaN;
+  const deadline = Number.isFinite(paidTime) ? new Date(paidTime + duration).toISOString() : undefined;
+  const ratio = deadline ? Math.max(0, Math.min(1, (Date.parse(deadline) - now) / duration)) : 1;
+  return (
+    <View style={styles.timer}>
+      <Row>
+        <Timer size={16} color={tokens.amberInk} />
+        <Txt size={12} bold color={tokens.amberInk}>
+          {deadline ? remainingTime(deadline, now) : '3분'} 안에 수락하지 않으면 자동으로 거절·환불돼요
+        </Txt>
+      </Row>
+      <View style={styles.timerTrack}><View style={[styles.timerFill, { width: (ratio * 100) + '%' as `${number}%` }]} /></View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingTop: 0, gap: tokens.space.md },
+  darkHeader: { marginHorizontal: -tokens.space.page, backgroundColor: tokens.ink, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.card, gap: tokens.space.md },
+  headerTitle: { justifyContent: 'space-between' },
+  metric: { flex: 1, gap: tokens.space.xs },
+  digits: { fontFamily: tokens.fontNumbersStrong, fontVariant: ['tabular-nums'] },
+  tabs: { marginHorizontal: -tokens.space.page, marginTop: -tokens.space.md, backgroundColor: tokens.white },
+  tabsContent: { gap: tokens.space.page, paddingHorizontal: tokens.space.page },
+  tab: { justifyContent: 'center', minHeight: 46, borderBottomWidth: 2, borderColor: 'transparent' },
+  activeTab: { borderColor: tokens.ink },
+  orderType: { borderRadius: 6, backgroundColor: tokens.surfaceTint, paddingHorizontal: 7, paddingVertical: 3 },
+  dealType: { backgroundColor: tokens.deal },
+  accept: { flex: 1.7 },
+  timer: { gap: tokens.space.sm },
+  timerTrack: { height: 6, backgroundColor: tokens.surfaceTint, borderRadius: 3, overflow: 'hidden' },
+  timerFill: { height: '100%', backgroundColor: tokens.deal, borderRadius: 3 },
+});

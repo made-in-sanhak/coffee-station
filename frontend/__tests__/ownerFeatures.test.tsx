@@ -127,7 +127,7 @@ test('owner dashboard displays recorded metrics and daily chart instead of perma
   expect(text(tree!)).not.toContain('집계 대기');
   expect(
     tree!.root.findAll(
-      node => node.props.accessibilityLabel === '2026-11-07 상세 조회 5회',
+      node => node.props.accessibilityLabel === '2026-11-07 매장 페이지 조회 5회',
     ).length,
   ).toBeGreaterThan(0);
   await act(() => tree!.unmount());

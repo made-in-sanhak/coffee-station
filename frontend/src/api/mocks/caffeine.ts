@@ -1,13 +1,52 @@
 import type { CaffeineDay, IntakeInput } from '../caffeine';
 import { create } from 'zustand';
 
-export const sampleCaffeineOrder = { orderId: 'sample-caffeine-order', menuName: '아이스 아메리카노', quantity: 2, perCupMg: 200 };
-export const latteSizes = [{ label: '레귤러', caffeineMg: 75 }, { label: '라지', caffeineMg: 120 }];
-export const sampleCaffeineItems = (date: string): CaffeineDay['items'] => [
-  { id: 'sample-bottle', source: 'manual', menuName: '병커피', quantity: 1, consumedAt: `${date}T08:20:00+09:00`, totalCaffeineMg: 150 },
-  { id: 'sample-latte', source: 'naturalLanguage', menuName: '카페라떼 R', quantity: 1, consumedAt: `${date}T09:10:00+09:00`, totalCaffeineMg: 75 },
-  { id: 'sample-energy', source: 'naturalLanguage', menuName: '에너지드링크', quantity: 1, consumedAt: `${date}T12:30:00+09:00`, totalCaffeineMg: null },
-];
+type MockIntakes = {
+  items: CaffeineDay['items'];
+  orders: Record<string, CaffeineDay['items'][number]>;
+  // 시연 중 지운 기록 ID. 예시 기록은 날짜마다 다시 만들어지므로 따로 기억한다.
+  removed: string[];
+  record: (key: string, items: IntakeInput[], orderId?: string) => void;
+  removeOrder: (orderId: string) => void;
+  remove: (id: string) => void;
+};
+export const useMockCaffeine = create<MockIntakes>(set => ({
+  items: [],
+  orders: {},
+  removed: [],
+  record: (key, inputs, orderId) => set(previous => {
+    if (previous.items.some(item => item.id === `${key}-0`) || (orderId && previous.orders[orderId])) return previous;
+    const added = inputs.map((input, index) => ({
+      ...input,
+      id: `${key}-${index}`,
+      totalCaffeineMg: input.labelCaffeineMg == null ? null : input.labelCaffeineMg * input.quantity,
+    }));
+    return {
+      items: [...previous.items, ...added],
+      orders: orderId && added[0] ? { ...previous.orders, [orderId]: added[0] } : previous.orders,
+    };
+  }),
+  removeOrder: orderId => set(previous => {
+    const record = previous.orders[orderId];
+    if (!record) return previous;
+    const orders = { ...previous.orders };
+    delete orders[orderId];
+    return { orders, items: previous.items.filter(item => item.id !== record.id) };
+  }),
+  remove: id => set(previous => ({
+    items: previous.items.filter(item => item.id !== id),
+    orders: Object.fromEntries(Object.entries(previous.orders).filter(([, item]) => item.id !== id)),
+    removed: previous.removed.includes(id) ? previous.removed : [...previous.removed, id],
+  })),
+}));
+
+export const sampleCaffeineOrder = { orderId: 'sample-caffeine-order', menuName: '아이스 아메리카노', quantity: 2, cafeName: '카페 온도 OO점', perCupMg: 200 };
+export const latteSizes = [{ label: '레귤러', short: 'R', caffeineMg: 75 }, { label: '라지', short: 'L', caffeineMg: 120 }];
+export const sampleCaffeineItems = (date: string, removed = useMockCaffeine.getState().removed): CaffeineDay['items'] => [
+  { id: `sample-bottle-${date}`, source: 'manual' as const, menuName: '병커피', quantity: 1, consumedAt: `${date}T08:20:00+09:00`, totalCaffeineMg: 150 },
+  { id: `sample-latte-${date}`, source: 'naturalLanguage' as const, menuName: '카페라떼 R', quantity: 1, consumedAt: `${date}T09:10:00+09:00`, totalCaffeineMg: 75 },
+  { id: `sample-energy-${date}`, source: 'naturalLanguage' as const, menuName: '에너지드링크', quantity: 1, consumedAt: `${date}T12:30:00+09:00`, totalCaffeineMg: null },
+].filter(item => !removed.includes(item.id));
 
 export function previewCaffeineSample(input: string, date: string) {
   const items: IntakeInput[] = [];
@@ -30,33 +69,3 @@ export function summarizeCaffeineSample(date: string, items: CaffeineDay['items'
     unknownCount: items.filter(item => item.totalCaffeineMg === null).length,
   };
 }
-
-type MockIntakes = {
-  items: CaffeineDay['items'];
-  orders: Record<string, CaffeineDay['items'][number]>;
-  record: (key: string, items: IntakeInput[], orderId?: string) => void;
-  removeOrder: (orderId: string) => void;
-};
-export const useMockCaffeine = create<MockIntakes>(set => ({
-  items: [],
-  orders: {},
-  record: (key, inputs, orderId) => set(previous => {
-    if (previous.items.some(item => item.id === `${key}-0`) || (orderId && previous.orders[orderId])) return previous;
-    const added = inputs.map((input, index) => ({
-      ...input,
-      id: `${key}-${index}`,
-      totalCaffeineMg: input.labelCaffeineMg == null ? null : input.labelCaffeineMg * input.quantity,
-    }));
-    return {
-      items: [...previous.items, ...added],
-      orders: orderId && added[0] ? { ...previous.orders, [orderId]: added[0] } : previous.orders,
-    };
-  }),
-  removeOrder: orderId => set(previous => {
-    const record = previous.orders[orderId];
-    if (!record) return previous;
-    const orders = { ...previous.orders };
-    delete orders[orderId];
-    return { orders, items: previous.items.filter(item => item.id !== record.id) };
-  }),
-}));

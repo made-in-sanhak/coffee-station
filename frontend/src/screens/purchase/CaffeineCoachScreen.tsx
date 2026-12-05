@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { Bell, CalendarDays, ChevronRight, CircleHelp, Clock3, Coffee, Mic, Send, Sparkles } from 'lucide-react-native';
-import { Board, Button, Card, Chip, Notice, Screen, tokens } from '../../app/ui';
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import Svg, { Defs, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
+import {
+  Bell, Bot, Calendar, Camera, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, Coffee,
+  Flashlight, Info, Mic, Moon, Send, Settings, Share2, type LucideIcon,
+} from 'lucide-react-native';
+import { Board, Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { coachAlerts, coachAnswer, coachDay, coachReport } from '../../api/mocks/caffeineCoach';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { env } from '../../utils/env';
 
-const { radius, space } = tokens;
 const modes = {
   report: '11월 카페인 리포트',
   chat: '카페인 코치',
@@ -15,7 +18,19 @@ const modes = {
   settings: '카페인 코치 설정',
 } as const;
 type CoachRoute = RootStackScreenProps<'CaffeineCoach'>;
+type CoachNavigation = CoachRoute['navigation'];
 type CoachView = keyof typeof modes;
+type CoachProps = { navigation: CoachNavigation; open: (mode: CoachView) => void };
+
+// 리포트 그래프: 1mg = 0.24dp, 기준선은 400mg 높이
+const barScale = 0.24;
+const chartHeight = 116;
+const referenceBottom = coachDay.reference * barScale;
+const remains = coachDay.reference - coachDay.consumed;
+// 내 하루 기준 슬라이더 (200~400mg, 25mg 단위)
+const limitMin = 200;
+const limitMax = 400;
+const limitStep = 25;
 
 export default function CaffeineCoachScreen({ navigation, route }: CoachRoute) {
   const view = route.params?.view ?? 'report';
@@ -24,63 +39,117 @@ export default function CaffeineCoachScreen({ navigation, route }: CoachRoute) {
   if (!env.useMockApi) {
     return <Screen title={modes[view]} navigation={navigation}><Notice>카페인 코치는 준비 중이에요.</Notice></Screen>;
   }
+  if (view === 'chat') return <Chat navigation={navigation} open={go} />;
+  if (view === 'notifications') return <Notifications navigation={navigation} />;
+  if (view === 'settings') return <CoachSettings navigation={navigation} />;
+  return <Report navigation={navigation} open={go} />;
+}
 
+function HeaderIcon({ label, Icon, onPress }: { label: string; Icon: LucideIcon; onPress: () => void }) {
   return (
-    <Screen title={modes[view]} navigation={navigation} headerTone={view === 'notifications' ? 'dark' : undefined}>
-      {view === 'report' && <Report open={go} />}
-      {view === 'chat' && <Chat open={go} onRecommend={() => navigation.navigate('Recommend')} />}
-      {view === 'notifications' && <Notifications />}
-      {view === 'settings' && <CoachSettings />}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress} style={s.headerIcon}>
+      <Icon size={20} color={tokens.ink} />
+    </Pressable>
+  );
+}
+
+function CoachChip({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={s.chip}>
+      <Text style={s.chipLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+// 22-3 월간 리포트
+function Report({ navigation, open }: CoachProps) {
+  const { amounts, average, month, recordedDays, today, updated } = coachReport;
+  const overDays = amounts.filter(value => value > coachDay.reference).length;
+  const analyses = [
+    { Icon: Calendar, tone: s.iconRed, color: tokens.sale, title: '기준을 넘은 3일이 모두 월요일이에요', note: '2일 420mg · 9일 450mg · 23일 410mg' },
+    { Icon: Clock, tone: s.iconAmber, color: tokens.amberInk, title: '오후 2~4시에 가장 많이 마셔요', note: '오후 기록이 이 시간대에 몰려 있어요' },
+    { Icon: CircleHelp, tone: s.iconPale, color: tokens.textSecondary, title: '함량 미확인 4건은 계산에서 빠졌어요', note: '제품 표기를 넣으면 리포트가 더 정확해져요' },
+    { Icon: Moon, tone: s.iconGreen, color: tokens.green, title: '다음 주 월요일엔 두 번째 잔부터 디카페인을 추천할게요', note: '' },
+  ];
+  const share = () => {
+    Share.share({
+      message: `${month} 카페인 리포트 (시연용)\n하루 평균 ${average}mg · 기록한 ${recordedDays}일\n기준 ${coachDay.reference}mg을 넘은 날 ${overDays}일`,
+    }).catch(() => undefined);
+  };
+  return (
+    <Screen title={modes.report} navigation={navigation} contentStyle={s.reportContent}
+      headerRight={<HeaderIcon label="리포트 공유" Icon={Share2} onPress={share} />}>
+      <Board style={s.reportBoard}>
+        <View style={s.stats}>
+          <View>
+            <Text style={s.statLabel}>하루 평균 · 기록한 {recordedDays}일</Text>
+            <View style={s.statValue}>
+              <Text style={s.average}>{average}</Text>
+              <Text style={s.averageUnit}>mg</Text>
+            </View>
+          </View>
+          <View style={s.statRight}>
+            <Text style={s.statLabel}>기준을 넘은 날</Text>
+            <View style={[s.statValue, s.overValue]}>
+              <Text style={s.overDays}>{overDays}</Text>
+              <Text style={s.overUnit}>일</Text>
+            </View>
+          </View>
+        </View>
+        <View style={s.chart} accessible accessibilityLabel={`${month} 일별 카페인 섭취량. ${coachDay.reference}mg 기준선.`}>
+          {amounts.map((value, index) => (
+            <View key={index} style={[
+              s.bar,
+              value ? { height: Math.min(chartHeight, value * barScale) } : s.emptyBar,
+              value > coachDay.reference ? s.barOver : index + 1 === today ? s.barToday : value ? s.barNormal : null,
+            ]} />
+          ))}
+          <View pointerEvents="none" style={s.referenceLine}>
+            <Svg width="100%" height={2}>
+              <Line x1="0" y1="1" x2="100%" y2="1" stroke={tokens.onDarkStrong} strokeWidth={2} strokeDasharray="6 4" />
+            </Svg>
+          </View>
+          <Text style={s.referenceLabel}>{coachDay.reference}mg</Text>
+        </View>
+        <View style={s.axis}>
+          <Text style={s.axisLabel}>1일</Text>
+          <Text style={[s.axisLabel, s.axisMiddle]}>15일</Text>
+          <Text style={s.axisLabel}>{amounts.length}일</Text>
+        </View>
+      </Board>
+      <View style={s.analysisHead}>
+        <Text style={s.heading}>카페인 코치 분석</Text>
+        <Text style={s.updated}>{updated} 업데이트</Text>
+      </View>
+      {analyses.map(({ Icon, tone, color, title, note }) => (
+        <View key={title} style={s.analysis}>
+          <View style={[s.analysisIcon, tone]}><Icon size={18} color={color} /></View>
+          <View style={s.grow}>
+            <Text style={s.analysisTitle}>{title}</Text>
+            {!!note && <Text style={s.analysisNote}>{note}</Text>}
+          </View>
+        </View>
+      ))}
+      <View style={s.reportInfo}>
+        <Info size={16} color={tokens.muted} />
+        <Text style={s.infoText}>분석 숫자는 서버가 기록으로 계산하고, AI는 문장만 다듬어요</Text>
+      </View>
+      <Text style={s.demo}>시연용 섭취 기록과 코치 분석이에요.</Text>
+      <View style={s.chips}>
+        <CoachChip label="코치에게 물어보기" onPress={() => open('chat')} />
+        <CoachChip label="알림 미리보기" onPress={() => open('notifications')} />
+        <CoachChip label="코치 설정" onPress={() => open('settings')} />
+      </View>
     </Screen>
   );
 }
 
-function Report({ open }: { open: (mode: CoachView) => void }) {
-  const analyses = [
-    { Icon: CalendarDays, title: '기준을 넘은 3일이 모두 월요일이에요', note: '2일 420mg · 9일 450mg · 23일 410mg' },
-    { Icon: Clock3, title: '오후 2~4시에 가장 많이 마셔요', note: '오후 기록이 이 시간대에 몰려 있어요' },
-    { Icon: CircleHelp, title: '함량 미확인 4건은 계산에서 빠졌어요', note: '제품 표기를 넣으면 리포트가 더 정확해져요' },
-    { Icon: Sparkles, title: '다음 주 월요일엔 두 번째 잔부터 디카페인을 추천할게요', note: '' },
-  ];
-  return (
-    <>
-      <Board>
-        <View style={s.row}>
-          <View><Text style={s.light}>하루 평균 · 기록한 {coachReport.recordedDays}일</Text><Text style={s.amount}>{coachReport.average}<Text style={s.unit}> mg</Text></Text></View>
-          <View><Text style={s.light}>기준을 넘은 날</Text><Text style={[s.amount, s.over]}>{coachReport.amounts.filter(value => value > coachDay.reference).length}<Text style={s.unit}> 일</Text></Text></View>
-        </View>
-        <View style={s.chart} accessible accessibilityLabel="11월 일별 카페인 섭취량. 400mg 기준선.">
-          <View style={s.reference}><Text style={s.refLabel}>400mg</Text></View>
-          {coachReport.amounts.map((value, index) => <View key={index} style={[s.bar, {
-            height: Math.max(3, value / 4),
-            backgroundColor: value > coachDay.reference ? tokens.chartRed : value ? tokens.onDarkFaint : tokens.onDarkFill,
-          }]} />)}
-        </View>
-        <View style={s.row}><Text style={s.light}>1일</Text><Text style={s.light}>15일</Text><Text style={s.light}>30일</Text></View>
-      </Board>
-      <View style={s.row}><Text style={s.heading}>카페인 코치 분석</Text><Text style={s.meta}>{coachReport.updated} 업데이트</Text></View>
-      {analyses.map(({ Icon, title, note }) => (
-        <Card key={title} style={s.analysis}>
-          <View style={s.icon}><Icon size={20} color={tokens.green} /></View>
-          <View style={s.grow}><Text style={s.label}>{title}</Text>{!!note && <Text style={s.meta}>{note}</Text>}</View>
-        </Card>
-      ))}
-      <Text style={s.meta}>시연용 섭취 기록과 코치 분석이에요.</Text>
-      <View style={s.chips}>
-        <Chip label="코치에게 물어보기" onPress={() => open('chat')} />
-        <Chip label="알림 미리보기" onPress={() => open('notifications')} />
-        <Chip label="코치 설정" onPress={() => open('settings')} />
-      </View>
-    </>
-  );
-}
-
-function Chat({ open, onRecommend }: { open: (mode: CoachView) => void; onRecommend: () => void }) {
+// 22-4 코치 대화
+function Chat({ navigation, open }: CoachProps) {
   const [message, setMessage] = useState('');
   const [turns, setTurns] = useState<Array<{ question: string; answer: string }>>([]);
   const [feedback, setFeedback] = useState('');
   const [listening, setListening] = useState(false);
-  const remains = coachDay.reference - coachDay.consumed;
   function send(question: string) {
     if (!question.trim()) return;
     setTurns(previous => [...previous, { question: question.trim(), answer: coachAnswer(question) }]);
@@ -94,157 +163,389 @@ function Chat({ open, onRecommend }: { open: (mode: CoachView) => void; onRecomm
     finally { setListening(false); }
   }
   return (
-    <>
-      <View style={s.row}><Text style={s.label}>오늘 {coachDay.consumed}mg</Text><Text style={s.green}>여유 {remains}mg</Text></View>
-      <View style={s.meter}><View style={[s.meterFill, { width: `${coachDay.consumed / coachDay.reference * 100}%` }]} /></View>
-      <Text style={[s.meta, s.center]}>시연 대화 · 오늘 14:52</Text>
-      <Text style={s.question}>지금 커피 한 잔 더 마셔도 돼?</Text>
-      <View style={s.chatRow}>
-        <View style={s.icon}><Sparkles size={20} color={tokens.green} /></View>
-        <Card style={s.answer}>
-          <Text style={s.copy}>오늘 225mg 마셨어요. 기준 400mg까지 175mg 남았어요.</Text>
-          {[{ size: 'R', value: 150 }, { size: 'L', value: 200 }].map(({ size, value }) => (
-            <View key={size} style={[s.row, s.option, value > remains && s.optionHigh]}>
-              <Coffee size={18} color={tokens.green} />
-              <Text style={[s.label, s.grow]}>아메리카노 {size}</Text>
-              <Text style={[s.number, value > remains && s.over]}>{value} → {coachDay.consumed + value}mg</Text>
-            </View>
-          ))}
-          <Text style={s.copy}>오후 2시 이후엔 평소 섭취가 몰리니, 두 번째 잔은 디카페인도 생각해 보세요.</Text>
-        </Card>
-      </View>
-      {turns.map(({ question, answer }, index) => <React.Fragment key={index}>
-        <Text style={s.question}>{question}</Text><Card style={s.answer}><Text style={s.copy}>{answer}</Text></Card>
-      </React.Fragment>)}
-      <View style={s.chips}>
-        <Chip label="근처 디카페인 카페" onPress={onRecommend} />
-        <Chip label="내일 아침엔?" onPress={() => send('내일 아침엔?')} />
-        <Chip label="이번 주 리포트" onPress={() => open('report')} />
-      </View>
-      <View style={s.chatRow}>
-        <View style={[s.composer, s.grow]}>
-          <TextInput accessibilityLabel="코치에게 물어보세요" placeholder="코치에게 물어보세요" maxLength={200}
-            placeholderTextColor={tokens.textFaint} style={s.input} value={message} onChangeText={setMessage} onSubmitEditing={() => send(message)} />
-          <Pressable accessibilityRole="button" accessibilityLabel="음성 입력" disabled={listening} onPress={voice} hitSlop={8}>
-            <Mic size={20} color={tokens.ink} />
+    <Screen title={modes.chat} navigation={navigation} contentStyle={s.chatContent}
+      headerRight={<HeaderIcon label="카페인 코치 설정" Icon={Settings} onPress={() => open('settings')} />}
+      footer={(
+        <View style={s.composerBar}>
+          <View style={s.composer}>
+            <TextInput accessibilityLabel="코치에게 물어보세요" placeholder="코치에게 물어보세요" maxLength={200}
+              placeholderTextColor={tokens.textFaint} style={s.input} value={message} onChangeText={setMessage} onSubmitEditing={() => send(message)} />
+            <Pressable accessibilityRole="button" accessibilityLabel="음성 입력" disabled={listening} onPress={voice} hitSlop={8}>
+              <Mic size={20} color={tokens.ink} />
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="보내기" style={s.send} disabled={!message.trim()} onPress={() => send(message)}>
+            <Send size={20} color={tokens.white} />
           </Pressable>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="보내기" style={s.send} disabled={!message.trim()} onPress={() => send(message)}>
-          <Send size={20} color={tokens.white} />
-        </Pressable>
+      )}>
+      <View style={s.meterRow}>
+        <Text style={s.meterText}>오늘 <Text style={s.meterNumber}>{coachDay.consumed}</Text>mg</Text>
+        <View style={s.meterTrack}><View style={s.meterFill} /></View>
+        <Text style={[s.meterText, s.meterGreen]}>여유 <Text style={s.meterNumber}>{remains}</Text>mg</Text>
       </View>
-      {!!feedback && <Notice>{feedback}</Notice>}
-    </>
+      <Text style={s.chatStamp}>시연 대화 · 오늘 14:52</Text>
+      <View style={[s.question, s.questionFirst]}><Text style={s.questionText}>지금 커피 한 잔 더 마셔도 돼?</Text></View>
+      <View style={s.botRow}>
+        <View style={s.avatar}><Bot size={18} color={tokens.deal} /></View>
+        <View style={s.thread}>
+          <View style={s.answer}>
+            <Text style={s.answerText}>
+              오늘 {coachDay.consumed}mg 마셨어요. 기준 {coachDay.reference}mg까지 {remains}mg 남아서 <Text style={s.answerStrong}>아메리카노 R 한 잔(150mg)</Text>까지는 괜찮아요.
+            </Text>
+            <View style={s.compare}>
+              {[{ size: 'R', value: 150 }, { size: 'L', value: 200 }].map(({ size, value }) => {
+                const over = value > remains;
+                const Mark = over ? CircleAlert : CircleCheck;
+                return (
+                  <View key={size} style={[s.compareRow, over ? s.compareOver : s.compareOk]}>
+                    <Mark size={18} color={over ? tokens.sale : tokens.green} />
+                    <Text style={s.compareName}>아메리카노 {size}</Text>
+                    <Text style={[s.compareValue, over && s.compareValueOver]}>{value} <Text style={s.compareArrow}>→</Text> {coachDay.consumed + value}mg</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+          <View style={s.answer}>
+            <Text style={s.answerText}>오후 2시 이후엔 평소 섭취가 몰리니, 두 번째 잔은 디카페인도 생각해 보세요.</Text>
+          </View>
+          {turns.map(({ question, answer }, index) => (
+            <React.Fragment key={index}>
+              <View style={s.question}><Text style={s.questionText}>{question}</Text></View>
+              <View style={s.answer}><Text style={s.answerText}>{answer}</Text></View>
+            </React.Fragment>
+          ))}
+          <View style={s.chatChips}>
+            <CoachChip label="근처 디카페인 카페" onPress={() => navigation.navigate('Recommend')} />
+            <CoachChip label="내일 아침엔?" onPress={() => send('내일 아침엔?')} />
+            <CoachChip label="이번 주 리포트" onPress={() => open('report')} />
+          </View>
+        </View>
+      </View>
+      {!!feedback && <View style={s.feedback}><Notice>{feedback}</Notice></View>}
+    </Screen>
   );
 }
 
-function Notifications() {
+// 22-5 잠금화면 알림 미리보기
+function Notifications({ navigation }: { navigation: CoachNavigation }) {
   const [recorded, setRecorded] = useState<'yes' | 'no' | null>(null);
   const notices = [
-    { time: '지금', title: '오늘 225mg 마셨어요', body: '기준까지 175mg 남았어요. 아메리카노 R 한 잔은 150mg이에요.' },
+    { time: '지금', title: `오늘 ${coachDay.consumed}mg 마셨어요`, body: `기준까지 ${remains}mg 남았어요. 아메리카노 R 한 잔(150mg)까지는 괜찮아요.` },
     { time: '오전 10:10', title: '아침 커피, 기록할까요?', body: '주말 이 시간에 자주 마셨어요.' },
     { time: '어제 17:20', title: '설정한 시각 이후 커피예요', body: '오후 5시 이후 기록이에요. 다음엔 디카페인 어때요?' },
-    { time: '월 09:00', title: '지난주 리포트가 도착했어요', body: '하루 평균 198mg · 기준을 넘은 날 1일 (월요일)' },
   ];
   return (
-    <View style={s.lock}>
-      <Text style={[s.light, s.center]}>11월 29일 일요일</Text>
-      <Text style={s.clock}>14:52</Text>
-      {notices.map(({ time, title, body }, index) => (
-        <View key={title} style={s.notification}>
-          <View style={s.row}><Coffee size={16} color={tokens.deal} /><Text style={[s.light, s.grow]}>커피 주유소 · 카페인 코치</Text><Text style={s.light}>{time}</Text></View>
-          <Text style={s.notificationTitle}>{title}</Text><Text style={s.light}>{body}</Text>
-          {index === 1 && (recorded ? <Text style={s.light}>{recorded === 'yes' ? '시연 기록을 남겼어요' : '이번 알림을 닫았어요'}</Text> :
-            <View style={s.chips}>
-              <Button variant="soft" label="마셨어요" onPress={() => setRecorded('yes')} style={s.grow} />
-              <Button variant="soft" label="안 마셨어요" onPress={() => setRecorded('no')} style={s.grow} />
-            </View>)}
+    <Screen navigation={navigation} header={false} headerTone="dark" surface="dark" scroll={false} contentStyle={s.lockContent}>
+      <View style={s.lock}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <RadialGradient id="coach-lock" cx="30.4%" cy="20.5%" rx="89.3%" ry="60.2%" fx="30.4%" fy="20.5%">
+                <Stop offset="0" stopColor={tokens.caffeine.lockGlow} />
+                <Stop offset="0.55" stopColor={tokens.board} />
+                <Stop offset="1" stopColor={tokens.coachDark} />
+              </RadialGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#coach-lock)" />
+          </Svg>
         </View>
-      ))}
-    </View>
+        <ScrollView contentContainerStyle={s.lockBody}>
+          <Text style={s.lockDate}>11월 29일 일요일</Text>
+          <Text style={s.lockClock}>14:52</Text>
+          <View style={s.lockList}>
+            {notices.map(({ time, title, body }, index) => (
+              <View key={title} style={s.noti}>
+                <View style={s.notiHead}>
+                  <View style={s.notiLogo}><Coffee size={16} strokeWidth={2.5} color={tokens.ink} /></View>
+                  <Text style={s.notiApp}>커피 주유소 · 카페인 코치</Text>
+                  <Text style={s.notiTime}>{time}</Text>
+                </View>
+                <Text style={s.notiTitle}>{title}</Text>
+                <Text style={s.notiBody}>{body}</Text>
+                {index === 1 && (recorded ? (
+                  <Text style={s.notiResult}>{recorded === 'yes' ? '시연 기록을 남겼어요' : '이번 알림을 닫았어요'}</Text>
+                ) : (
+                  <View style={s.notiActions}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="마셨어요" onPress={() => setRecorded('yes')} style={s.notiButton}>
+                      <Text style={s.notiButtonLabel}>마셨어요</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" accessibilityLabel="안 마셨어요" onPress={() => setRecorded('no')} style={[s.notiButton, s.notiButtonQuiet]}>
+                      <Text style={[s.notiButtonLabel, s.notiButtonLabelLight]}>안 마셨어요</Text>
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            ))}
+            <View style={[s.noti, s.folded]}>
+              <Text style={s.foldedTitle}>월 09:00 · 지난주 리포트가 도착했어요</Text>
+              <Text style={s.foldedBody}>하루 평균 198mg · 기준을 넘은 날 1일 (월요일)</Text>
+            </View>
+          </View>
+          <View style={s.lockFoot}>
+            <View style={s.lockRing} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Flashlight size={20} color={tokens.white} />
+            </View>
+            <Text style={s.lockHint}>알림 미리보기 · 시연</Text>
+            <View style={s.lockRing} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Camera size={20} color={tokens.white} />
+            </View>
+          </View>
+        </ScrollView>
+        <Pressable accessibilityRole="button" accessibilityLabel="이전 화면" hitSlop={12} style={s.lockBack}
+          onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}>
+          <ChevronLeft size={24} color={tokens.white} />
+        </Pressable>
+      </View>
+    </Screen>
   );
 }
 
-function CoachSettings() {
-  const [limit, setLimit] = useState(400);
+function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} hitSlop={8}
+      onPress={() => onChange(!value)} style={[s.toggle, value && s.toggleOn]}>
+      <View style={[s.knob, value && s.knobOn]} />
+    </Pressable>
+  );
+}
+
+// 22-6 코치 설정
+function CoachSettings({ navigation }: { navigation: CoachNavigation }) {
+  const [limit, setLimit] = useState(limitMax);
   const [alerts, setAlerts] = useState(coachAlerts.map(() => true));
   const [quiet, setQuiet] = useState(true);
-  function adjust(value: number) { setLimit(Math.max(200, Math.min(400, value))); }
+  const [trackWidth, setTrackWidth] = useState(0);
+  const ratio = (limit - limitMin) / (limitMax - limitMin);
+  function adjust(value: number) {
+    setLimit(Math.max(limitMin, Math.min(limitMax, Math.round(value / limitStep) * limitStep)));
+  }
+  function drag(x: number) {
+    if (trackWidth > 0) adjust(limitMin + x / trackWidth * (limitMax - limitMin));
+  }
   return (
-    <>
-      <Card>
-        <View style={s.row}><Text style={s.heading}>내 하루 기준</Text><Text style={s.number}>{limit} mg</Text></View>
-        <View style={s.meter} accessible accessibilityRole="adjustable" accessibilityLabel="내 하루 기준"
-          accessibilityValue={{ min: 200, max: 400, now: limit, text: `${limit}mg` }}
+    <Screen title={modes.settings} navigation={navigation} contentStyle={s.settingsContent}>
+      <View style={s.limitCard}>
+        <View style={s.limitHead}>
+          <Text style={s.limitTitle}>내 하루 기준</Text>
+          <View style={s.limitValue}>
+            <Text style={s.limitNumber}>{limit}</Text>
+            <Text style={s.limitUnit}>mg</Text>
+          </View>
+        </View>
+        <View style={s.slider} onLayout={event => setTrackWidth(event.nativeEvent.layout.width)}
+          accessible accessibilityRole="adjustable" accessibilityLabel="내 하루 기준"
+          accessibilityValue={{ min: limitMin, max: limitMax, now: limit, text: `${limit}mg` }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={({ nativeEvent }) => adjust(limit + (nativeEvent.actionName === 'increment' ? 25 : -25))}>
-          <View style={[s.meterFill, { width: `${(limit - 200) / 2}%` }]} />
-          <View style={[s.thumb, { left: `${(limit - 200) / 2}%` }]} />
+          onAccessibilityAction={({ nativeEvent }) => adjust(limit + (nativeEvent.actionName === 'increment' ? limitStep : -limitStep))}
+          onStartShouldSetResponder={() => true}
+          onMoveShouldSetResponder={() => true}
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={event => drag(event.nativeEvent.locationX)}
+          onResponderMove={event => drag(event.nativeEvent.locationX)}>
+          <View pointerEvents="none" style={s.sliderTrack}>
+            <View style={[s.sliderFill, { width: `${ratio * 100}%` }]} />
+          </View>
+          <View pointerEvents="none" style={[s.sliderThumb, { left: `${ratio * 100}%` }]} />
         </View>
-        <View style={s.row}>
-          {[200, 300, 400].map(value => <Pressable key={value} accessibilityRole="button" onPress={() => adjust(value)} hitSlop={8}>
-            <Text style={value === limit ? s.green : s.meta}>{value}{value === 400 ? ' · 식약처 권고' : ''}</Text>
-          </Pressable>)}
+        <View style={s.scale}>
+          {[200, 300, 400].map(value => (
+            <Pressable key={value} accessibilityRole="button" onPress={() => adjust(value)} hitSlop={8}>
+              <Text style={[s.scaleLabel, value === limit && s.scaleOn]}>{value}{value === 400 ? ' · 식약처 권고' : ''}</Text>
+            </Pressable>
+          ))}
         </View>
-        <Text style={s.meta}>식약처 성인 하루 최대 권고량은 400mg이에요. 더 낮게 정하면 그 기준으로 알려 드려요.</Text>
-      </Card>
-      <Text style={s.heading}>알림</Text>
-      <Card style={s.settingCard}>
+        <Text style={s.limitNote}>식약처 성인 하루 최대 권고량은 400mg이에요. 더 낮게 정하면 그 기준으로 알려 드려요.</Text>
+      </View>
+      <Text style={[s.heading, s.alertHeading]}>알림</Text>
+      <View style={s.alertCard}>
         {coachAlerts.map(({ title, description }, index) => (
-          <View style={[s.row, s.setting]} key={title}>
-            <View style={s.grow}><Text style={s.label}>{title}</Text><Text style={s.meta}>{description}</Text></View>
-            <Switch accessibilityLabel={title} value={alerts[index]} trackColor={{ true: tokens.green, false: tokens.line }}
-              onValueChange={enabled => setAlerts(previous => previous.map((value, i) => index === i ? enabled : value))} />
+          <View key={title} style={[s.alertRow, index > 0 && s.alertDivider]}>
+            <View style={s.grow}>
+              <Text style={s.rowTitle}>{title}</Text>
+              <Text style={s.rowNote}>{description}</Text>
+            </View>
+            <Toggle label={title} value={alerts[index]}
+              onChange={enabled => setAlerts(previous => previous.map((value, i) => (index === i ? enabled : value)))} />
           </View>
         ))}
-      </Card>
-      <Pressable accessibilityRole="switch" accessibilityState={{ checked: quiet }} onPress={() => setQuiet(!quiet)} style={[s.row, s.composer]}>
-        <View style={s.grow}><Text style={s.label}>방해 금지 시간</Text><Text style={s.meta}>이 시간엔 알림을 보내지 않아요</Text></View>
-        <Text style={s.meta}>{quiet ? '밤 10시 ~ 아침 8시' : '꺼짐'}</Text><ChevronRight size={16} color={tokens.textSecondary} />
+      </View>
+      <Pressable accessibilityRole="switch" accessibilityState={{ checked: quiet }} onPress={() => setQuiet(!quiet)} style={s.quietCard}>
+        <View style={s.grow}>
+          <Text style={s.rowTitle}>방해 금지 시간</Text>
+          <Text style={s.rowNote}>이 시간엔 알림을 보내지 않아요</Text>
+        </View>
+        <Text style={s.quietValue}>{quiet ? '밤 10시 ~ 아침 8시' : '꺼짐'}</Text>
+        <ChevronRight size={16} color={tokens.textSecondary} />
       </Pressable>
-      <View style={[s.chips, s.notice]}><Bell size={18} color={tokens.green} /><Text style={s.green}>알림은 하루 최대 3번까지만 보내요</Text></View>
-      <Text style={s.meta}>시연용 설정이며 실제 알림을 보내지 않아요.</Text>
-    </>
+      <View style={s.bellNotice}>
+        <Bell size={18} color={tokens.caffeine.noticeInk} />
+        <Text style={s.bellText}>알림은 하루 최대 3번까지만 보내요</Text>
+      </View>
+      <Text style={s.demo}>시연용 설정이며 실제 알림을 보내지 않아요.</Text>
+    </Screen>
   );
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   grow: { flex: 1 },
-  light: { fontFamily: tokens.font, color: tokens.onDarkStrong, fontSize: 13, lineHeight: 19 },
-  amount: { fontFamily: tokens.fontNumbersStrong, fontSize: 48, color: tokens.deal },
-  unit: { fontFamily: tokens.font, fontWeight: '700', fontSize: 15 },
-  over: { color: tokens.chartRed },
-  chart: { height: 115, position: 'relative', flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
-  reference: { position: 'absolute', left: 0, right: 0, bottom: 100, borderTopWidth: 1, borderStyle: 'dashed', borderColor: tokens.onDarkStrong },
-  refLabel: { position: 'absolute', bottom: 3, right: 0, color: tokens.white, fontFamily: tokens.font, fontSize: 11 },
-  bar: { flex: 1, borderTopLeftRadius: 3, borderTopRightRadius: 3 },
-  heading: { color: tokens.ink, fontFamily: tokens.fontExtrabold, fontSize: 18 },
-  label: { color: tokens.ink, fontFamily: tokens.font, fontWeight: '700', fontSize: 15 },
-  meta: { color: tokens.muted, fontFamily: tokens.font, fontSize: 13, lineHeight: 19 },
-  copy: { color: tokens.ink, fontFamily: tokens.font, fontSize: 15, lineHeight: 23 },
-  center: { textAlign: 'center' },
-  analysis: { flexDirection: 'row', alignItems: 'center' },
-  icon: { width: 36, height: 36, borderRadius: 12, backgroundColor: tokens.greenLight, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
-  green: { color: tokens.green, fontFamily: tokens.font, fontWeight: '700', fontSize: 13 },
-  meter: { height: 8, borderRadius: 4, backgroundColor: tokens.line, marginVertical: space.sm },
-  meterFill: { height: '100%', borderRadius: 4, backgroundColor: tokens.green },
-  thumb: { position: 'absolute', top: -10, marginLeft: -14, width: 28, height: 28, borderRadius: 14, borderWidth: 7, borderColor: tokens.green, backgroundColor: tokens.white },
-  question: { alignSelf: 'flex-end', backgroundColor: tokens.ink, color: tokens.white, padding: space.card, borderRadius: radius.control, fontFamily: tokens.font, fontSize: 15 },
-  chatRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
-  answer: { flex: 1, borderWidth: 0 },
-  option: { backgroundColor: tokens.greenLight, borderRadius: radius.control, padding: space.sm },
-  optionHigh: { backgroundColor: tokens.errorBg },
-  number: { fontFamily: tokens.fontNumbers, fontSize: 18, color: tokens.ink },
-  composer: { minHeight: 50, flexDirection: 'row', gap: space.sm, alignItems: 'center', paddingHorizontal: space.card, paddingVertical: space.sm, borderRadius: radius.control, backgroundColor: tokens.white },
-  input: { flex: 1, color: tokens.ink, fontFamily: tokens.font, fontSize: 16, padding: 0 },
+  headerIcon: { width: 24, height: 24, alignItems: 'flex-start', justifyContent: 'center' },
+  heading: { fontFamily: tokens.fontExtrabold, fontSize: 18, lineHeight: 24.3, letterSpacing: -0.36, color: tokens.ink },
+  demo: { fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { height: 32, paddingHorizontal: 10.5, justifyContent: 'center', borderRadius: 16, borderWidth: 1.5, borderColor: tokens.line, backgroundColor: tokens.white },
+  chipLabel: { fontFamily: tokens.fontSemibold, fontSize: 13.5, lineHeight: 19.58, letterSpacing: -0.18, color: tokens.textSecondary },
+
+  // 22-3
+  reportContent: { paddingTop: 0, gap: 10 },
+  reportBoard: { paddingTop: 17, paddingBottom: 14.5, gap: 0 },
+  stats: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  statRight: { alignItems: 'flex-end' },
+  statLabel: { fontFamily: tokens.fontSemibold, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.onDarkMuted },
+  statValue: { marginTop: 6.8, flexDirection: 'row', alignItems: 'flex-end', gap: 13 },
+  overValue: { marginTop: 6.5, gap: 3 },
+  average: {
+    fontFamily: tokens.fontNumbersStrong, fontSize: 48, lineHeight: 44.16, letterSpacing: 0.48, color: tokens.deal, includeFontPadding: false,
+    textShadowColor: tokens.caffeine.dealGlow, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 22,
+  },
+  averageUnit: { marginBottom: -2.8, fontFamily: tokens.font, fontWeight: '700', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.deal },
+  overDays: { fontFamily: tokens.fontNumbersStrong, fontSize: 40, lineHeight: 36.8, letterSpacing: 0.4, color: tokens.chartRed, includeFontPadding: false },
+  overUnit: { marginBottom: -3.5, fontFamily: tokens.font, fontWeight: '700', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.chartRed },
+  chart: { height: chartHeight, marginTop: 23.7, flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
+  bar: { flex: 1, borderTopLeftRadius: 3, borderTopRightRadius: 3, borderBottomLeftRadius: 1, borderBottomRightRadius: 1 },
+  emptyBar: { height: 3.59, borderTopLeftRadius: 1.8, borderTopRightRadius: 1.8, backgroundColor: tokens.onDarkPanel },
+  barNormal: { backgroundColor: tokens.caffeine.bar },
+  barOver: { backgroundColor: tokens.chartRed },
+  barToday: { backgroundColor: tokens.deal },
+  referenceLine: { position: 'absolute', left: 0, right: 0, bottom: referenceBottom, height: 2 },
+  referenceLabel: {
+    position: 'absolute', right: 0, bottom: referenceBottom + 3.5,
+    fontFamily: tokens.font, fontWeight: '700', fontSize: 11, lineHeight: 15.95, letterSpacing: -0.18, color: tokens.onDarkStrong,
+  },
+  axis: { marginTop: 5.5, flexDirection: 'row', justifyContent: 'space-between' },
+  axisLabel: { fontFamily: tokens.font, fontSize: 11, lineHeight: 15.95, letterSpacing: -0.18, color: tokens.onDarkHint },
+  axisMiddle: { position: 'absolute', left: '48.3%', width: 40, marginLeft: -20, textAlign: 'center' },
+  analysisHead: { marginTop: 13.4, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  updated: { fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
+  analysis: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 15,
+    borderRadius: tokens.radius.card, backgroundColor: tokens.white,
+  },
+  analysisIcon: { width: 36, height: 36, marginTop: 1, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  iconRed: { backgroundColor: tokens.errorBg },
+  iconAmber: { backgroundColor: tokens.dealSoft },
+  iconPale: { backgroundColor: tokens.surfaceTint },
+  iconGreen: { backgroundColor: tokens.greenLight },
+  analysisTitle: { fontFamily: tokens.font, fontWeight: '700', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.ink },
+  analysisNote: { marginTop: 2, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
+  reportInfo: { marginTop: 1.6, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  infoText: { flex: 1, fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
+
+  // 22-4
+  chatContent: { paddingTop: 0, gap: 0 },
+  meterRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  meterText: { fontFamily: tokens.font, fontWeight: '700', fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.ink },
+  meterNumber: { fontFamily: tokens.fontNumbers, fontWeight: 'normal', fontSize: 18, letterSpacing: 0 },
+  meterGreen: { color: tokens.green },
+  meterTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: tokens.surfaceTint, overflow: 'hidden' },
+  meterFill: { width: `${Math.min(100, coachDay.consumed / coachDay.reference * 100)}%`, height: 8, borderRadius: 4, backgroundColor: tokens.ink },
+  chatStamp: { marginTop: 18.5, textAlign: 'center', fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
+  question: {
+    alignSelf: 'flex-end', maxWidth: 290, paddingHorizontal: 15, paddingTop: 11.4, paddingBottom: 12.6, backgroundColor: tokens.ink,
+    borderTopLeftRadius: 20, borderTopRightRadius: 20, borderBottomRightRadius: 6, borderBottomLeftRadius: 20,
+  },
+  questionFirst: { marginTop: 10.4 },
+  questionText: { fontFamily: tokens.font, fontSize: 15, lineHeight: 23.25, letterSpacing: -0.18, color: tokens.white },
+  botRow: { marginTop: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.board },
+  thread: { flex: 1, gap: 10 },
+  answer: {
+    alignSelf: 'flex-start', maxWidth: 290, paddingHorizontal: 15, paddingTop: 11.4, paddingBottom: 12, backgroundColor: tokens.white,
+    borderTopLeftRadius: 20, borderTopRightRadius: 20, borderBottomRightRadius: 20, borderBottomLeftRadius: 6,
+  },
+  answerText: { fontFamily: tokens.font, fontSize: 15, lineHeight: 23.25, letterSpacing: -0.18, color: tokens.ink },
+  answerStrong: { fontWeight: '700' },
+  compare: { marginTop: 10.6, borderRadius: 14, borderWidth: 1, borderColor: tokens.line, overflow: 'hidden' },
+  compareRow: { minHeight: 43.7, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11 },
+  compareOk: { backgroundColor: tokens.greenLight },
+  compareOver: { backgroundColor: tokens.errorBg },
+  compareName: { flex: 1, fontFamily: tokens.font, fontWeight: '700', fontSize: 14, lineHeight: 21.7, letterSpacing: -0.18, color: tokens.ink },
+  compareValue: { fontFamily: tokens.fontNumbers, fontSize: 16, lineHeight: 20, color: tokens.ink },
+  compareValueOver: { color: tokens.sale },
+  compareArrow: { fontFamily: tokens.font, fontWeight: '700' },
+  chatChips: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  feedback: { marginTop: 14 },
+  composerBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingVertical: 10, backgroundColor: tokens.bg },
+  composer: { flex: 1, height: 50, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 16, backgroundColor: tokens.white },
+  input: { flex: 1, padding: 0, fontFamily: tokens.fontMedium, fontSize: 16, letterSpacing: -0.18, color: tokens.ink },
   send: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.ink },
-  lock: { minHeight: 620, backgroundColor: tokens.coachDark, marginHorizontal: -space.page, marginVertical: -space.sm, paddingHorizontal: space.md, paddingVertical: space.wide, gap: space.sm },
-  clock: { color: tokens.white, textAlign: 'center', fontFamily: tokens.font, fontWeight: '700', fontSize: 80, letterSpacing: -3.4 },
-  notification: { backgroundColor: tokens.onDarkCard, padding: space.md, gap: space.xs, borderRadius: radius.board },
-  notificationTitle: { fontFamily: tokens.fontExtrabold, color: tokens.white, fontSize: 15 },
-  settingCard: { paddingVertical: 0, gap: 0 },
-  setting: { minHeight: 70, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.line },
-  notice: { backgroundColor: tokens.greenLight, padding: space.card, borderRadius: radius.control },
+
+  // 22-5
+  lockContent: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },
+  lock: { flex: 1, overflow: 'hidden', backgroundColor: tokens.coachDark },
+  lockBody: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 21.5, paddingBottom: 10 },
+  lockBack: { position: 'absolute', top: 16, left: 16 },
+  lockDate: { textAlign: 'center', fontFamily: tokens.fontSemibold, fontSize: 18, lineHeight: 26.1, letterSpacing: -0.18, color: tokens.white, opacity: 0.8 },
+  lockClock: { textAlign: 'center', fontFamily: tokens.font, fontWeight: '700', fontSize: 86, lineHeight: 86, letterSpacing: -3.44, color: tokens.white, includeFontPadding: false },
+  lockList: { marginTop: 28.5, gap: 8 },
+  noti: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 22, backgroundColor: tokens.onDarkCard },
+  notiHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  notiLogo: { width: 20, height: 20, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.deal },
+  notiApp: { flex: 1, fontFamily: tokens.fontSemibold, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18, color: tokens.onDarkStrong },
+  notiTime: { fontFamily: tokens.font, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18, color: tokens.onDarkStrong },
+  notiTitle: { marginTop: 5.1, fontFamily: tokens.fontExtrabold, fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.white },
+  notiBody: { marginTop: 2.7, fontFamily: tokens.font, fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18, color: tokens.white, opacity: 0.85 },
+  notiResult: { marginTop: 10, fontFamily: tokens.fontSemibold, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.white, opacity: 0.85 },
+  notiActions: { marginTop: 10, flexDirection: 'row', gap: 8 },
+  notiButton: { flex: 1, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.caffeine.lockButton },
+  notiButtonQuiet: { backgroundColor: tokens.caffeine.lockButtonQuiet },
+  notiButtonLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 14, lineHeight: 20.3, letterSpacing: -0.28, color: tokens.ink },
+  notiButtonLabelLight: { color: tokens.white },
+  folded: { paddingTop: 9.3, paddingBottom: 11, opacity: 0.7 },
+  foldedTitle: { fontFamily: tokens.fontSemibold, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18, color: tokens.white },
+  foldedBody: { marginTop: 1.8, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.white },
+  lockFoot: { marginTop: 'auto', paddingTop: 24, paddingHorizontal: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lockRing: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.onDarkCard },
+  lockHint: { fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.onDarkHint },
+
+  // 22-6
+  settingsContent: { paddingTop: 0, gap: 10 },
+  limitCard: { padding: 18, borderRadius: tokens.radius.card, backgroundColor: tokens.white },
+  limitHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  limitTitle: { marginBottom: -2.1, fontFamily: tokens.fontExtrabold, fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18, color: tokens.ink },
+  limitValue: { flexDirection: 'row', alignItems: 'flex-end', gap: 7 },
+  limitNumber: { fontFamily: tokens.fontNumbersStrong, fontSize: 40, lineHeight: 40, color: tokens.ink, includeFontPadding: false },
+  limitUnit: { marginBottom: -1.9, fontFamily: tokens.font, fontWeight: '700', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.ink },
+  slider: { height: 28, marginTop: 8.75, justifyContent: 'center' },
+  sliderTrack: { height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: tokens.line },
+  sliderFill: { height: 8, borderRadius: 4, backgroundColor: tokens.green },
+  sliderThumb: {
+    position: 'absolute', top: 0, width: 28, height: 28, marginLeft: -14, borderRadius: 14, borderWidth: 7, borderColor: tokens.green,
+    backgroundColor: tokens.white, boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 4, color: tokens.caffeine.knobShadow }],
+  },
+  scale: { flexDirection: 'row', justifyContent: 'space-between' },
+  scaleLabel: { fontFamily: tokens.fontSemibold, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
+  scaleOn: { fontFamily: tokens.fontExtrabold, color: tokens.green },
+  limitNote: { marginTop: 9.5, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
+  alertHeading: { marginTop: 13.4 },
+  alertCard: { paddingHorizontal: 16, paddingVertical: 2, borderRadius: tokens.radius.card, backgroundColor: tokens.white },
+  alertRow: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  alertDivider: { borderTopWidth: 1, borderTopColor: tokens.surfaceTint },
+  rowTitle: { fontFamily: tokens.font, fontWeight: '700', fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18, color: tokens.ink },
+  rowNote: { marginTop: -0.8, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
+  toggle: { width: 48, height: 30, padding: 3, borderRadius: 15, justifyContent: 'center', backgroundColor: tokens.line },
+  toggleOn: { backgroundColor: tokens.green },
+  knob: {
+    width: 24, height: 24, borderRadius: 12, backgroundColor: tokens.white,
+    boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 3, color: tokens.caffeine.knobShadow }],
+  },
+  knobOn: { alignSelf: 'flex-end' },
+  quietCard: { minHeight: 74, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, borderRadius: tokens.radius.card, backgroundColor: tokens.white },
+  quietValue: { marginLeft: 8, fontFamily: tokens.font, fontWeight: '700', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.textSecondary },
+  bellNotice: {
+    marginTop: 2, minHeight: 49, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 14,
+    borderRadius: tokens.radius.control, backgroundColor: tokens.greenLight,
+  },
+  bellText: { flex: 1, fontFamily: tokens.font, fontSize: 14, lineHeight: 21, letterSpacing: -0.18, color: tokens.caffeine.noticeInk },
 });

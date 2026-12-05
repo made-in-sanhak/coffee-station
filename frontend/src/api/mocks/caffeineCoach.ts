@@ -2,6 +2,8 @@ export const coachDay = { consumed: 225, reference: 400 };
 export const coachReport = {
   month: '11월',
   updated: '11.29',
+  // 시연 리포트의 오늘(11월 29일). 그래프에서 이 날 막대만 노랗게 칠한다.
+  today: 29,
   average: 226,
   recordedDays: 22,
   amounts: [0, 420, 180, 210, 150, 260, 0, 0, 450, 200, 160, 230, 190, 0, 0, 380, 150, 210, 140, 240, 0, 90, 410, 175, 150, 200, 160, 0, 225, 0],

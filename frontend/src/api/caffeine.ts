@@ -45,5 +45,8 @@ export const previewIntakes = (message: string) =>
 export const saveIntakes = (idempotencyKey: string, items: IntakeInput[]) =>
   api.post<Intake[]>(path + '/intakes/batch', { idempotencyKey, items });
 
+export const deleteIntake = (intakeId: string) =>
+  api.delete<null>(`${path}/intakes/${encodeURIComponent(intakeId)}`);
+
 export const assessMenuCaffeine = (menuId: string) =>
   api.get<CaffeineAssessment>(path + '/assessment', { menuId });

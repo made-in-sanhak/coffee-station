@@ -152,6 +152,13 @@ export const tokens = {
     lockGlow: '#1E5A45',
     noticeInk: '#0D3B2D',
     shadow: '#000000',
+    // 큰 숫자 둘레의 은은한 빛, 리포트 막대, 잠금화면 알림 버튼, 스위치 손잡이 그림자
+    dealGlow: 'rgba(255,178,30,0.35)',
+    whiteGlow: 'rgba(255,255,255,0.2)',
+    bar: 'rgba(255,255,255,0.32)',
+    lockButton: 'rgba(255,255,255,0.9)',
+    lockButtonQuiet: 'rgba(255,255,255,0.18)',
+    knobShadow: 'rgba(0,0,0,0.25)',
   },
   // 지도·카페 상세·메뉴 가격 비교 (02·02-C·02-D·02-F·03·03-1·03-2·03-B·04)
   explore: {

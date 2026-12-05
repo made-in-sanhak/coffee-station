@@ -59,7 +59,7 @@ export type RootStackParamList = {
   Receipt: undefined;
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
   Calendar: undefined;
-  Caffeine: { orderId?: string; menuName?: string; quantity?: number } | undefined;
+  Caffeine: { orderId?: string; menuName?: string; quantity?: number; cafeName?: string } | undefined;
   CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings' } | undefined;
   Coupons: undefined;
   Owner: undefined;

@@ -19,13 +19,17 @@ const mockResources: Record<string, unknown> = {};
 const mockSecureSet = jest.fn().mockResolvedValue(undefined);
 const mockRequestLocation = jest.fn();
 const mockRecognizeSpeech = jest.fn();
+const mockResourceQuery = jest.fn();
 jest.mock('../src/app/api', () => ({
-  useResource: (path: string) => ({
-    data: mockResources[path],
-    loading: false,
-    error: null,
-    reload: () => {},
-  }),
+  useResource: (path: string, query?: unknown, enabled?: boolean) => {
+    mockResourceQuery(path, query, enabled);
+    return {
+      data: mockResources[path],
+      loading: false,
+      error: null,
+      reload: () => {},
+    };
+  },
 }));
 jest.mock('../src/app/native', () => ({
   native: {
@@ -76,6 +80,7 @@ beforeEach(() => {
   mockSecureSet.mockReset().mockResolvedValue(undefined);
   mockRequestLocation.mockReset();
   mockRecognizeSpeech.mockReset();
+  mockResourceQuery.mockClear();
   Object.keys(mockResources).forEach(key => delete mockResources[key]);
   usePersonalStore.setState({
     preferences: {
@@ -97,6 +102,45 @@ beforeEach(() => {
   });
 });
 afterEach(() => jest.useRealTimers());
+
+test('지도 온도를 핫으로 바꾸면 서버 검색에 아이스 접두사를 보내지 않는다', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />);
+  });
+  try {
+    expect(mockResourceQuery).toHaveBeenCalledWith('/api/cafes',
+      expect.objectContaining({ menu: '아이스 아메리카노', temperature: 'ICE' }), true);
+    await act(() => byLabel(tree, '핫').props.onPress());
+    expect(mockResourceQuery).toHaveBeenLastCalledWith('/api/cafes',
+      expect.objectContaining({ menu: '아메리카노', temperature: 'HOT' }), true);
+    await act(() => byLabel(tree, '조건').props.onPress());
+    await act(() => byLabel(tree, '콜드브루').props.onPress());
+    expect(mockResourceQuery).toHaveBeenLastCalledWith('/api/cafes',
+      expect.objectContaining({ menu: '콜드브루' }), false);
+    expect(JSON.stringify(tree.toJSON())).toContain('이 메뉴의 지도 가격 조회는 준비 중이에요.');
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('지도 위치 버튼에서 권한이 거절되면 위치 권한 안내를 연다', async () => {
+  mockRequestLocation.mockRejectedValueOnce(Object.assign(new Error('위치 권한이 필요합니다.'), { code: 'E_PERMISSION' }));
+  const nav = navigation();
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(nav)} />);
+  });
+  try {
+    await act(async () => { await byId(tree, 'map-location').props.onPress(); });
+    expect(nav.navigate).not.toHaveBeenCalled();
+    await act(() => byLabel(tree, '현재 위치 권한 안내').props.onPress());
+    expect(nav.navigate).toHaveBeenCalledWith('LocationPermission');
+    expect(useExploreSession.getState().center).toEqual(DEFAULT_MAP_CENTER);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
 
 test('map shows only DB cafes with a matching price, excluding duplicate SDK places and unpriced DB cafes', async () => {
   mockResources['/api/cafes'] = [

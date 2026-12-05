@@ -18,9 +18,12 @@ import {
 } from '../../app/ui';
 import ExploreIcon from '../../components/map/ExploreIcon';
 import KakaoMapView, { type KakaoPlace } from '../../components/map/KakaoMapView';
+import { isParkMockToken } from '../../integration/parkSession';
 import type { RootStackScreenProps } from '../../navigation/types';
+import { useAuthStore } from '../../store/authStore';
 import { usePersonalStore } from '../../store/personalStore';
 import { useKakaoSettingsStore } from '../../store/kakaoSettingsStore';
+import { env } from '../../utils/env';
 import {
   cheapestMenu, distanceLabel, filterCafes, MENU_CHOICES, priceSummary,
   sizeLabel, temperatureLabel, type CafeSort,
@@ -36,6 +39,7 @@ const TEMPERATURES = [
   { label: '핫', value: 'HOT' },
 ] as const;
 const menuLabel = (value: string) => value.replace(/^아이스\s+/, '');
+const registeredMapMenus = ['아메리카노', '카페라떼'];
 
 export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const preferences = usePersonalStore(state => state.preferences);
@@ -47,6 +51,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const command = useExploreSession(state => state.command);
   const placeName = useExploreSession(state => state.placeName);
   const hasMapKey = useKakaoSettingsStore(state => !!state.settings.kakaoMapJsKey);
+  const preview = useAuthStore(state => env.useMockApi && isParkMockToken(state.accessToken));
   const [menu, setMenu] = useState(preferredMenu);
   const [size, setSize] = useState<string | null>(preferredSize);
   const [temperature, setTemperature] = useState(preferredTemperature);
@@ -58,6 +63,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [locationHelp, setLocationHelp] = useState(false);
   const [locating, setLocating] = useState(false);
   const [listening, setListening] = useState(false);
   const [chooser, setChooser] = useState<'menu' | 'sort' | 'conditions' | null>(null);
@@ -71,15 +77,18 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     },
   }), []);
 
+  const queryMenu = temperature === 'HOT' ? menuLabel(menu) : menu;
+  // TODO(백엔드 협의) 지도 가격 검색에서 나머지 메뉴도 지원합니다.
+  const availableMenu = preview || registeredMapMenus.includes(menuLabel(menu));
   const response = useResource<Cafe[]>('/api/cafes', {
     ...center,
     radius: 1000,
-    menu,
+    menu: queryMenu,
     size: size ?? undefined,
     temperature,
     sort,
-  });
-  const cafes = useMemo(() => response.data ?? [], [response.data]);
+  }, availableMenu);
+  const cafes = useMemo(() => availableMenu ? response.data ?? [] : [], [availableMenu, response.data]);
   useEffect(() => useExploreSession.getState().setCafes(cafes), [cafes]);
   useEffect(() => setMenu(preferredMenu), [preferredMenu]);
   useEffect(() => setSize(preferredSize), [preferredSize]);
@@ -132,12 +141,17 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     if (locating) return;
     setLocating(true);
     setMessage(null);
+    setLocationHelp(false);
     try {
       const location = await native.requestLocation();
       useExploreSession.getState().recenter(location, true);
       setExpandedId(null);
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : '현재 위치를 확인하지 못했습니다.');
+      const message = reason instanceof Error ? reason.message : '현재 위치를 확인하지 못했습니다.';
+      const code = (reason as { code?: string } | null)?.code;
+      setMessage(message);
+      setLocationHelp(code === 'E_PERMISSION' || code === 'E_LOCATION_UNAVAILABLE' ||
+        message.includes('위치 권한') || message === '이 기능은 최신 Android 앱에서 사용할 수 있습니다.');
     } finally {
       setLocating(false);
     }
@@ -162,7 +176,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const openCafe = (cafe: Cafe, orderMenuId?: string) =>
     navigation.navigate('CafeDetail', { cafeId: cafe.id, cafe, ...(orderMenuId ? { orderMenuId } : {}) });
   const openCompare = () => navigation.navigate('Compare', {
-    menu, ...(size ? { size } : {}),
+    menu: queryMenu, ...(size ? { size } : {}),
     ...(temperature === 'ICE' || temperature === 'HOT' ? { temperature } : {}),
   });
   const toggleCafe = (id: string) => {
@@ -244,8 +258,17 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
         <View pointerEvents="box-none" style={[styles.sheetDock, expandedId && styles.sheetDockExpanded]}>
           <View pointerEvents="box-none" style={styles.sheetControls}>
             {message && (
-              <Pressable accessibilityRole="alert" onPress={() => setMessage(null)} style={styles.message}>
+              <Pressable
+                accessibilityRole={locationHelp ? 'button' : 'alert'}
+                accessibilityLabel={locationHelp ? '현재 위치 권한 안내' : undefined}
+                onPress={() => {
+                  setMessage(null);
+                  setLocationHelp(false);
+                  if (locationHelp) navigation.navigate('LocationPermission');
+                }}
+                style={styles.message}>
                 <Text style={styles.messageText}>{message}</Text>
+                {locationHelp && <Text style={styles.sortText}>위치 권한 안내 ›</Text>}
               </Pressable>
             )}
             <Pressable testID="map-location" accessibilityRole="button" accessibilityLabel="내 위치로 지도 이동"
@@ -333,7 +356,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                   {!rows.length && !response.loading && !response.error && (
                     <View style={styles.empty}>
                       <Text style={styles.emptyText}>
-                        {!hasMapKey ? '설정에서 지도 JavaScript 키를 입력해 주세요.'
+                        {!availableMenu ? '이 메뉴의 지도 가격 조회는 준비 중이에요.'
+                          : !hasMapKey ? '설정에서 지도 JavaScript 키를 입력해 주세요.'
                           : driveThrough || openOnly || priceLimit ? '선택한 조건이 확인된 카페가 없습니다.'
                           : '선택한 메뉴·온도·사이즈에 등록된 매장 가격이 없습니다.'}
                       </Text>

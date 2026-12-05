@@ -1,8 +1,9 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
+import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
+import { mockRewardsCoupons, mockVerifiedProgress } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
-import type { Cafe, Coupon } from '../../app/domain';
+import type { Cafe } from '../../app/domain';
 import { Board, BoardDigits, Screen, V2Price, V2StoreLogo, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
@@ -11,6 +12,7 @@ import TimeDealPromotion from '../events/TimeDealPromotion';
 import { cheapestMenu, distanceLabel } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
 import { couponStatus, receiptCouponProgress, type ReceiptRewardStatistics } from '../purchase/purchaseMath';
+import { useRewardPreview } from '../receipt/useRewardPreview';
 
 const { space, radius } = tokens;
 const MENU = '아이스 아메리카노';
@@ -18,12 +20,12 @@ const MENU = '아이스 아메리카노';
 export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>) {
   const nickname = useAuthStore(state => state.user?.nickname);
   const isServiceUser = useSessionStore(state => !!state.user);
+  const preview = useRewardPreview();
   const center = useExploreSession(state => state.center);
   const place = useExploreSession(state => state.placeName);
   const catalog = useResource<Cafe[]>('/api/cafes', {
     ...center, radius: 1000, menu: MENU, temperature: 'ICE', sort: 'price',
   });
-  const coupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser);
   const statistics = useResource<ReceiptRewardStatistics>('/api/users/me/statistics', undefined, isServiceUser);
   const priced = (catalog.data ?? []).flatMap(cafe => {
     const menu = cheapestMenu(cafe, MENU, null, 'ICE');
@@ -37,8 +39,9 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
-  const available = coupons.data?.filter(coupon => couponStatus(coupon) === 'available').length;
-  const progress = receiptCouponProgress(statistics.data);
+  // TODO(백엔드 협의) 홈 쿠폰 보유 수
+  const available = preview ? mockRewardsCoupons().filter(coupon => couponStatus(coupon) === 'available').length : undefined;
+  const progress = preview ? mockVerifiedProgress : receiptCouponProgress(statistics.data);
   const showMap = () => navigation.navigate('Map');
   const search = () => navigation.navigate('PlaceSearch');
   const showCoupons = () => navigation.navigate('Coupons');
@@ -55,7 +58,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
       <View style={s.row}>
         <Pressable accessibilityRole="button" onPress={search} style={s.inline}>
           <MapPin size={18} color={tokens.ink} />
-          <Text style={s.area}>{place || '우리 동네'}</Text>
+          <Text style={s.area}>{place || (preview ? '행신동' : '우리 동네')}</Text>
           <ChevronDown size={18} color={tokens.ink} />
         </Pressable>
         <View style={s.headerIcons}>
@@ -158,6 +161,10 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
           </Pressable>
         ))}
       </ScrollView>
+      <Pressable testID="open-settings" accessibilityRole="button" accessibilityLabel="설정"
+        onPress={() => navigation.navigate('Settings')} style={s.settings}>
+        <Settings size={18} color={tokens.muted} /><Text style={s.more}>설정</Text>
+      </Pressable>
     </Screen>
   );
 }
@@ -198,4 +205,5 @@ const s = StyleSheet.create({
   cafeCard: { width: 212, minHeight: 161, padding: 14, borderRadius: radius.card, backgroundColor: tokens.surface, gap: space.sm },
   cafeName: { fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 16 },
   cafeMenu: { flexShrink: 1, fontFamily: tokens.fontSemibold, color: tokens.textSecondary, fontSize: 13 },
+  settings: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-end' },
 });

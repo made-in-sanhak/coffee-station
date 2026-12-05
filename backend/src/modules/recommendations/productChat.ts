@@ -104,6 +104,12 @@ export async function prepareProductChat(userId: string, input: unknown, extract
       })) throw new Error();
     const merged = productConditions({
       ...conditions,
+      ...(selected.travelMinutes === undefined ? {} : {
+        lat: conditions.lat ?? selected.lat,
+        lng: conditions.lng ?? selected.lng,
+        travelMode: selected.travelMode,
+        travelMinutes: selected.travelMinutes,
+      }),
       maxPrice: conditions.maxPrice ?? selected.maxPrice,
       purpose: conditions.purpose ?? selected.purpose,
       tastes: [...new Set([...selected.tastes, ...conditions.tastes])],

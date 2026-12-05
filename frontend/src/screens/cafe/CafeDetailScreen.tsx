@@ -38,12 +38,12 @@ import { withAlpha } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { relativeTime } from '../community/socialModel';
 import {
-  cafePrice, distanceLabel, dottedDate, isDemoSource, optionName, priceSummary, sizeLabel,
+  distanceLabel, dottedDate, isDemoSource, optionName, sizeLabel,
 } from '../map/exploreLogic';
-import { useExploreSession } from '../map/exploreSession';
 import { remainingTime } from '../order/orderFlow';
 import { env } from '../../utils/env';
 import MenuOptionSheet from './MenuOptionSheet';
+import { findComparedMenu, useNearbyMenuComparison } from './useNearbyMenuComparison';
 
 import {
   COLLAPSED_MENU_COUNT,
@@ -87,7 +87,7 @@ export default function CafeDetailScreen({
   navigation,
   route,
 }: RootStackScreenProps<'CafeDetail'>) {
-  const { cafeId, cafe: suppliedCafe } = route.params;
+  const { cafeId, cafe: suppliedCafe, comparedOption } = route.params;
   const detail = useResource<Cafe>(`/api/cafes/${encodeURIComponent(cafeId)}`);
   const menuResource = useResource<Menu[]>(
     `/api/cafes/${encodeURIComponent(cafeId)}/menus`,
@@ -321,13 +321,15 @@ export default function CafeDetailScreen({
 
   const open = cafe?.tags?.some(tag => tag === '영업 중' || tag === 'OPEN');
   const through = cafe?.tags?.some(tag => tag === 'DT' || tag === '드라이브스루');
-  const representative = availableMenus.find(menu => menu.name.includes('아메리카노') && menu.temperature === 'ICE') ?? availableMenus[0];
-  const comparisonCafes = useExploreSession(state => state.cafes);
-  const nearPrices = representative ? comparisonCafes.flatMap(item => {
-    const value = cafePrice(item, representative.name, representative.size, representative.temperature);
-    return value === null ? [] : [value];
-  }) : [];
-  const nearAverage = priceSummary(nearPrices).average;
+  const comparedMenu = comparedOption ? findComparedMenu(availableMenus, comparedOption) : undefined;
+  const defaultMenu = availableMenus.find(menu => menu.name.includes('아메리카노') && menu.temperature === 'ICE') ?? availableMenus[0];
+  const representative = comparedMenu ?? defaultMenu;
+  const comparison = useNearbyMenuComparison(
+    comparedOption?.menu ?? representative?.name,
+    comparedOption?.size ?? representative?.size,
+    comparedOption?.temperature ?? representative?.temperature,
+  );
+  const nearAverage = (!comparedOption || comparedMenu) ? comparison.summary?.average ?? null : null;
   const difference = representative && nearAverage !== null ? nearAverage - representative.price : null;
   const source = representative ?? menus[0];
   const sourceDemo = !!source && isDemoMenu(source);
@@ -347,7 +349,7 @@ export default function CafeDetailScreen({
   const optionMeta = (menu: Menu) => sizeLabel(menu.size) +
     (env.useMockApi && menu.id === representative?.id && getMenuCategory(menu) === '커피'
       ? ' · 샷 추가 +' + formatMoney(mockMenuOrderOptions.shotPrice) : '');
-  const compareMenu = (menu: Menu) => navigation.navigate('Compare', {
+  const compareMenu = (menu: Menu) => navigation.navigate('Compare', (comparedMenu && comparedOption) || {
     menu: menu.name, size: menu.size,
     ...(menu.temperature === 'ICE' || menu.temperature === 'HOT' ? { temperature: menu.temperature } : {}),
   });
@@ -404,8 +406,8 @@ export default function CafeDetailScreen({
               : <Route size={20} color={tokens.ink} strokeWidth={2} />}
             <Text style={[fonts.p700, styles.routeText]}>경유 길찾기</Text>
           </Pressable>
-          <Button label="주문하기" disabled={!representative} onPress={() => {
-            if (representative) showOptions(representative);
+          <Button label="주문하기" disabled={!defaultMenu} onPress={() => {
+            if (defaultMenu) showOptions(defaultMenu);
           }} style={styles.orderButton} textStyle={styles.orderText} />
         </View>
       )}>

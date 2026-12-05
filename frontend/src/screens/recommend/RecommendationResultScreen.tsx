@@ -114,6 +114,9 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
   const date = useKoreanDate(!!account || preview);
   const { request } = route.params;
   const requestKey = JSON.stringify(request);
+  const locationUnavailable = request.latitude === undefined || request.longitude === undefined;
+  const displayedTravelMinutes = !preview && locationUnavailable ? 0 : request.travelMinutes;
+  const summaryRequest = { ...request, travelMinutes: displayedTravelMinutes };
 
   useEffect(() => {
     let active = true;
@@ -195,7 +198,7 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
         </View>}>
         <RecommendationStatusHeader onClose={() => navigation.goBack()} />
         <View style={styles.statusBody}>
-          <RecommendationSummary input={request} compact />
+          <RecommendationSummary input={summaryRequest} compact />
           {loading ? (
             <>
               <View style={styles.loadingRow} accessibilityLiveRegion="polite">
@@ -227,7 +230,7 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
   }
   const conditions = [
     ...requestLabels(request),
-    ...(request.travelMinutes > 0 ? [(request.travelMode === 'drive' ? '차로 ' : '도보 ') + request.travelMinutes + '분'] : []),
+    ...(displayedTravelMinutes > 0 ? [(request.travelMode === 'drive' ? '차로 ' : '도보 ') + displayedTravelMinutes + '분'] : []),
   ];
 
   return (
@@ -299,8 +302,8 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
           ))}
           {(account || preview) && (request.knownCaffeineOnly ? <Notice>함량이 확인된 메뉴만 표시하고 있어요.</Notice>
             : <ActionButton label="함량 확인된 메뉴 보기" variant="line" compact onPress={() => openKnownCaffeineResults()} />)}
-          {(request.latitude === undefined || request.longitude === undefined) && (
-            <Notice>위치 정보가 없어 매장까지의 직선거리를 표시할 수 없습니다.</Notice>
+          {locationUnavailable && (
+            <Notice>{preview ? '위치 정보가 없어 매장까지의 직선거리를 표시할 수 없습니다.' : '현재 위치를 확인하지 못해 이동 시간 조건을 적용하지 못했어요.'}</Notice>
           )}
           {result.mode === 'rules' && (
             <Notice>{recommendationHeading('rules')} · DB 시연 가격입니다. 실제 판매 가격과 확인일은 검증되지 않았습니다.</Notice>
@@ -316,7 +319,7 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
       )}
       {empty && (
         <>
-          <RecommendationSummary input={request} compact />
+          <RecommendationSummary input={summaryRequest} compact />
           {result?.mode === 'rules' && <Notice>{recommendationHeading('rules')}</Notice>}
           <RecommendationEmptyDialog visible={previousRoute !== 'Recommend' && previousRoute !== 'Recommendation'}
             onClose={() => navigation.goBack()} />

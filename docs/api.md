@@ -50,7 +50,7 @@
 
 | 경로 | 요청 | 처리 |
 | --- | --- | --- |
-| `POST /api/recommendations/search` | `{ "conditions": { "maxPrice": 5000, "purpose": null, "tastes": ["DECAF"], "lat": 37.62, "lng": 126.83 } }` | Gemini 조건 추출 없이 DB 검색. 위치는 선택 사항 |
+| `POST /api/recommendations/search` | `{ "conditions": { "maxPrice": 5000, "purpose": null, "tastes": ["DECAF"], "lat": 37.62, "lng": 126.83, "travelMode": "walk", "travelMinutes": 5 } }` | Gemini 조건 추출 없이 DB 검색. 위치와 이동 시간은 선택 사항 |
 | `POST /api/recommendations/chat/prepare` | `{ "message": "...", "selectedConditions": { "maxPrice": 3000, "purpose": null, "tastes": ["MILK"] }, "location": { "lat": 37.62, "lng": 126.83 } }` | mock 또는 Gemini로 조건 추출 후 선택한 칩과 병합; 최종 조건·자연어 근거·미해결 항목·서명된 `proposalId` 반환 |
 | `POST /api/recommendations/chat/confirm` | `{ "proposalId": "...", "confirmed": true }` | 제안을 발급받은 사용자·서명·만료·미해결 여부를 확인한 뒤 토큰에 담긴 조건으로 DB 검색. 요청 본문의 추가 조건은 무시 |
 
@@ -60,7 +60,9 @@
 
 기존 모의 경로인 `POST /`, `/prepare`, `/confirm`은 [실시간 추천](ai-recommendation.md)에 별도로 정리했다. 기존 프런트의 `RecommendationScreen`은 `api/recommendations.ts`를 통해 모의 `/prepare`와 `/confirm`을 호출하며, 기존 루트 경로는 백엔드 테스트에서 사용한다.
 
-`selectedConditions`는 선택 사항이다. 자연어에서 언급하지 않은 예산·목적은 선택한 칩을 유지하며, 명시한 값은 자연어를 우선한다. 취향은 중복 없이 합친다. 위치는 `location`에서만 반영한다. 자연어 원문 근거는 추출된 조건에 대한 것이며, 병합된 최종 조건 전체를 사용자가 확인한 뒤 검색한다. 조건 해제·제외 요청은 미지원으로 남기며 칩에서 변경한다.
+`selectedConditions`는 선택 사항이다. 자연어에서 언급하지 않은 예산·목적은 선택한 칩을 유지하며, 명시한 값은 자연어를 우선한다. 취향은 중복 없이 합친다. 위치는 `location`에서 반영하며, 이동 시간 칩을 선택해 `selectedConditions`에 좌표를 보낸 경우 그 좌표도 사용할 수 있다. 두 좌표가 모두 있으면 `location`을 우선한다. 이동 시간 칩은 서명된 조건에 포함한다. 자연어 원문 근거는 추출된 조건에 대한 것이며, 병합된 최종 조건 전체를 사용자가 확인한 뒤 검색한다. 조건 해제·제외 요청은 미지원으로 남기며 칩에서 변경한다.
+
+이동 시간을 보내려면 `lat`·`lng`와 함께 `travelMode`(`walk` 또는 `drive`)와 `travelMinutes`(양의 유한한 분 값)를 보내야 한다. 조건 형식이 맞지 않으면 422를 반환한다. 도보 분당 70m, 차량 분당 500m로 환산한 직선 반경 안의 매장에서 가격순 상위 3곳을 고른다. 앱이 위치를 얻지 못하면 이동 시간 조건 없이 검색하고 화면에 미적용을 알린다.
 
 Gemini 호출은 응답 본문 수신을 포함해 10초로 제한한다. 추천 이유 호출이 시간 초과되면 DB 검색 결과와 기본 문구를 그대로 반환한다. 자연어 추출이 시간 초과되면 504와 재시도·칩 검색 안내를 반환한다. 앱 요청 제한은 20초다.
 

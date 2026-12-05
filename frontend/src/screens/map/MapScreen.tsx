@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import {
   ActivityIndicator,
   Modal,
@@ -101,6 +102,7 @@ function FilterChip({ label, selected = false, tone = 'ink', icon: Icon, onPress
 }
 
 export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
+  const focused = useIsFocused();
   const preferences = usePersonalStore(state => state.preferences);
   const onboarded = usePersonalStore(state => state.onboarded);
   const preferredMenu = preferences.menus[0] ?? '아이스 아메리카노';
@@ -277,7 +279,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     <Screen navigation={navigation} tab="map" header={false} scroll={false} contentStyle={styles.canvas}>
       <View style={styles.map} testID="original-map-screen">
         <KakaoMapView
-          initialCenter={center} markers={markers} selectedId={selectedId}
+          initialCenter={center} focused={focused} markers={markers} selectedId={selectedId}
           onMarkerPress={id => toggleCafe(String(id))}
           onMapPress={() => { setSelectedId(null); setExpandedId(null); }}
           onCenterChange={onCenterChange} command={command} browseNearby

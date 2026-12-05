@@ -10,7 +10,7 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
 jest.mock('../src/app/native', () => ({
-  native: { recognizeSpeech: jest.fn(), getLocation: jest.fn() },
+  native: { recognizeSpeech: jest.fn(), requestLocation: jest.fn() },
 }));
 let trees: Renderer.ReactTestRenderer[];
 const render = async () => {
@@ -88,7 +88,7 @@ test.each(['fresh', 'saved'])(
         },
       });
     }
-    jest.mocked(native.getLocation).mockResolvedValue({
+    jest.mocked(native.requestLocation).mockResolvedValue({
       latitude: 37.5,
       longitude: 127,
     });
@@ -109,6 +109,7 @@ test.each(['fresh', 'saved'])(
     await act(async () => {
       await action('AI 추천 받기')();
     });
+    expect(native.requestLocation).toHaveBeenCalledTimes(1);
     expect(navigation.navigate).toHaveBeenLastCalledWith(
       'RecommendationResult',
       {
@@ -118,6 +119,8 @@ test.each(['fresh', 'saved'])(
           tastes: [],
           travelMode: 'walk',
           travelMinutes: 10,
+          latitude: 37.5,
+          longitude: 127,
         }),
       },
     );
@@ -235,7 +238,7 @@ test('natural-language preparation sends selected chips and confirms merged cond
     evidence: { maxPrice: '5천 원 이하', tastes: '디카페인' }, unresolved: [], extractionMode: 'mock',
   };
   const post = jest.spyOn(api, 'post').mockResolvedValue(proposal);
-  jest.mocked(native.getLocation).mockRejectedValueOnce(new Error('위치 없음'));
+  jest.mocked(native.requestLocation).mockRejectedValueOnce(new Error('위치 없음'));
   try {
     const { tree, input, navigation } = await render();
     await act(() => {
@@ -306,7 +309,7 @@ test('unsupported saved tastes do not block natural language preparation', async
   usePersonalStore.setState({ hydrated: true, onboarded: true, preferences: {
     ...DEFAULT_PREFERENCES, purposes: ['매장 이용'], tastes: ['고소한', '디카페인'],
   } });
-  jest.mocked(native.getLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
+  jest.mocked(native.requestLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
   const post = jest.spyOn(api, 'post').mockResolvedValue({
     status: 'NEEDS_CLARIFICATION', proposalId: 'test', conditions: { maxPrice: 5000, purpose: null, tastes: ['DECAF'] },
     evidence: {}, unresolved: [], extractionMode: 'mock',

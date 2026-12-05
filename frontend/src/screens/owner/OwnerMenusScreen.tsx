@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -259,6 +260,7 @@ export default function OwnerMenusScreen({
       Date.parse(d.endsAt) > Date.now(),
   );
   const visibleMenus = (menus.data ?? []).filter(menu => menu.name.includes(search));
+  const menusLoading = menus.loading || (!cafeId && dashboard.loading);
   const matches = (menu: Menu, filter: typeof categoryFilter) =>
     filter === '전체' || (filter === '품절' ? (changes[menu.id]?.available ?? menu.available) === false : getMenuCategory(menu) === filter);
   const filters = ['전체', ...MENU_CATEGORIES, '품절'] as const;
@@ -371,34 +373,42 @@ export default function OwnerMenusScreen({
         />
       )}
       <View style={styles.listGroup}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chips}
-          contentContainerStyle={styles.filters}
-        >
-          {filters.map(filter => {
-            const active = categoryFilter === filter;
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                key={filter}
-                onPress={() => setCategoryFilter(filter)}
-                style={[styles.filter, active && styles.filterActive]}
-              >
-                <Txt
-                  size={13.5}
-                  color={active ? tokens.white : tokens.textSecondary}
-                  style={[t.p600, styles.filterLabel]}
+        {menusLoading && (
+          <Row style={styles.loading}>
+            <ActivityIndicator accessibilityRole="progressbar" color={tokens.ink} />
+            <Txt color={tokens.muted}>메뉴를 불러오는 중</Txt>
+          </Row>
+        )}
+        {menus.data && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chips}
+            contentContainerStyle={styles.filters}
+          >
+            {filters.map(filter => {
+              const active = categoryFilter === filter;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  key={filter}
+                  onPress={() => setCategoryFilter(filter)}
+                  style={[styles.filter, active && styles.filterActive]}
                 >
-                  {filter === '에이드·음료' ? '음료' : filter}{' '}
-                  {visibleMenus.filter(menu => matches(menu, filter)).length}
-                </Txt>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Txt
+                    size={13.5}
+                    color={active ? tokens.white : tokens.textSecondary}
+                    style={[t.p600, styles.filterLabel]}
+                  >
+                    {filter === '에이드·음료' ? '음료' : filter}{' '}
+                    {visibleMenus.filter(menu => matches(menu, filter)).length}
+                  </Txt>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
         <View>
           {visibleMenus
             .filter(menu => matches(menu, categoryFilter))
@@ -928,6 +938,7 @@ const styles = StyleSheet.create({
     color: tokens.ink,
   },
   listGroup: { gap: tokens.space.sm },
+  loading: { gap: tokens.space.sm, paddingVertical: tokens.space.sm },
   chips: { marginHorizontal: -tokens.space.page },
   filters: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page },
   filter: {

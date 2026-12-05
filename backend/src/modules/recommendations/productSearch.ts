@@ -16,6 +16,8 @@ const select: SelectProducts = async (sql, params) => {
 };
 const id = (value: unknown) =>
   typeof value === "string" && /^[1-9]\d*$/.test(value);
+// 지도 도보 표기와 같은 분당 70m, 차량은 시속 30km로 직선 반경을 어림합니다.
+const metersPerMinute = { walk: 70, drive: 500 };
 
 export async function searchProducts(
   input: unknown,
@@ -63,6 +65,10 @@ export async function searchProducts(
       503,
       "추천 후보가 너무 많습니다. 조회 범위를 줄여 주세요."
     );
+  const origin = c.lat === undefined || c.lng === undefined
+    ? undefined : { latitude: c.lat, longitude: c.lng };
+  const radius = c.travelMode === undefined || c.travelMinutes === undefined
+    ? undefined : c.travelMinutes * metersPerMinute[c.travelMode];
   const candidates = new Map<
     string,
     {
@@ -102,21 +108,14 @@ export async function searchProducts(
     if (c.maxPrice !== null && price > c.maxPrice)
       throw new AppError(503, "추천 가격 조건이 일치하지 않습니다.");
     const cafeId = row.cafe_id as string;
-    const distance =
-      c.lat === undefined
-        ? undefined
-        : Math.round(
-            distanceMeters(
-              { latitude: c.lat, longitude: c.lng! },
-              { latitude: lat, longitude: lng }
-            )
-          );
+    const distance = origin && distanceMeters(origin, { latitude: lat, longitude: lng });
+    if (radius !== undefined && (distance === undefined || distance > radius)) continue;
     if (!candidates.has(cafeId))
       candidates.set(cafeId, {
         cafe: row,
         menu: row,
         price,
-        distance,
+        distance: distance === undefined ? undefined : Math.round(distance),
         priceId: row.price_id as string,
       });
   }

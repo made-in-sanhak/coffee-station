@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Linking, TextInput } from 'react-native';
+import { Linking, Text, TextInput } from 'react-native';
 import MapScreen from '../src/screens/map/MapScreen';
 import PlaceSearchScreen from '../src/screens/map/PlaceSearchScreen';
 import LocationPermissionScreen from '../src/screens/onboarding/LocationPermissionScreen';
@@ -20,6 +20,11 @@ const mockSecureSet = jest.fn().mockResolvedValue(undefined);
 const mockRequestLocation = jest.fn();
 const mockRecognizeSpeech = jest.fn();
 const mockResourceQuery = jest.fn();
+let mockMapFocused = true;
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useIsFocused: () => mockMapFocused,
+}));
 jest.mock('../src/app/api', () => ({
   useResource: (path: string, query?: unknown, enabled?: boolean) => {
     mockResourceQuery(path, query, enabled);
@@ -77,6 +82,7 @@ const props = <T,>(nav: ReturnType<typeof navigation>, params?: unknown) =>
 
 beforeEach(() => {
   jest.useFakeTimers();
+  mockMapFocused = true;
   mockSecureSet.mockReset().mockResolvedValue(undefined);
   mockRequestLocation.mockReset();
   mockRecognizeSpeech.mockReset();
@@ -102,6 +108,31 @@ beforeEach(() => {
   });
 });
 afterEach(() => jest.useRealTimers());
+
+test('점주 센터 아래 열린 지도는 돌아온 뒤 로딩을 시작하고 준비된 지도는 유지한다', async () => {
+  mockMapFocused = false;
+  const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  const document = () => tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
+  try {
+    await act(() => jest.advanceTimersByTime(16000));
+    expect(byId(tree, 'map-retry')).toBeUndefined();
+    expect(document()).toBeUndefined();
+
+    mockMapFocused = true;
+    await act(() => tree.update(<MapScreen {...mapProps} />));
+    const loadedDocument = document();
+    expect(loadedDocument).toBeDefined();
+    await act(() => loadedDocument.props.onMessage({ nativeEvent: { data: '{"type":"ready"}' } }));
+
+    mockMapFocused = false;
+    await act(() => tree.update(<MapScreen {...mapProps} />));
+    expect(document()).toBe(loadedDocument);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
 
 test('지도 온도를 핫으로 바꾸면 서버 검색에 아이스 접두사를 보내지 않는다', async () => {
   let tree!: Renderer.ReactTestRenderer;
@@ -471,6 +502,74 @@ test('comparison computes its average from returned prices instead of the design
   expect(JSON.stringify(tree!.toJSON())).toContain('3,500');
   expect(JSON.stringify(tree!.toJSON())).not.toContain('2,871원');
   await act(() => tree!.unmount());
+});
+
+test('가격 비교에서 매장을 열면 선택한 메뉴 옵션과 반경의 평균을 상세에도 표시한다', async () => {
+  const center = { latitude: 37.612, longitude: 126.834 };
+  const option = { menu: '카페라떼', size: '기본', temperature: 'HOT' };
+  const cafe = { id: '1', name: '비교 대상 카페', address: '주소', ...center };
+  const menu = {
+    id: 'hot-regular',
+    cafeId: cafe.id,
+    name: '카페 라떼',
+    size: 'Regular',
+    temperature: option.temperature,
+    price: 1800,
+    caffeineMg: null,
+  };
+  useExploreSession.setState({
+    center,
+    cafes: [{
+      ...cafe,
+      id: '3',
+      name: '지도에 남은 카페',
+      menus: [{ ...menu, id: 'cached', cafeId: '3', price: 4500 }],
+    }],
+  });
+  mockResources['/api/cafes/1'] = cafe;
+  mockResources['/api/cafes/1/menus'] = [
+    { ...menu, id: 'default', name: '아메리카노', temperature: 'ICE', price: 1500 },
+    menu,
+  ];
+  mockResources['/api/menus/compare'] = {
+    menuName: option.menu,
+    average: 2800,
+    min: 1800,
+    max: 4500,
+    items: [
+      { cafeId: cafe.id, cafeName: cafe.name, price: 1800, distance: 0 },
+      { cafeId: '2', cafeName: '두 번째 카페', price: 2100, distance: 200 },
+      { cafeId: '3', cafeName: '지도에 남은 카페', price: 4500, distance: 900 },
+    ].map(item => ({ ...item, size: option.size, temperature: option.temperature })),
+  };
+  const nav = navigation();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CompareScreen {...props<React.ComponentProps<typeof CompareScreen>>(nav, option)} />,
+      );
+    });
+    const average = tree.root.findAll(node => node.props.testID === 'comparison-average')[0];
+    expect(average.props.accessibilityLabel).toBe('2,800원');
+    const compareQuery = { ...option, ...center, radius: 1000, sort: 'price' };
+    expect(mockResourceQuery.mock.calls.find(([path]) => path === '/api/menus/compare')?.[1])
+      .toEqual(compareQuery);
+    await act(() => byLabel(tree, '비교 대상 카페 1,800원 상세').props.onPress());
+    expect(nav.navigate.mock.calls[0]?.[0]).toBe('CafeDetail');
+    const detailParams = nav.navigate.mock.calls[0]?.[1];
+    mockResourceQuery.mockClear();
+
+    await act(() => {
+      tree.update(<CafeDetailScreen {...props<React.ComponentProps<typeof CafeDetailScreen>>(nav, detailParams)} />);
+    });
+    const detailText = tree.root.findAllByType(Text)
+      .map(node => React.Children.toArray(node.props.children).join(''));
+    expect(detailText).toContain('주변 평균(2,800원)보다 1,000원 싸요');
+    expect(mockResourceQuery).toHaveBeenCalledWith('/api/menus/compare', compareQuery, true);
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('comparison sorts API cafes by their current ratings without a map cache', async () => {

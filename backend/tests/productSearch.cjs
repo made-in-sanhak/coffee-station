@@ -14,9 +14,29 @@ test('validates only supported product filters', () => {
   assert.deepEqual(productConditions({maxPrice:5000,purpose:'DRIVE_THRU',tastes:['MILK']}),
     {maxPrice:5000,purpose:'DRIVE_THRU',tastes:['MILK']});
   for (const value of [null, {purpose:'STUDY'}, {tastes:['SWEET']}, {maxPrice:-1},
-    {lat:37}, {lat:91,lng:127}, {tastes:['MILK','MILK']}, {budget:5000}]) {
+    {lat:37}, {lat:91,lng:127}, {tastes:['MILK','MILK']}, {budget:5000},
+    {travelMode:'walk',travelMinutes:5}, {lat:37,lng:127,travelMinutes:5},
+    {lat:37,lng:127,travelMode:'walk'}, {lat:37,lng:127,travelMode:'bike',travelMinutes:5},
+    {lat:37,lng:127,travelMode:'walk',travelMinutes:0}]) {
     assert.throws(() => productConditions(value), error => error.status === 422);
   }
+});
+
+test('이동 시간의 직선 반경을 적용한 뒤 가격순 상위 3곳을 고른다', async () => {
+  const center = {lat:37.62,lng:126.83};
+  const select = async () => [
+    row({cafe_id:'12',price_id:'102',latitude:'37.627',price:1000}),
+    row({cafe_id:'13',price_id:'103',latitude:'37.626',price:1500}),
+    row({cafe_id:'14',price_id:'104',latitude:'37.624',price:2000}),
+    row({cafe_id:'15',price_id:'105',latitude:'37.622',price:2500}),
+  ];
+  const nearby = await searchProducts({...center,travelMode:'walk',travelMinutes:5},select);
+  assert.deepEqual(nearby.items.map(item => item.cafe.id),['15']);
+  assert.equal(nearby.items[0].cafe.distance,222);
+  const wider = await searchProducts({...center,travelMode:'walk',travelMinutes:10},select);
+  assert.deepEqual(wider.items.map(item => item.cafe.id),['13','14','15']);
+  const drive = await searchProducts({...center,travelMode:'drive',travelMinutes:10},select);
+  assert.deepEqual(drive.items.map(item => item.cafe.id),['12','13','14']);
 });
 
 test('binds filters and returns one evidenced offer per cafe in price order', async () => {

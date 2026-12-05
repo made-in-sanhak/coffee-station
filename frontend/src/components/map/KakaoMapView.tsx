@@ -83,6 +83,7 @@ const failureMessages: Record<MapFailure, string> = {
 
 interface Props {
   initialCenter: Coordinate;
+  focused?: boolean;
   markers: MapMarker[];
   selectedId: number | string | null;
   onMarkerPress: (id: number | string) => void;
@@ -112,6 +113,7 @@ export default function KakaoMapView(props: Props) {
 
 function MapDocument({
   initialCenter,
+  focused = true,
   markers,
   selectedId,
   onMarkerPress,
@@ -162,7 +164,7 @@ function MapDocument({
   );
 
   useEffect(() => {
-    if (!appKey || status !== 'loading') return;
+    if (!focused || !appKey || status !== 'loading') return;
     const timeout = setTimeout(() => {
       if (statusRef.current === 'loading') {
         statusRef.current = 'error';
@@ -171,7 +173,7 @@ function MapDocument({
       }
     }, KAKAO_MAP_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [appKey, status]);
+  }, [appKey, focused, status]);
 
   useEffect(() => {
     if (status === 'ready') {
@@ -302,6 +304,9 @@ function MapDocument({
         break;
     }
   };
+
+  // 점주 센터 아래에 미리 열린 지도는 화면에 보일 때 WebView를 시작합니다.
+  if (!focused && status === 'loading') return <View style={styles.map} />;
 
   if (!appKey || status === 'error') {
     return (

@@ -20,6 +20,11 @@ const mockSecureSet = jest.fn().mockResolvedValue(undefined);
 const mockRequestLocation = jest.fn();
 const mockRecognizeSpeech = jest.fn();
 const mockResourceQuery = jest.fn();
+let mockMapFocused = true;
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useIsFocused: () => mockMapFocused,
+}));
 jest.mock('../src/app/api', () => ({
   useResource: (path: string, query?: unknown, enabled?: boolean) => {
     mockResourceQuery(path, query, enabled);
@@ -77,6 +82,7 @@ const props = <T,>(nav: ReturnType<typeof navigation>, params?: unknown) =>
 
 beforeEach(() => {
   jest.useFakeTimers();
+  mockMapFocused = true;
   mockSecureSet.mockReset().mockResolvedValue(undefined);
   mockRequestLocation.mockReset();
   mockRecognizeSpeech.mockReset();
@@ -102,6 +108,31 @@ beforeEach(() => {
   });
 });
 afterEach(() => jest.useRealTimers());
+
+test('점주 센터 아래 열린 지도는 돌아온 뒤 로딩을 시작하고 준비된 지도는 유지한다', async () => {
+  mockMapFocused = false;
+  const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  const document = () => tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
+  try {
+    await act(() => jest.advanceTimersByTime(16000));
+    expect(byId(tree, 'map-retry')).toBeUndefined();
+    expect(document()).toBeUndefined();
+
+    mockMapFocused = true;
+    await act(() => tree.update(<MapScreen {...mapProps} />));
+    const loadedDocument = document();
+    expect(loadedDocument).toBeDefined();
+    await act(() => loadedDocument.props.onMessage({ nativeEvent: { data: '{"type":"ready"}' } }));
+
+    mockMapFocused = false;
+    await act(() => tree.update(<MapScreen {...mapProps} />));
+    expect(document()).toBe(loadedDocument);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
 
 test('지도 온도를 핫으로 바꾸면 서버 검색에 아이스 접두사를 보내지 않는다', async () => {
   let tree!: Renderer.ReactTestRenderer;

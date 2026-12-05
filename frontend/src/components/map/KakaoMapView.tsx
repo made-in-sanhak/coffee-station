@@ -19,6 +19,7 @@ export interface MapMarker extends Coordinate {
   id: number | string;
   label: string;
   title?: string;
+  lowest?: boolean;
 }
 
 export interface KakaoPlace extends Coordinate {

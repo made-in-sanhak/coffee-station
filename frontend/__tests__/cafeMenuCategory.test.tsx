@@ -69,17 +69,18 @@ test('tabs open the first non-empty category, show three rows, expand in place a
   const more = () =>
     tree.root.findAll(node => node.props.testID === 'cafe-menu-more' && typeof node.props.onPress === 'function')[0];
   const text = () => JSON.stringify(tree.toJSON());
+  await act(() => tree.root.findAll(node => node.props.testID === 'cafe-menu-categories' && typeof node.props.onPress === 'function')[0].props.onPress());
 
   expect(tab('커피').props.accessibilityState).toEqual({ selected: false, disabled: true });
   expect(tab('디카페인').props.accessibilityState).toEqual({ selected: false, disabled: true });
   expect(tab('에이드·음료').props.accessibilityState).toEqual({ selected: true, disabled: false });
   expect(text()).toContain('레몬 에이드');
   expect(text()).not.toContain('망고 주스');
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === '에이드·음료 메뉴 전체 보기 ›')).toBe(true);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === '에이드·음료 4개 전체 보기')).toBe(true);
 
   await act(() => more().props.onPress());
   expect(text()).toContain('망고 주스');
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === '접기  ˄')).toBe(true);
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === '에이드·음료 메뉴 접기')).toBe(true);
 
   await act(() => tab('차').props.onPress());
   expect(navigation.navigate).not.toHaveBeenCalled();
@@ -109,6 +110,7 @@ test('menus passed with the cafe stay expanded across re-renders', async () => {
   });
   const more = () =>
     tree.root.findAll(node => node.props.testID === 'cafe-menu-more' && typeof node.props.onPress === 'function')[0];
+  await act(() => tree.root.findAll(node => node.props.testID === 'cafe-menu-categories' && typeof node.props.onPress === 'function')[0].props.onPress());
   expect(JSON.stringify(tree.toJSON())).not.toContain('콜드브루');
   await act(() => more().props.onPress());
   await act(() => tree.update(<CafeDetailScreen {...props} />));

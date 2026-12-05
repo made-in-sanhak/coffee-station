@@ -1,4 +1,5 @@
 import type { Coordinate } from '../../types/store';
+import { tokens } from '../../app/ui';
 import { KAKAO_MAP_LOAD_TIMEOUT_MS } from './mapConfig';
 
 // WebView 안에서 카카오 지도 JavaScript SDK 를 띄우는 페이지입니다.
@@ -13,26 +14,55 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
 <style>
   html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
   .price-marker {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    border: 1px solid #eae3d9;
-    background: #fff;
-    color: #1f5a3e;
-    font: 700 13px sans-serif;
-    box-shadow: 0 4px 12px rgba(43, 28, 20, 0.12);
+    gap: 6px;
+    padding: 5px 10px 5px 6px;
+    border-radius: 9px;
+    border: 0;
+    background: ${tokens.white};
+    color: ${tokens.ink};
+    font: 800 19px/20px sans-serif;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 4px 12px ${tokens.onDarkFill};
     white-space: nowrap;
     -webkit-tap-highlight-color: transparent;
   }
-  .price-marker.selected {
-    border-color: #1f5a3e;
-    background: #1f5a3e;
-    color: #fff;
+  .price-marker::after {
+    content: '';
+    position: absolute;
+    left: calc(50% - 5px);
+    bottom: -4px;
+    width: 10px;
+    height: 10px;
+    transform: rotate(45deg);
+    background: inherit;
   }
-  .marker-title { color: #7a6e64; font: 500 10px sans-serif; max-width: 88px; overflow: hidden; text-overflow: ellipsis; }
-  .price-marker.selected .marker-title { color: #e3efe6; }
+  .price-marker.selected, .price-marker.lowest { background: ${tokens.board}; color: ${tokens.white}; }
+  .price-marker.lowest { color: ${tokens.deal}; }
+  .price-marker.lowest::before {
+    content: '최저';
+    position: absolute;
+    top: -16px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: ${tokens.deal};
+    color: ${tokens.ink};
+    font: 800 11px/16px sans-serif;
+  }
+  .marker-title {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    background: ${tokens.brown};
+    color: ${tokens.white};
+    font: 800 9px/20px sans-serif;
+  }
 </style>
 </head>
 <body>
@@ -133,7 +163,7 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
       Object.keys(overlays).forEach(function (id) {
         var selected = String(selectedId) === id;
         overlays[id].getContent().classList.toggle('selected', selected);
-        overlays[id].setZIndex(selected ? 2 : 1);
+        overlays[id].setZIndex(selected ? 3 : overlays[id].getContent().classList.contains('lowest') ? 2 : 1);
       });
     }
 
@@ -145,12 +175,14 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
         overlays = {};
         markers.forEach(function (marker) {
           if (!validCoordinate(marker)) return;
-          var el = document.createElement('div');
-          el.className = 'price-marker';
+          var el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'price-marker' + (marker.lowest ? ' lowest' : '');
+          el.setAttribute('aria-label', [marker.title, marker.label].filter(Boolean).join(' '));
           if (marker.title) {
             var title = document.createElement('span');
             title.className = 'marker-title';
-            title.textContent = marker.title;
+            title.textContent = marker.title.trim().charAt(0);
             el.appendChild(title);
           }
           var label = document.createElement('span');

@@ -79,7 +79,7 @@ test('Park preference skip retains flow and preview private-action login routes 
   expect(usePreferenceStore.getState().preferences).toBeNull();
   expect(navigation.replace).toHaveBeenCalledWith('Home');
   await act(() => form.unmount());
-  for (const name of ['Home','Map','Login','KakaoLogin','LocationPermission','Recommend','Community','Calendar','CaffeineCoach','Receipt','CafeDetail','Order','OwnerInvite','OwnerStoreConfirm','OwnerVerification'])
+  for (const name of ['Home','Map','Login','KakaoLogin','LocationPermission','Recommend','Community','Calendar','CaffeineCoach','Receipt','CafeDetail','MenuOrderPreview','Order','OwnerInvite','OwnerStoreConfirm','OwnerVerification'])
     expect(routes(tree!)).toContain(name);
   expect(routes(tree!)).not.toContain('Garage');
   await act(() => useAuthStore.getState().logout());

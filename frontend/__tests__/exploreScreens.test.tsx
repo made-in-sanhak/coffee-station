@@ -65,7 +65,8 @@ const byId = (tree: Renderer.ReactTestRenderer, id: string) =>
 const byLabel = (tree: Renderer.ReactTestRenderer, label: string) =>
   tree.root.findAll(
     node =>
-      node.props.label === label && typeof node.props.onPress === 'function',
+      (node.props.label === label || node.props.accessibilityLabel === label) &&
+      typeof node.props.onPress === 'function',
   )[0];
 const props = <T,>(nav: ReturnType<typeof navigation>, params?: unknown) =>
   ({ navigation: nav, route: { params } } as unknown as T);
@@ -145,6 +146,8 @@ test('map shows only DB cafes with a matching price, excluding duplicate SDK pla
   expect(JSON.stringify(tree!.toJSON())).toContain('1,800');
   expect(useExploreSession.getState().cafes.map(cafe=>cafe.id)).not.toContain('42');
   await act(() => byId(tree!, 'cafe-9001').props.onPress());
+  expect(nav.navigate).not.toHaveBeenCalled();
+  await act(() => byLabel(tree!, 'SDK가 조회한 카페 상세 보기').props.onPress());
   expect(nav.navigate).toHaveBeenCalledWith(
     'CafeDetail',
     expect.objectContaining({
@@ -155,7 +158,9 @@ test('map shows only DB cafes with a matching price, excluding duplicate SDK pla
       }),
     }),
   );
+  await act(() => byLabel(tree!, '조건').props.onPress());
   await act(() => byLabel(tree!, '3천원 이하').props.onPress());
+  await act(() => byLabel(tree!, '카페 1곳 보기').props.onPress());
   expect(byId(tree!, 'cafe-9001')).toBeDefined();
   await act(() => tree!.unmount());
 });
@@ -371,8 +376,8 @@ test('a cafe with no registered menus never shows the Figma sample prices and ca
     expect(openUrl).toHaveBeenCalledWith(
       `https://map.kakao.com/link/to/${encodeURIComponent(cafe.name)},37.5,127`,
     );
-    await act(() => byLabel(tree!, '리뷰 쓰기').props.onPress());
-    expect(nav.navigate).toHaveBeenCalledWith('ReviewWrite', { cafeId: '42' });
+    await act(() => byLabel(tree!, '휴게소에서 보기').props.onPress());
+    expect(nav.navigate).toHaveBeenCalledWith('Community', { cafeId: '42', cafeName: cafe.name, tab: 'reviews' });
   } finally {
     await act(() => tree!.unmount());
     openUrl.mockRestore();
@@ -462,6 +467,7 @@ test('comparison sorts API cafes by their current ratings without a map cache', 
         />,
       );
     });
+    await act(() => byLabel(tree!, '매장별 가격 정렬').props.onPress());
     await act(() => byLabel(tree!, '평점순').props.onPress());
     const cafeLabels = [
       ...new Set(
@@ -534,9 +540,11 @@ test('completed preferences apply the saved size and refresh map prices when the
     expect(JSON.stringify(tree.toJSON())).toContain('3,500');
     await act(() => usePersonalStore.setState({ preferences: { ...DEFAULT_PREFERENCES, menus: ['아이스 아메리카노'], sizes: ['Regular'] } }));
     expect(JSON.stringify(tree.toJSON())).toContain('2,500');
-    await act(() => byLabel(tree, '전체 사이즈').props.onPress());
+    await act(() => byLabel(tree, '조건').props.onPress());
+    await act(() => byLabel(tree, '라지').props.onPress());
+    await act(() => byLabel(tree, '카페 1곳 보기').props.onPress());
     await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
-    expect(tree.root.findAll(node => node.props.label === '전체 사이즈' && node.props.selected === true).length).toBeGreaterThan(0);
+    expect(JSON.stringify(tree.toJSON())).toContain('3,500');
   } finally { await act(() => tree.unmount()); }
 });
 

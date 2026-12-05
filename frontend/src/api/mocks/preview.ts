@@ -1,4 +1,6 @@
 import type { Cafe, Deal, Event, Menu, OwnerDashboard } from '../../app/domain';
+import { mockCommunityResponse } from './community';
+import { mockExploreResponse } from './explore';
 
 // 모의 모드(env.useMockApi)에서 미리보기 세션(mock 토큰)이 읽는 화면용 가짜 데이터입니다.
 // 서버 없이 폰에서 점주 홈과 타임딜(15-A·15-B)을 보기 위한 것이며, 결제·주문 같은 쓰기는 흉내 내지 않습니다.
@@ -78,7 +80,7 @@ function mockDashboard(): OwnerDashboard {
   };
 }
 
-// 처리하는 경로면 { data }를, 아니면 undefined를 돌려줍니다. GET만 다룹니다.
+// 처리하는 경로면 { data }를, 아니면 undefined를 돌려줍니다.
 export function mockPreviewResponse(method: string, path: string): { data: unknown } | undefined {
   if (method !== 'GET') return undefined;
   const route = path.split('?')[0];
@@ -91,6 +93,6 @@ export function mockPreviewResponse(method: string, path: string): { data: unkno
     case '/api/owner/orders': return { data: [] };
     case `/api/cafes/${CAFE.id}`: return { data: CAFE };
     case `/api/cafes/${CAFE.id}/menus`: return { data: MENUS };
-    default: return undefined;
+    default: return mockCommunityResponse(method, path) ?? mockExploreResponse(path);
   }
 }

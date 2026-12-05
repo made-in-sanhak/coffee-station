@@ -2,9 +2,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Linking,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -12,7 +14,7 @@ import {
 import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
-import type { Cafe, Deal, Event, Menu } from '../../app/domain';
+import type { Cafe, Deal, Event, Menu, Review } from '../../app/domain';
 import {
   Button,
   Card,
@@ -20,13 +22,18 @@ import {
   Field,
   Chip,
   Screen,
+  V2Price,
+  V2StoreLogo,
   formatDate,
   formatMoney,
   tokens,
 } from '../../app/ui';
 import ExploreIcon from '../../components/map/ExploreIcon';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { distanceLabel } from '../map/exploreLogic';
+import { cafePrice, distanceLabel, priceSummary, sizeLabel, temperatureLabel } from '../map/exploreLogic';
+import { useExploreSession } from '../map/exploreSession';
+import { env } from '../../utils/env';
+import MenuOptionSheet from './MenuOptionSheet';
 
 import {
   COLLAPSED_MENU_COUNT,
@@ -47,6 +54,8 @@ export default function CafeDetailScreen({
   );
   const dealResource = useResource<Deal[]>('/api/deals');
   const eventResource = useResource<Event[]>('/api/events');
+  const reviews = useResource<Review[]>('/api/reviews', { cafeId }, Boolean(detail.data || suppliedCafe));
+  const latestReview = reviews.data?.find(item => item.cafeId === cafeId);
 
   const event = eventResource.data?.find(
     item =>
@@ -72,6 +81,30 @@ export default function CafeDetailScreen({
   const [selectedCategory, setSelectedCategory] =
     useState<MenuCategory>('커피');
   const [showAllMenus, setShowAllMenus] = useState(false);
+  const [menuView, setMenuView] = useState(false);
+  const [optionMenu, setOptionMenu] = useState<Menu | null>(null);
+  const initialOrderMenu = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const id = route.params.orderMenuId;
+    if (!id || id === initialOrderMenu.current) return;
+    const match = availableMenus.find(item => item.id === id);
+    if (match) {
+      initialOrderMenu.current = id;
+      setOptionMenu(match);
+    }
+  }, [route.params.orderMenuId, availableMenus]);
+
+  useEffect(() => {
+    if (!menuView) return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navigation.isFocused?.() === false) return false;
+      setMenuView(false);
+      setShowAllMenus(false);
+      return true;
+    });
+    return () => listener.remove();
+  }, [menuView, navigation]);
 
   const categoryCounts = useMemo(
     () => countMenusByCategory(availableMenus),
@@ -131,7 +164,7 @@ export default function CafeDetailScreen({
   useEffect(() => {
     if (registered && trackedCafe.current !== cafeId) {
       trackedCafe.current = cafeId;
-      void recordInteraction('DETAIL_VIEW');
+      recordInteraction('DETAIL_VIEW');
     }
   }, [cafeId, registered, recordInteraction]);
 
@@ -216,7 +249,7 @@ export default function CafeDetailScreen({
         },${cafe.longitude}`,
       );
 
-      void recordInteraction('DIRECTIONS');
+      recordInteraction('DIRECTIONS');
     } catch (reason) {
       Alert.alert(
         '길찾기',
@@ -228,252 +261,229 @@ export default function CafeDetailScreen({
   };
 
   const open = cafe?.tags?.some(tag => tag === '영업 중' || tag === 'OPEN');
-  const source = menus.find(menu => menu.source || menu.checkedAt);
+  const through = cafe?.tags?.some(tag => tag === 'DT' || tag === '드라이브스루');
+  const representative = availableMenus.find(menu => menu.name.includes('아메리카노') && menu.temperature === 'ICE') ?? availableMenus[0];
+  const comparisonCafes = useExploreSession(state => state.cafes);
+  const nearPrices = representative ? comparisonCafes.flatMap(item => {
+    const value = cafePrice(item, representative.name, representative.size, representative.temperature);
+    return value === null ? [] : [value];
+  }) : [];
+  const nearAverage = priceSummary(nearPrices).average;
+  const difference = representative && nearAverage !== null ? nearAverage - representative.price : null;
+  const source = representative ?? menus[0];
+  const priceOrigin = source?.isDemo ? '시연 가격 · 확인일 미확인'
+    : source?.source === 'OWNER' ? '점주 등록' : source?.source ?? '미확인';
+  const sourceLabel = source
+    ? '가격 출처 · ' + priceOrigin + (source.checkedAt ? ' · ' + formatDate(source.checkedAt) + ' 확인' : '')
+    : '출처와 확인일은 가격 등록 후 표시됩니다.';
+  const secondaryMenus = availableMenus.filter(menu => menu.id !== representative?.id && menu.name !== representative?.name)
+    .filter((item, index, values) => values.findIndex(value => value.name === item.name) === index).slice(0, 3);
+  const overviewMenus = [representative, ...secondaryMenus.slice(0, 2)].filter((item): item is Menu => !!item);
+  const compareMenu = (menu: Menu) => navigation.navigate('Compare', {
+    menu: menu.name, size: menu.size,
+    ...(menu.temperature === 'ICE' || menu.temperature === 'HOT' ? { temperature: menu.temperature } : {}),
+  });
+  const showOptions = (menu: Menu) => setOptionMenu(menu);
+  const openMenus = () => setMenuView(true);
+  const closeMenus = () => { setMenuView(false); setShowAllMenus(false); };
+  const openReviews = () => navigation.navigate('Community', { cafeId, cafeName: cafe?.name, tab: 'reviews' });
+  const menuRow = (menu: Menu) => {
+    const discount = deal?.menuId === menu.id ? deal : undefined;
+    return (
+      <View key={menu.id} style={styles.menuRow}>
+        <View style={styles.menuName}>
+          <Text style={styles.menuTitle}>{menu.name}</Text>
+          <Text style={styles.menuMeta}>{sizeLabel(menu.size)} · {temperatureLabel(menu.temperature)}</Text>
+        </View>
+        <View style={styles.menuCost}>
+          {discount && <Text style={styles.cutPrice}>{formatMoney(menu.price)}</Text>}
+          <V2Price amount={discount?.price ?? menu.price} size={24} color={discount ? tokens.v2.warm : tokens.ink} />
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={menu.name + ' 옵션 고르기'} onPress={() => showOptions(menu)}
+          hitSlop={6} style={styles.add}>
+          <Text style={styles.addText}>+</Text>
+        </Pressable>
+      </View>
+    );
+  };
 
   return (
-    <Screen
-      navigation={navigation}
-      title="카페 상세"
-      tab="map"
-      contentStyle={styles.content}
-    >
+    <Screen navigation={menuView ? { ...navigation, canGoBack: () => true, goBack: closeMenus } : navigation}
+      title={menuView ? cafe?.name ?? '카페 상세' : '카페 상세'} scroll={!menuView}
+      contentStyle={styles.content} footer={cafe && (
+        <View style={styles.footer}>
+          <Button label="경유 길찾기" variant="outline" loading={opening} onPress={directions} style={styles.action} />
+          <Button label="주문하기" disabled={!representative} onPress={() => {
+            if (representative) showOptions(representative);
+          }} style={styles.action} />
+        </View>
+      )}>
       {!cafe ? (
-        <Empty
-          message={
-            detail.loading
-              ? '카페 정보를 불러오는 중입니다.'
-              : detail.error ?? '카페 정보를 찾을 수 없습니다.'
-          }
-          onRetry={detail.reload}
-        />
+        <Empty message={detail.loading ? '카페 정보를 불러오는 중입니다.' : detail.error ?? '카페 정보를 찾을 수 없습니다.'} onRetry={detail.reload} />
+      ) : menuView ? (
+        <>
+          <View style={styles.categoryList}>
+            {MENU_CATEGORIES.map(category => {
+              const selected = selectedCategory === category;
+              const disabled = categoryCounts[category] === 0;
+              return (
+                <Pressable key={category} testID={'cafe-menu-tab-' + category} disabled={disabled}
+                  accessibilityRole="button" accessibilityState={{ selected, disabled }}
+                  onPress={() => { setSelectedCategory(category); setShowAllMenus(false); }}
+                  style={[styles.categoryChip, selected && styles.categoryChipSelected]}>
+                  <Text style={[styles.categoryText, selected && styles.categoryTextSelected, disabled && styles.categoryTextDisabled]}>
+                    {category}{selected && categoryCounts[category] > 0 ? ' ' + categoryCounts[category] : ''}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <ScrollView style={styles.menuScroll} keyboardShouldPersistTaps="handled">
+            <View style={styles.cardTitle}>
+              <Text style={styles.sectionTitle}>{selectedCategory}</Text>
+              <Pressable accessibilityRole="button" testID="cafe-menu-compare" accessibilityLabel="이 카페 메뉴 가격 비교"
+                disabled={!filteredMenus[0]} onPress={() => filteredMenus[0] && compareMenu(filteredMenus[0])}>
+                <Text style={styles.link}>가격 비교</Text>
+              </Pressable>
+            </View>
+            {visibleMenus.map(menuRow)}
+            {!visibleMenus.length && <Text style={styles.meta}>해당 카테고리에 등록된 메뉴가 없습니다.</Text>}
+            {filteredMenus.length > COLLAPSED_MENU_COUNT && (
+              <Button variant="outline" testID="cafe-menu-more"
+                label={showAllMenus ? selectedCategory + ' 메뉴 접기' : selectedCategory + ' ' + filteredMenus.length + '개 전체 보기'}
+                onPress={() => setShowAllMenus(value => !value)} style={styles.moreButton} />
+            )}
+            <View style={styles.source}><ExploreIcon name="shield" /><Text style={styles.sourceText}>{sourceLabel}</Text></View>
+          </ScrollView>
+        </>
       ) : (
         <>
-          <View style={styles.photo}>
-            <ExploreIcon name="coffeeDetail" />
-          </View>
-
           <View style={styles.info}>
             <View style={styles.titleRow}>
-              <Text style={styles.name}>{cafe.name}</Text>
-              <View style={[styles.badge, !open && styles.mutedBadge]}>
-                <Text style={styles.badgeText}>
-                  {open ? '영업 중' : '영업 정보 없음'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.rating}>
-              <ExploreIcon name="star" />
-              <Text style={styles.ratingValue}>
-                {cafe.rating == null ? '평점 미등록' : cafe.rating.toFixed(1)}
-              </Text>
-              <Text style={styles.meta}>
-                {cafe.reviewCount == null
-                  ? '리뷰 정보 없음'
-                  : `리뷰 ${cafe.reviewCount}`}{' '}
-                · {distanceLabel(cafe.distance)}
-                {cafe.closesAt ? ` · ${cafe.closesAt}까지` : ''}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.actions}>
-            <Button
-              label="경유 길찾기"
-              loading={opening}
-              onPress={directions}
-              style={styles.action}
-            />
-            <Button
-              label="리뷰 쓰기"
-              variant="outline"
-              onPress={() => navigation.navigate('ReviewWrite', { cafeId })}
-              style={[styles.action, styles.reviewButton]}
-            />
-          </View>
-
-          <Card style={styles.menuCard}>
-            <View style={styles.cardTitle}>
-              <Text style={styles.sectionTitle}>메뉴 가격</Text>
-              {cafe.verified ? (
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>점주 확인</Text>
+              <V2StoreLogo name={cafe.brand ?? cafe.name} size={56} />
+              <View style={styles.menuName}>
+                <Text style={styles.name}>{cafe.name}</Text>
+                <View style={styles.rating}>
+                  <ExploreIcon name="star" />
+                  <Text style={styles.ratingValue}>{cafe.rating == null ? '평점 미등록' : cafe.rating.toFixed(1)}</Text>
+                  <Text style={styles.meta}>{cafe.reviewCount == null ? '리뷰 정보 없음' : '리뷰 ' + cafe.reviewCount} · {distanceLabel(cafe.distance)}</Text>
                 </View>
-              ) : null}
+              </View>
             </View>
-
-            <View style={styles.categoryList}>
-              {MENU_CATEGORIES.map(category => {
-                const selected = selectedCategory === category;
-                const disabled = categoryCounts[category] === 0;
-
-                return (
-                  <Pressable
-                    key={category}
-                    testID={`cafe-menu-tab-${category}`}
-                    disabled={disabled}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected, disabled }}
-                    onPress={() => {
-                      setSelectedCategory(category);
-                      setShowAllMenus(false);
-                    }}
-                    style={[
-                      styles.categoryChip,
-                      selected && styles.categoryChipSelected,
-                      disabled && styles.categoryChipDisabled,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.categoryText,
-                        selected && styles.categoryTextSelected,
-                        disabled && styles.categoryTextDisabled,
-                      ]}
-                    >
-                      {category}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            <View style={styles.rating}>
+              {representative && <Text style={styles.statusGreen}>{env.useMockApi ? '주문 미리보기' : '일반 주문 준비 중'}</Text>}
+              <Text style={styles.status}>{open ? '영업 중' + (cafe.closesAt ? ' · ' + cafe.closesAt + '까지' : '') : '영업 정보 없음'}</Text>
+              {through && <Text style={styles.status}>경유 가능</Text>}
             </View>
+          </View>
 
-            {availableMenus.length === 0 ? (
-              <View style={styles.unregistered}>
-                <Text style={styles.meta}>등록된 메뉴 가격이 없습니다.</Text>
-                <Text style={styles.menuMeta}>
-                  가격이 확인되면 메뉴별로 비교할 수 있어요.
+          {representative && (
+            <Pressable testID="cafe-menu-compare" accessibilityRole="button" accessibilityLabel="이 카페 메뉴 가격 비교"
+              onPress={() => compareMenu(representative)} style={styles.board}>
+              <View style={styles.cardTitle}>
+                <Text style={styles.boardLabel}>대표 메뉴 · 오늘 가격</Text>
+                <Text style={styles.boardSource}>{representative.isDemo ? '시연 가격' : representative.source === 'OWNER' ? '점주 확인' : '출처 ' + (representative.source ?? '미확인')}
+                  {representative.checkedAt ? ' · ' + formatDate(representative.checkedAt) : ''}
                 </Text>
               </View>
-            ) : filteredMenus.length > 0 ? (
-              <>
-                <Pressable
-                  testID="cafe-menu-compare"
-                  accessibilityRole="button"
-                  accessibilityLabel="이 카페 메뉴 가격 비교"
-                  onPress={() =>
-                    navigation.navigate('Compare', {
-                      menu: filteredMenus[0]?.name,
-                    })
-                  }
-                >
-                  {visibleMenus.map((menu, index) => (
-                    <React.Fragment key={menu.id}>
-                      {index > 0 ? <View style={styles.divider} /> : null}
-                      <View style={styles.menuRow}>
-                        <View style={styles.menuName}>
-                          <Text style={styles.menuTitle}>{menu.name}</Text>
-                          <Text style={styles.menuMeta}>
-                            {menu.size} ·{' '}
-                            {menu.temperature === 'ICE'
-                              ? '아이스'
-                              : menu.temperature === 'HOT'
-                                ? '따뜻하게'
-                                : menu.temperature}
-                          </Text>
-                        </View>
-                        <Text style={styles.menuPrice}>
-                          {formatMoney(menu.price)}
-                        </Text>
-                      </View>
-                    </React.Fragment>
+              <View style={styles.cardTitle}>
+                <View style={styles.menuName}>
+                  <Text style={styles.boardName}>{representative.name}</Text>
+                  <Text style={styles.boardLabel}>{sizeLabel(representative.size)} · {temperatureLabel(representative.temperature)}</Text>
+                </View>
+                <V2Price amount={representative.price} size={46} color={tokens.deal} />
+              </View>
+              {difference !== null && difference > 0 && (
+                <Text style={styles.saving}>주변 평균({formatMoney(nearAverage)})보다 {formatMoney(difference)} 싸요</Text>
+              )}
+              {!!secondaryMenus.length && (
+                <View style={styles.secondary}>
+                  {secondaryMenus.map(menu => (
+                    <View key={menu.id} style={styles.secondaryMenu}>
+                      <Text numberOfLines={1} style={styles.boardLabel}>{menu.name}</Text>
+                      <V2Price amount={menu.price} size={24} color={tokens.white} />
+                    </View>
                   ))}
-                </Pressable>
-
-                {filteredMenus.length > COLLAPSED_MENU_COUNT ? (
-                  <Pressable
-                    testID="cafe-menu-more"
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      showAllMenus
-                        ? `${selectedCategory} 메뉴 접기`
-                        : `${selectedCategory} 메뉴 전체 보기, ${filteredMenus.length}개`
-                    }
-                    accessibilityState={{ expanded: showAllMenus }}
-                    onPress={() => setShowAllMenus(value => !value)}
-                    style={styles.moreButton}
-                  >
-                    <Text style={styles.moreButtonText}>
-                      {showAllMenus
-                        ? '접기  ˄'
-                        : `${selectedCategory} 메뉴 전체 보기 ›`}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </>
-            ) : (
-              <View style={styles.unregistered}>
-                <Text style={styles.meta}>
-                  해당 카테고리에 등록된 메뉴가 없습니다.
-                </Text>
+                </View>
+              )}
+            </Pressable>
+          )}
+          {deal && (
+            <Pressable accessibilityRole="button" accessibilityLabel="타임딜 주문하기" style={styles.deal}
+              onPress={() => navigation.navigate('Order', { dealId: deal.id })}>
+              <ExploreIcon name="megaphone" />
+              <View style={styles.menuName}>
+                <Text style={styles.dealTitle}>타임딜 · {deal.menuName}</Text>
+                <Text style={styles.dealMeta}>{formatMoney(deal.originalPrice)} → {formatMoney(deal.price)}</Text>
               </View>
+              <Text style={styles.dealMeta}>{formatDate(deal.endsAt, { hour: '2-digit', minute: '2-digit' })}까지</Text>
+            </Pressable>
+          )}
+          {event && (
+            <Pressable accessibilityRole="button" accessibilityLabel="카페 소식 보기"
+              onPress={() => event.dealId ? navigation.navigate('Order', { dealId: event.dealId }) : navigation.navigate('Events')}
+              style={styles.news}>
+              <ExploreIcon name="megaphone" />
+              <View style={styles.menuName}>
+                <Text style={styles.menuTitle}>{event.title}</Text>
+                <Text style={styles.meta}>{event.description}</Text>
+              </View>
+              <Text style={styles.link}>소식</Text>
+            </Pressable>
+          )}
+
+          <View style={styles.cardTitle}>
+            <Text style={styles.sectionTitle}>메뉴 가격</Text>
+            {!!menus.length && (
+              <Pressable testID="cafe-menu-categories" accessibilityRole="button" accessibilityLabel="전체 메뉴"
+                onPress={openMenus} style={styles.linkTarget}>
+                <Text style={styles.link}>전체 메뉴 {availableMenus.length} ›</Text>
+              </Pressable>
             )}
+          </View>
+          {overviewMenus.length > 0 ? <View>{overviewMenus.map(menuRow)}</View> : (
+            <Text style={styles.meta}>등록된 메뉴 가격이 없습니다.</Text>
+          )}
+          <View style={styles.source}><ExploreIcon name="shield" /><Text style={styles.sourceText}>{sourceLabel}</Text></View>
 
-            <View style={styles.source}>
-              <ExploreIcon name="shield" />
-              <Text style={styles.sourceText}>
-                {source
-                  ? `출처: ${source.source ?? '미확인'}${
-                      source.checkedAt
-                        ? ` · 확인일 ${formatDate(source.checkedAt)}`
-                        : ''
-                    }`
-                  : '출처와 확인일은 가격 등록 후 표시됩니다.'}
-              </Text>
-            </View>
-          </Card>
+          {menus.length > 0 && <Button label="가격 확인 요청" variant="quiet" onPress={openPriceRequest} />}
+          {reportMessage && <Text accessibilityRole="alert" style={styles.meta}>{reportMessage}</Text>}
 
-          {menus.length ? (
-            <Button
-              label="가격 확인 요청"
-              variant="quiet"
-              onPress={openPriceRequest}
-            />
-          ) : null}
-
-          {reportMessage ? (
-            <Text accessibilityRole="alert" style={styles.meta}>
-              {reportMessage}
-            </Text>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="카페 소식 보기"
-            onPress={() =>
-              event?.dealId
-                ? navigation.navigate('Order', { dealId: event.dealId })
-                : deal
-                  ? navigation.navigate('Order', { dealId: deal.id })
-                  : navigation.navigate('Events')
-            }
-            style={styles.news}
-          >
-            <ExploreIcon name="megaphone" />
-            <View style={styles.newsText}>
-              <Text style={styles.newsTitle}>
-                {event?.title ??
-                  (deal ? `타임딜 · ${deal.menuName}` : '카페 소식')}
-              </Text>
-              <Text style={styles.newsSubtitle}>
-                {event?.description ??
-                  (deal
-                    ? `${formatMoney(deal.price)} · ${formatDate(
-                        deal.endsAt,
-                      )}까지`
-                    : '등록된 이벤트를 확인해 보세요')}
-              </Text>
-            </View>
-            <ExploreIcon name="chevronRight" />
-          </Pressable>
-
-          {cafe.address ? (
-            <Text selectable style={styles.address}>
-              {cafe.address}
-              {cafe.phone ? ` · ${cafe.phone}` : ''}
-            </Text>
-          ) : null}
+          <View style={styles.cardTitle}>
+            <Text style={styles.sectionTitle}>리뷰{cafe.reviewCount == null ? '' : ' ' + cafe.reviewCount}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="휴게소에서 보기" onPress={openReviews} style={styles.linkTarget}>
+              <Text style={styles.link}>휴게소에서 보기 ›</Text>
+            </Pressable>
+          </View>
+          {latestReview && (
+            <Pressable accessibilityRole="button" accessibilityLabel="최신 리뷰 보기"
+              onPress={() => navigation.navigate('ReviewDetail', { reviewId: latestReview.id })}>
+              <Card style={styles.reviewCard}>
+                <View style={styles.rating}>
+                  <V2StoreLogo name={latestReview.authorNickname} size={28} />
+                  <Text style={styles.menuTitle}>{latestReview.authorNickname}</Text>
+                  <Text style={styles.meta}>{formatDate(latestReview.createdAt)}</Text>
+                </View>
+                <Text numberOfLines={3} style={styles.reviewBody}>{latestReview.text}</Text>
+              </Card>
+            </Pressable>
+          )}
+          {cafe.address && <Text selectable style={styles.meta}>{cafe.address}{cafe.phone ? ' · ' + cafe.phone : ''}</Text>}
         </>
+      )}
+
+      {cafe && optionMenu && (
+        <MenuOptionSheet key={optionMenu.id} cafeName={cafe.name} menus={availableMenus} menu={optionMenu}
+          onClose={() => setOptionMenu(null)}
+          onSubmit={(menu, shotCount, quantity) => {
+            // TODO(백엔드 협의): 일반 주문은 모의 주문서에서만 진행합니다.
+            if (!env.useMockApi) return;
+            setOptionMenu(null);
+            navigation.navigate('MenuOrderPreview', {
+              cafeName: cafe.name, menuName: menu.name, size: menu.size, temperature: menu.temperature,
+              unitPrice: menu.price, shotCount, quantity,
+            });
+          }} />
       )}
 
       <Modal
@@ -485,10 +495,10 @@ export default function CafeDetailScreen({
         }}
       >
         <View style={styles.reportScrim}>
-          <Card style={{ gap: 12 }}>
+          <Card style={styles.reportCard}>
             <Text style={styles.sectionTitle}>가격 확인 요청</Text>
 
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <View style={styles.reportMenus}>
               {menus.map(menu => (
                 <Chip
                   key={menu.id}
@@ -551,196 +561,60 @@ export default function CafeDetailScreen({
 }
 
 const styles = StyleSheet.create({
-  reportScrim: {
-    flex: 1,
-    backgroundColor: 'rgba(20,13,8,0.6)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  reportError: { fontFamily: tokens.font, color: tokens.red, fontSize: 13 },
-  content: { paddingTop: 4, paddingBottom: 24, gap: 14 },
-  photo: {
-    height: 120,
-    borderRadius: 16,
-    backgroundColor: '#E9D8C4',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  info: { gap: 6 },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  name: {
-    fontFamily: tokens.font,
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '700',
-    color: tokens.text,
-  },
-  badge: {
-    backgroundColor: '#E3EFE6',
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  mutedBadge: { backgroundColor: '#F6F0E8' },
-  badgeText: {
-    fontFamily: tokens.font,
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '700',
-    color: tokens.green,
-  },
-  rating: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexWrap: 'wrap',
-  },
-  ratingValue: {
-    fontFamily: tokens.font,
-    fontSize: 13,
-    fontWeight: '700',
-    color: tokens.text,
-  },
-  meta: {
-    fontFamily: tokens.font,
-    fontSize: 13,
-    lineHeight: 19,
-    color: tokens.muted,
-  },
-  actions: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1 },
-  reviewButton: { borderColor: tokens.green },
-  menuCard: { borderRadius: 16, gap: 12 },
-  cardTitle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sectionTitle: {
-    fontFamily: tokens.font,
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '700',
-    color: tokens.text,
-  },
-  categoryList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  categoryChip: {
-    borderWidth: 1,
-    borderColor: '#EAE3D9',
-    borderRadius: 20,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    backgroundColor: '#FFFFFF',
-  },
-  categoryChipSelected: {
-    backgroundColor: tokens.green,
-    borderColor: tokens.green,
-  },
-  categoryChipDisabled: {
-    backgroundColor: '#F5F3F0',
-    borderColor: '#EEEAE5',
-  },
-  categoryText: {
-    fontFamily: tokens.font,
-    fontSize: 12,
-    color: tokens.text,
-  },
-  categoryTextSelected: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  categoryTextDisabled: {
-    color: '#B8B2AA',
-  },
-  menuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
+  reportScrim: { flex: 1, backgroundColor: tokens.scrim, justifyContent: 'center', padding: 20 },
+  reportCard: { gap: tokens.space.md },
+  reportMenus: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  reportError: { fontFamily: tokens.font, color: tokens.sale, fontSize: 13 },
+  content: { paddingTop: 6, paddingBottom: 20, gap: 14 },
+  info: { gap: 12 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  name: { fontFamily: tokens.font, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28 },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  ratingValue: { fontFamily: tokens.font, fontWeight: '700', fontSize: 16, color: tokens.v2.label },
+  meta: { fontFamily: tokens.font, fontSize: 13, lineHeight: 19, color: tokens.v2.muted },
+  status: { backgroundColor: tokens.v2.pale, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4,
+    color: tokens.v2.label, fontFamily: tokens.font, fontWeight: '700', fontSize: 13 },
+  statusGreen: { backgroundColor: tokens.v2.greenTint, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4,
+    color: tokens.green, fontFamily: tokens.font, fontWeight: '700', fontSize: 13 },
+  board: { backgroundColor: tokens.board, borderRadius: 20, padding: 18, gap: 10 },
+  boardLabel: { color: tokens.onDarkMuted, fontFamily: tokens.font, fontSize: 13, lineHeight: 19 },
+  boardSource: { color: tokens.white, fontFamily: tokens.font, fontWeight: '700', fontSize: 12 },
+  boardName: { color: tokens.white, fontFamily: tokens.font, fontWeight: '700', fontSize: 17 },
+  saving: { color: tokens.deal, fontFamily: tokens.font, fontWeight: '700', fontSize: 13 },
+  secondary: { flexDirection: 'row', gap: 6, borderTopColor: tokens.v2.whiteAlpha, borderTopWidth: 1, paddingTop: 8 },
+  secondaryMenu: { flex: 1 },
+  deal: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: tokens.deal, padding: 14, borderRadius: 14 },
+  dealTitle: { color: tokens.ink, fontFamily: tokens.font, fontSize: 15, fontWeight: '800' },
+  dealMeta: { color: tokens.ink, fontFamily: tokens.font, fontSize: 13 },
+  news: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: tokens.white,
+    padding: 14, borderWidth: 1, borderColor: tokens.v2.stroke, borderRadius: 14 },
+  cardTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  sectionTitle: { fontFamily: tokens.font, fontSize: 19, lineHeight: 24, fontWeight: '800', color: tokens.ink },
+  linkTarget: { paddingVertical: 8 },
+  link: { color: tokens.v2.muted, fontFamily: tokens.font, fontSize: 14, fontWeight: '600' },
+  reviewCard: { padding: 14, gap: 6 },
+  reviewBody: { color: tokens.v2.label, fontFamily: tokens.font, fontSize: 14, lineHeight: 20 },
+  categoryList: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: tokens.v2.stroke, gap: 12 },
+  categoryChip: { minHeight: 42, paddingVertical: 9, borderBottomWidth: 3, borderBottomColor: tokens.bg, justifyContent: 'center' },
+  categoryChipSelected: { borderBottomColor: tokens.ink },
+  categoryText: { fontFamily: tokens.font, color: tokens.v2.faint, fontSize: 16, fontWeight: '700' },
+  categoryTextSelected: { color: tokens.ink },
+  categoryTextDisabled: { opacity: 0.7 },
+  menuScroll: { flex: 1 },
+  menuRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10,
+    borderBottomColor: tokens.v2.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
   menuName: { flex: 1 },
-  menuTitle: {
-    fontFamily: tokens.font,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
-    color: tokens.text,
-  },
-  menuMeta: {
-    fontFamily: tokens.font,
-    fontSize: 11,
-    lineHeight: 16,
-    color: tokens.muted,
-  },
-  menuPrice: {
-    fontFamily: tokens.font,
-    fontSize: 15,
-    fontWeight: '700',
-    color: tokens.text,
-  },
-  divider: { height: 1, backgroundColor: '#EAE3D9' },
-  unregistered: { paddingVertical: 20, gap: 6 },
-  moreButton: {
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  moreButtonText: {
-    fontFamily: tokens.font,
-    fontSize: 13,
-    fontWeight: '700',
-    color: tokens.muted,
-  },
-  source: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: '#F6F0E8',
-    borderRadius: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sourceText: {
-    flex: 1,
-    fontFamily: tokens.font,
-    fontSize: 11,
-    lineHeight: 16,
-    color: tokens.muted,
-  },
-  news: {
-    backgroundColor: '#E3EFE6',
-    padding: 14,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  newsText: { flex: 1, gap: 2 },
-  newsTitle: {
-    fontFamily: tokens.font,
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 20,
-    color: tokens.green,
-  },
-  newsSubtitle: {
-    fontFamily: tokens.font,
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#3E7D5C',
-  },
-  address: {
-    fontFamily: tokens.font,
-    color: tokens.muted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
+  menuTitle: { color: tokens.ink, fontFamily: tokens.font, fontWeight: '700', fontSize: 16, lineHeight: 23 },
+  menuMeta: { color: tokens.v2.muted, fontFamily: tokens.font, fontSize: 13, lineHeight: 19 },
+  menuCost: { alignItems: 'flex-end' },
+  cutPrice: { color: tokens.v2.faint, fontFamily: tokens.font, fontSize: 12, textDecorationLine: 'line-through' },
+  add: { width: 34, height: 34, borderWidth: 1, borderColor: tokens.v2.stroke, borderRadius: 12,
+    backgroundColor: tokens.white, alignItems: 'center', justifyContent: 'center' },
+  addText: { color: tokens.ink, fontFamily: tokens.font, fontSize: 20, lineHeight: 22 },
+  moreButton: { marginTop: 12 },
+  source: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30 },
+  sourceText: { flex: 1, color: tokens.v2.muted, fontFamily: tokens.font, fontSize: 12, lineHeight: 16 },
+  footer: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 9, backgroundColor: tokens.white,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.v2.stroke },
+  action: { flex: 1 },
 });

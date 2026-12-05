@@ -1,4 +1,5 @@
 import React from 'react';
+import { CommonActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from './types';
 import { tokens } from '../app/ui';
@@ -14,6 +15,7 @@ import { usePreferenceStore } from '../store/preferenceStore';
 import SettingsScreen from '../screens/settings/SettingsScreen';
 import LocationPermissionScreen from '../screens/onboarding/LocationPermissionScreen';
 import CafeDetailScreen from '../screens/cafe/CafeDetailScreen';
+import MenuOrderPreviewScreen from '../screens/cafe/MenuOrderPreviewScreen';
 import CompareScreen from '../screens/cafe/CompareScreen';
 import RecommendScreen from '../screens/recommend/RecommendScreen';
 import MidtermTestScreen from '../screens/recommend/MidtermTestScreen';
@@ -71,7 +73,7 @@ export default function RootNavigator() {
           listeners={({ navigation }) => ({
             focus: () => {
               const destination = useAuthStore.getState().takeLoginReturn();
-              if (destination) navigation.navigate(destination);
+              if (destination) navigation.dispatch(CommonActions.navigate(destination.name, destination.params));
             },
           })}
         />
@@ -88,6 +90,7 @@ export default function RootNavigator() {
       />
       <Stack.Screen name="PlaceSearch" component={PlaceSearchScreen} />
       <Stack.Screen name="CafeDetail" component={CafeDetailScreen} />
+      <Stack.Screen name="MenuOrderPreview" component={MenuOrderPreviewScreen} />
       <Stack.Screen name="Compare" component={CompareScreen} />
       <Stack.Screen name="Recommend" component={RecommendScreen} />
       <Stack.Screen

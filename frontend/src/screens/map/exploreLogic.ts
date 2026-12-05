@@ -135,3 +135,9 @@ export const MENU_CHOICES = [
   '카라멜 마키아또',
   '아인슈페너',
 ];
+
+export const temperatureLabel = (value: string) =>
+  value === 'ICE' ? '아이스' : value === 'HOT' ? '핫' : value;
+
+export const sizeLabel = (value: string) =>
+  value === 'Regular' ? '레귤러' : value === 'Large' ? '라지' : value;

@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const mysql = require("mysql2/promise");
+const { once } = require("node:events");
 const { deploy } = require("../scripts/production-db.cjs");
 const port = process.env.PRODUCTION_DEMO_TEST_PORT;
 const settings = {
@@ -133,9 +134,9 @@ test(
 );
 
 test(
-  "copied branch normalizes size and temperature for INSERT and UPDATE while keeping the original price ID",
+  "canonical copied options keep their price ID and appear in actual HOT/Regular map HTTP results",
   { skip: !port, timeout: 30000 },
-  async () => {
+  async (t) => {
     await withDatabase(async (conn, opts) => {
       await deploy(conn, opts, () => {});
       await conn.query(
@@ -150,8 +151,56 @@ test(
         "SELECT price_id,size,option_name,price FROM menu_prices WHERE cafe_id=9009 AND menu_id=50 AND LOWER(IF(TRIM(size)='기본','regular',TRIM(size)))='regular' AND UPPER(TRIM(option_name))='HOT'"
       );
       assert.deepEqual(options, [
-        { price_id: 502, size: "기본", option_name: " hot ", price: 4500 },
+        { price_id: 502, size: "Regular", option_name: "HOT", price: 4500 },
       ]);
+      // 생성된 실제 가격 데이터로 운영 지도 라우트의 필터·응답까지 검증한다.
+      const { app } = require("../dist/app");
+      const { pool } = require("../dist/config/db");
+      const { env } = require("../dist/config/env");
+      const saved = {
+        nodeEnv: env.nodeEnv,
+        catalogMode: env.catalogMode,
+        productionDemo: env.productionDemo,
+        db: env.db,
+      };
+      const query = t.mock.method(pool, "query", (...args) =>
+        conn.query(...args)
+      );
+      const server = app.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      try {
+        env.nodeEnv = "production";
+        env.catalogMode = "mysql-seed";
+        env.productionDemo = { ...env.productionDemo, map: true };
+        env.db = { ...env.db, sslCaFile: "/test/ca.pem" };
+        const params = new URLSearchParams({
+          latitude: "37.62",
+          longitude: "126.8349",
+          radius: "5000",
+          menu: "아메리카노",
+          temperature: "HOT",
+          size: "Regular",
+        });
+        const response = await fetch(
+          `http://127.0.0.1:${server.address().port}/api/cafes?${params}`
+        );
+        assert.equal(response.status, 200);
+        const { data } = await response.json();
+        const cafe = data.find((cafe) => cafe.id === "9009");
+        assert.ok(
+          cafe,
+          "기존 가격 ID를 가진 복사 지점이 핫/Regular 지도 결과에 있어야 함"
+        );
+        const menu = cafe.menus.find((menu) => menu.id === "502");
+        assert.equal(menu.price, 4500);
+        assert.equal(menu.size, "Regular");
+        assert.equal(menu.temperature, "HOT");
+      } finally {
+        Object.assign(env, saved);
+        query.mock.restore();
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
       // 중복이 생성되지 않아 사전 검사와 동일 옵션 재실행도 계속 통과한다.
       await deploy(
         conn,
@@ -163,7 +212,7 @@ test(
 );
 
 test(
-  "frozen production base survives future schema.sql edits and still applies a newly pending registered migration",
+  "frozen production base survives schema.sql edits and plan/reapply after a registered widening ALTER",
   { skip: !port, timeout: 30000 },
   async () => {
     await withDatabase(async (conn, opts) => {
@@ -182,7 +231,27 @@ test(
           path.join(futureSql, "schema.sql"),
           "\nCREATE TABLE future_new_database_only(id INT PRIMARY KEY);\n"
         );
+        // 이전 버전에는 없었던 등록 migration이 기본 열을 넓히는 다음 버전을 재현한다.
+        await fs.appendFile(
+          path.join(futureSql, "migrations/012_ocr_budget.sql"),
+          "\nALTER TABLE brands MODIFY name VARCHAR(80) NOT NULL;\n"
+        );
+        await conn.query(
+          "INSERT INTO brands(brand_id,name) VALUES(99,'보존 브랜드')"
+        );
         await deploy(conn, opts, () => {}, futureSql);
+        // 이후 계획과 적용은 v1의 VARCHAR(50)과 다시 비교하지 않는다.
+        await deploy(conn, { ...opts, apply: false }, () => {}, futureSql);
+        await deploy(conn, opts, () => {}, futureSql);
+        const [[column]] = await conn.query(
+          "SELECT COLUMN_TYPE type FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='brands' AND column_name='name'"
+        );
+        assert.equal(column.type, "varchar(80)");
+        assert.equal(
+          (await conn.query("SELECT name FROM brands WHERE brand_id=99"))[0][0]
+            .name,
+          "보존 브랜드"
+        );
         const [[after]] = await conn.query(
           "SELECT checksum FROM deployment_schema_steps WHERE id='production-base-v1'"
         );
@@ -200,6 +269,13 @@ test(
           "SELECT status FROM deployment_schema_steps WHERE id='012_ocr_budget'"
         );
         assert.equal(migration.status, "APPLIED");
+        await conn.query(
+          "UPDATE deployment_schema_steps SET checksum=REPEAT('0',64) WHERE id='production-base-v1'"
+        );
+        await assert.rejects(
+          deploy(conn, { ...opts, apply: false }, () => {}, futureSql),
+          /내용이 변경된 적용 단계/
+        );
       } finally {
         assert.equal(path.dirname(temporary), os.tmpdir());
         assert.ok(

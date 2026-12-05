@@ -135,14 +135,14 @@ JOIN menus m ON m.menu_id=p.menu_id
 JOIN hs_prices h ON h.store_code=s.store_code AND h.menu_name=m.standard_name
  AND LOWER(IF(TRIM(p.size)='기본','regular',TRIM(p.size)))=LOWER(IF(h.size_label='기본','regular',h.size_label))
  AND UPPER(TRIM(p.option_name))=h.temperature
-SET p.price=h.price_won,p.sale_status='ON_SALE',p.price_scope=IF(h.price_basis IN ('third_party_brand_price','unverified'),'BRAND','STORE'),p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
+SET p.price=h.price_won,p.size=h.size_label,p.option_name=h.temperature,p.sale_status='ON_SALE',p.price_scope=IF(h.price_basis IN ('third_party_brand_price','unverified'),'BRAND','STORE'),p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
 WHERE p.source='DEMO' AND p.owner_verified=0 AND m.brand_id IS NULL AND m.is_decaf=0 AND h.price_basis<>'unverified';
 UPDATE menu_prices p JOIN hs_store_ids s ON s.cafe_id=p.cafe_id
 JOIN cafes c ON c.cafe_id=p.cafe_id JOIN menus m ON m.menu_id=p.menu_id AND m.brand_id=c.brand_id
 JOIN hs_extra_prices h ON h.store_code=s.store_code AND h.menu_name=m.standard_name
  AND LOWER(IF(TRIM(p.size)='기본','regular',TRIM(p.size)))=LOWER(IF(h.size_label='기본','regular',h.size_label))
  AND UPPER(TRIM(p.option_name))=h.temperature
-SET p.price=h.price_won,p.sale_status='ON_SALE',p.price_scope='STORE',p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
+SET p.price=h.price_won,p.size=h.size_label,p.option_name=h.temperature,p.sale_status='ON_SALE',p.price_scope='STORE',p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
 WHERE p.source='DEMO' AND p.owner_verified=0;
 UPDATE cafes c JOIN hs_stores s ON s.cafe_id=c.cafe_id AND s.cafe_name=c.name
 SET c.address=s.address,c.latitude=s.latitude,c.longitude=s.longitude WHERE c.owner_id IS NULL;
@@ -154,7 +154,7 @@ JOIN cafes base ON base.brand_id=target.brand_id AND base.cafe_id IN (9001,9002,
 JOIN menu_prices original ON original.cafe_id=base.cafe_id AND original.menu_id=p.menu_id
  AND LOWER(IF(TRIM(original.size)='기본','regular',TRIM(original.size)))=LOWER(IF(TRIM(p.size)='기본','regular',TRIM(p.size)))
  AND UPPER(TRIM(original.option_name))=UPPER(TRIM(p.option_name)) AND original.source='DEMO'
-SET p.price=original.price,p.sale_status=original.sale_status,p.price_scope='BRAND',p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
+SET p.price=original.price,p.size=original.size,p.option_name=original.option_name,p.sale_status=original.sale_status,p.price_scope='BRAND',p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
 WHERE p.cafe_id NOT IN (9001,9002,9003,9004,9005,9006,9007,9008) AND p.source='DEMO' AND p.owner_verified=0;
 `;
   const copyMarker =
@@ -235,7 +235,11 @@ async function deploy(conn, opts, log = console.log, sqlDirectory = SQL) {
   const history = await deploymentHistory(conn);
   // 새 DB용 schema.sql은 계속 발전한다. 이미 배포된 v1의 입력은 고정한다.
   const base = await file("deployment/production-base-v1.sql");
-  await checkBase(conn, base);
+  // 최초 적용 전만 v1 열 정의와 비교한다. 후속 ALTER가 적용된 현재 구조를 되돌리지 않는다.
+  const baseApplied = history.some(
+    (row) => row.id === "production-base-v1" && row.status === "APPLIED"
+  );
+  if (!baseApplied) await checkBase(conn, base);
   const done = names.has("app_migrations")
     ? new Set(
         (await conn.query("SELECT id FROM app_migrations"))[0].map((r) => r.id)

@@ -9,14 +9,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Plus } from 'lucide-react-native';
+import { CircleAlert, Plus } from 'lucide-react-native';
 import { registerMenus } from '../../../api/endpoints/menuBoard';
-import { Button, Chip, Field, Screen, tokens } from '../../../app/ui';
+import { Button, Chip, Field, Screen, SheetBottomInset, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useMenuBoardStore } from '../../../store/menuBoardStore';
-import { ownerOnboardingStyles as o } from '../invite/ownerOnboardingStyles';
-import { Asset } from '../ownerUi';
-import { MenuToggle } from './MenuBoardParts';
+import { Tag } from '../ownerUi';
+import { ActionButton, MenuToggle, menuBoardText as mb } from './MenuBoardParts';
 import {
   blankReviewItem,
   categoryLabel,
@@ -103,49 +102,51 @@ export default function MenuBoardReviewScreen({
   };
 
   return (
-    <Screen navigation={navigation} title="인식 결과 확인" headerTone="dark" contentStyle={[o.content, styles.content]}
-      footer={<View style={styles.footer}>
-        <Button testID="menu-review-submit" label={`메뉴 ${summary.included}개 등록하기`}
-          disabled={summary.included === 0} loading={busy} onPress={register} style={o.darkButton} />
-        <Text style={styles.footerNote}>스위치를 끈 메뉴는 등록하지 않아요</Text>
+    <Screen navigation={navigation} title="인식 결과 확인" headerTone="dark" contentStyle={styles.content}
+      footer={<View style={mb.footer}>
+        <ActionButton testID="menu-review-submit" label={`메뉴 ${summary.included}개 등록하기`}
+          disabled={summary.included === 0} loading={busy} onPress={register} />
+        <Text style={mb.footerNote}>스위치를 끈 메뉴는 등록하지 않아요</Text>
       </View>}
     >
       <View style={styles.intro}>
-        <Text style={o.pageTitle}>{items.length ? `메뉴 ${items.length}개를 읽었어요` : '등록할 메뉴를 추가해 주세요'}</Text>
-        <Text style={o.pageSubtitle}>가격이 맞는지 확인해 주세요. 누르면 고칠 수 있어요.</Text>
+        <Text style={mb.pageTitle}>{items.length ? `메뉴 ${items.length}개를 읽었어요` : '등록할 메뉴를 추가해 주세요'}</Text>
+        <Text style={mb.pageSubtitle}>가격이 맞는지 확인해 주세요. 누르면 고칠 수 있어요.</Text>
       </View>
-      <View style={styles.summaryRow}>
-        <View style={styles.summary}>
-          <Chip label={'전체 ' + summary.total} selected={!filtered} onPress={() => setOnlyNeedsCheck(false)} />
-          {summary.needsCheck > 0 && (
-            <Chip label={'확인 필요 ' + summary.needsCheck} style={filtered ? undefined : styles.warningChip}
-              selected={filtered} onPress={() => setOnlyNeedsCheck(current => !current)} />
-          )}
-          {summary.unknownTemperature > 0 && (
-            <View style={[o.badge, o.brownBadge]}>
-              <Text style={[o.badgeText, o.brownBadgeText]}>온도 미확인 {summary.unknownTemperature}개</Text>
-            </View>
-          )}
-        </View>
+      <View style={styles.summary}>
         <Pressable
           accessibilityRole="button"
-          testID="menu-review-add"
-          onPress={addItem}
-          style={({ pressed }) => [styles.smallButton, styles.softButton, pressed && o.pressed]}
+          accessibilityState={{ selected: !filtered }}
+          onPress={() => setOnlyNeedsCheck(false)}
+          style={[styles.chip, !filtered && styles.chipActive]}
         >
-          <Asset name="plus" />
-          <Text style={styles.smallButtonText}>메뉴 추가</Text>
+          <Text style={[styles.chipText, !filtered && styles.chipTextActive]}>{'전체 ' + summary.total}</Text>
         </Pressable>
+        {summary.needsCheck > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: filtered }}
+            onPress={() => setOnlyNeedsCheck(current => !current)}
+            style={[styles.chip, styles.warnChip, filtered && styles.chipActive]}
+          >
+            <CircleAlert size={16} color={filtered ? tokens.deal : tokens.amberInk} />
+            <Text style={[styles.chipText, styles.warnChipText, filtered && styles.chipTextActive]}>
+              {'확인 필요 ' + summary.needsCheck}
+            </Text>
+          </Pressable>
+        )}
+        {summary.unknownTemperature > 0 && (
+          <Tag tone="amber">온도 미확인 {summary.unknownTemperature}개</Tag>
+        )}
       </View>
       {items.length > 0 && (
-        <View style={o.card}>
+        <View style={styles.list}>
           {items.map((item, index) => {
             const warn = needsCheck(item);
             if (filtered && !warn) return null;
             return (
-              <React.Fragment key={item.key}>
-                {index > 0 && <View style={o.divider} />}
-                <View style={[styles.itemRow, warn && styles.warningRow]} testID={`menu-review-row-${index}`}>
+              <View key={item.key} style={[styles.item, index > 0 && styles.divider]}>
+                <View style={styles.itemRow} testID={`menu-review-row-${index}`}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${item.name || '이름 없는 메뉴'} 수정`}
@@ -154,16 +155,12 @@ export default function MenuBoardReviewScreen({
                     style={styles.itemText}
                   >
                     <View style={styles.nameRow}>
-                      <Text style={[o.body, o.bold, !item.include && styles.mutedText]}>
+                      <Text style={[styles.name, !item.include && styles.mutedText]}>
                         {item.name || '이름을 입력해 주세요'}
                       </Text>
-                      {warn && (
-                        <View style={[o.badge, styles.redBadge]}>
-                          <Text style={[o.badgeText, styles.redText]}>확인</Text>
-                        </View>
-                      )}
+                      {warn && <Tag tone="amber">확인</Tag>}
                     </View>
-                    <Text style={styles.meta}>
+                    <Text style={[styles.meta, warn && !!item.note && styles.warnMeta]}>
                       {warn && item.note ? item.note : `${categoryLabel(item.category)} · ${item.size} · ${temperatureLabel(item.temperature)}`}
                     </Text>
                   </Pressable>
@@ -175,8 +172,8 @@ export default function MenuBoardReviewScreen({
                       onChangeText={text => patch(item.key, { price: digitsOnly(text), checked: true })}
                       keyboardType="number-pad"
                       placeholder="가격"
-                      placeholderTextColor={tokens.muted}
-                      style={styles.priceInput}
+                      placeholderTextColor={tokens.textFaint}
+                      style={[styles.priceInput, warn && styles.priceInputWarn]}
                     />
                     <Text style={styles.priceUnit}>원</Text>
                   </View>
@@ -198,7 +195,7 @@ export default function MenuBoardReviewScreen({
                           accessibilityLabel={`${item.name} ${value}로 선택`}
                           testID={`menu-review-temp-${index}-${value}`}
                           onPress={() => patch(item.key, { temperature: value })}
-                          style={({ pressed }) => [styles.smallButton, styles.outlineButton, pressed && o.pressed]}
+                          style={({ pressed }) => [styles.smallButton, styles.whiteButton, pressed && styles.pressed]}
                         >
                           <Text style={styles.smallButtonText}>{value}</Text>
                         </Pressable>
@@ -206,29 +203,36 @@ export default function MenuBoardReviewScreen({
                     </View>
                   </View>
                 )}
-              </React.Fragment>
+              </View>
             );
           })}
         </View>
       )}
-      <View style={o.linkRow}>
-        <Plus size={20} color={tokens.brown} strokeWidth={2} />
+      {/* 디자인에는 아래 '추가' 하나만 있어, 위쪽 '메뉴 추가'(menu-review-add)는 카드 전체 누름으로 옮겼습니다. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="메뉴 추가"
+        testID="menu-review-add"
+        onPress={addItem}
+        style={({ pressed }) => [styles.addCard, pressed && styles.pressed]}
+      >
+        <Plus size={20} color={tokens.ink} />
         <View style={styles.flex}>
-          <Text style={[o.body, o.bold]}>못 읽은 메뉴가 있나요?</Text>
-          <Text style={o.muted}>사이즈별 가격은 등록 후 메뉴 관리에서 추가해요</Text>
+          <Text style={styles.addTitle}>못 읽은 메뉴가 있나요?</Text>
+          <Text style={styles.addText}>사이즈별 가격은 등록 뒤 메뉴 관리에서 더해요</Text>
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="못 읽은 메뉴 추가"
           testID="menu-review-add-missing"
           onPress={addItem}
-          style={({ pressed }) => [styles.smallButton, styles.outlineButton, pressed && o.pressed]}
+          style={({ pressed }) => [styles.smallButton, styles.tintButton, pressed && styles.pressed]}
         >
           <Text style={styles.smallButtonText}>추가</Text>
         </Pressable>
-      </View>
+      </Pressable>
       {error && (
-        <Text accessibilityRole="alert" testID="menu-review-error" style={o.error}>
+        <Text accessibilityRole="alert" testID="menu-review-error" style={mb.error}>
           {error}
         </Text>
       )}
@@ -236,7 +240,7 @@ export default function MenuBoardReviewScreen({
         <KeyboardAvoidingView style={styles.scrim} behavior="height">
           <View style={styles.editor}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editorContent}>
-              <Text style={o.pageTitle}>메뉴 수정</Text>
+              <Text style={mb.pageTitle}>메뉴 수정</Text>
               {editing && (
                 <>
                   <Field
@@ -257,7 +261,7 @@ export default function MenuBoardReviewScreen({
                     value={editing.size}
                     onChangeText={size => setEditing({ ...editing, size })}
                   />
-                  <Text style={[o.body, o.bold]}>온도</Text>
+                  <Text style={styles.editorLabel}>온도</Text>
                   <View style={styles.chips}>
                     {MENU_TEMPERATURES.map(option => (
                       <Chip
@@ -272,7 +276,7 @@ export default function MenuBoardReviewScreen({
                   {editing.temperature === null && (
                     <Text style={styles.tempHintText}>{UNKNOWN_TEMPERATURE_MESSAGE} 모르면 미확인으로 두세요.</Text>
                   )}
-                  <Text style={[o.body, o.bold]}>카테고리</Text>
+                  <Text style={styles.editorLabel}>카테고리</Text>
                   <View style={styles.chips}>
                     {MENU_BOARD_CATEGORIES.map(category => (
                       <Chip
@@ -298,6 +302,7 @@ export default function MenuBoardReviewScreen({
               )}
               <Button testID="menu-editor-done" label="확인" onPress={saveEditing} />
             </ScrollView>
+            <SheetBottomInset />
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -306,61 +311,124 @@ export default function MenuBoardReviewScreen({
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 14 },
+  content: { flexGrow: 1, paddingTop: tokens.space.card, paddingBottom: tokens.space.wide, gap: tokens.space.compact },
   flex: { flex: 1 },
-  summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  summary: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  intro: { gap: tokens.space.xs },
-  redBadge: { backgroundColor: tokens.dealSoft },
-  redText: { color: tokens.amberInk },
-  warningChip: { borderColor: tokens.deal, backgroundColor: tokens.dealSoft },
-  warningRow: { backgroundColor: tokens.dealSoft, borderRadius: tokens.radius.control, padding: tokens.space.sm },
-  smallButton: {
+  pressed: { opacity: 0.75 },
+  intro: { gap: 6 },
+  summary: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: tokens.space.sm, marginTop: tokens.space.xs },
+  chip: {
+    height: 32,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  softButton: { backgroundColor: tokens.greenLight },
-  outlineButton: { borderWidth: 1, borderColor: tokens.border, backgroundColor: tokens.white },
-  smallButtonText: {
-    fontFamily: tokens.font,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: tokens.green,
-  },
-  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  itemText: { flex: 1, gap: 2 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  meta: { fontFamily: tokens.font, fontSize: 11, lineHeight: 15, color: tokens.muted },
-  mutedText: { color: tokens.muted },
-  priceBox: {
-    width: 96,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: tokens.border,
+    paddingHorizontal: tokens.space.md,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: tokens.line,
     backgroundColor: tokens.white,
   },
-  priceBoxWarn: { borderColor: tokens.deal, backgroundColor: tokens.white },
+  chipActive: { borderColor: tokens.ink, backgroundColor: tokens.ink },
+  warnChip: { borderColor: tokens.dealSoft, backgroundColor: tokens.dealSoft },
+  chipText: {
+    fontFamily: tokens.fontSemibold,
+    fontSize: 13.5,
+    lineHeight: 19.58,
+    letterSpacing: -0.18,
+    color: tokens.textSecondary,
+  },
+  chipTextActive: { color: tokens.white },
+  warnChipText: { color: tokens.amberInk },
+  list: { marginTop: -4 },
+  item: { paddingVertical: 14, gap: tokens.space.compact },
+  divider: { borderTopWidth: 1, borderTopColor: tokens.line },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md },
+  itemText: { flex: 1, gap: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  name: {
+    flexShrink: 1,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 16,
+    lineHeight: 23.2,
+    letterSpacing: -0.18,
+    color: tokens.ink,
+  },
+  meta: { fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
+  warnMeta: { fontWeight: '700', color: tokens.amberInk },
+  mutedText: { color: tokens.muted },
+  priceBox: {
+    width: 92,
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: tokens.space.compact,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: tokens.line,
+    backgroundColor: tokens.white,
+  },
+  priceBoxWarn: { borderWidth: 2, borderColor: tokens.owner.warnLine, backgroundColor: tokens.owner.warnFill },
   priceInput: {
     flex: 1,
     padding: 0,
     textAlign: 'right',
     fontFamily: tokens.fontNumbers,
-    fontSize: 22,
+    fontSize: 20,
     color: tokens.ink,
   },
-  priceUnit: { fontFamily: tokens.fontSemibold, fontSize: 13, color: tokens.textSecondary },
-  footer: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.sand, gap: tokens.space.sm },
-  footerNote: { fontFamily: tokens.font, fontSize: 12, color: tokens.muted, textAlign: 'center' },
+  priceInputWarn: { color: tokens.amberInk },
+  priceUnit: { fontFamily: tokens.font, fontSize: 12, fontWeight: '700', color: tokens.muted },
+  tempHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.sm,
+    padding: tokens.space.compact,
+    borderRadius: 12,
+    backgroundColor: tokens.owner.warnFill,
+  },
+  tempHintText: {
+    flex: 1,
+    fontFamily: tokens.font,
+    fontSize: 12,
+    lineHeight: 17.4,
+    color: tokens.amberInk,
+  },
+  tempChoices: { flexDirection: 'row', gap: 6 },
+  smallButton: {
+    height: 32,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRadius: 10,
+  },
+  whiteButton: { borderWidth: 1.5, borderColor: tokens.line, backgroundColor: tokens.white },
+  tintButton: { backgroundColor: tokens.surfaceTint },
+  smallButtonText: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    fontWeight: '700',
+    letterSpacing: -0.26,
+    color: tokens.ink,
+  },
+  addCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
+    minHeight: 68.59,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: 14,
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.white,
+  },
+  addTitle: {
+    fontFamily: tokens.font,
+    fontSize: 15,
+    lineHeight: 21.75,
+    fontWeight: '700',
+    letterSpacing: -0.18,
+    color: tokens.ink,
+  },
+  addText: { fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: tokens.scrim },
   editor: {
     maxHeight: '88%',
@@ -369,21 +437,6 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.bg,
   },
   editorContent: { gap: 14, padding: 20 },
+  editorLabel: { fontFamily: tokens.font, fontSize: 14, lineHeight: 20.3, fontWeight: '700', color: tokens.ink },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tempHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: tokens.card,
-  },
-  tempHintText: {
-    flex: 1,
-    fontFamily: tokens.font,
-    fontSize: 12,
-    lineHeight: 17,
-    color: tokens.brown,
-  },
-  tempChoices: { flexDirection: 'row', gap: 6 },
 });

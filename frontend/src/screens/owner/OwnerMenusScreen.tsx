@@ -11,7 +11,7 @@ import {
 import { native } from '../../app/native';
 import { koreanDealTime, parseDealTime } from './dealForm';
 import { api, useResource } from '../../app/api';
-import { Button, Card, Empty, Field, Screen, formatMoney, tokens } from '../../app/ui';
+import { Board, Button, Empty, Field, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import type {
   Deal,
   DealInput,
@@ -20,8 +20,9 @@ import type {
   OwnerDashboard,
 } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { Camera } from 'lucide-react-native';
-import { Asset, Badge, Line, P, Row, Txt, s } from './ownerUi';
+import { BadgeCheck, Camera, Megaphone, Plus, Search } from 'lucide-react-native';
+import { Asset, P, Row, Tag, Txt, ownerType as t, s } from './ownerUi';
+import { ActionButton, MenuToggle } from './menuBoard/MenuBoardParts';
 import { getMenuCategory, MENU_CATEGORIES, type MenuCategory } from '../cafe/menuCategory';
 
 type Draft = MenuInput & { id?: string };
@@ -50,7 +51,7 @@ export default function OwnerMenusScreen({
   const deals = useResource<Deal[]>('/api/owner/deals', { cafeId }, !!cafeId);
   const [search, setSearch] = useState(''),
     [categoryFilter, setCategoryFilter] = useState<MenuCategory | '전체' | '품절'>('전체'),
-    [boardUpdate, setBoardUpdate] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
     [changes, setChanges] = useState<Record<string, Partial<MenuInput>>>({});
   const [editor, setEditor] = useState<Draft | null>(null),
     [error, setError] = useState<string | null>(null),
@@ -250,251 +251,271 @@ export default function OwnerMenusScreen({
     }
   }
   const activeDeals = deals.data?.filter(d => d.cafeId === cafeId) ?? [];
+  const liveDeals = activeDeals.filter(
+    d =>
+      d.active &&
+      d.stock > 0 &&
+      Date.parse(d.startsAt) <= Date.now() &&
+      Date.parse(d.endsAt) > Date.now(),
+  );
   const visibleMenus = (menus.data ?? []).filter(menu => menu.name.includes(search));
   const matches = (menu: Menu, filter: typeof categoryFilter) =>
     filter === '전체' || (filter === '품절' ? (changes[menu.id]?.available ?? menu.available) === false : getMenuCategory(menu) === filter);
   const filters = ['전체', ...MENU_CATEGORIES, '품절'] as const;
+  function openBoardUpdate() {
+    if (!selectedCafe) return;
+    navigation.navigate('MenuBoardCapture', {
+      mode: 'update',
+      cafe: {
+        id: selectedCafe.id,
+        name: selectedCafe.name,
+        address: selectedCafe.address,
+      },
+    });
+  }
   return (
     <Screen
       navigation={navigation}
       title="메뉴·가격 관리"
       headerTone="dark"
-      headerRight={<Pressable accessibilityRole="button" accessibilityLabel="메뉴판 갱신 보기"
-        accessibilityState={{ selected: boardUpdate }} onPress={() => setBoardUpdate(current => !current)}
-        style={styles.boardHeaderAction} hitSlop={8}>
-        <Camera size={20} color={boardUpdate ? tokens.deal : tokens.white} />
-      </Pressable>}
-      contentStyle={{ paddingTop: 8, flexGrow: 1 }}
-      footer={<View style={styles.footer}>
-        <Button testID="owner-save-menu-changes" label={count ? '바꾼 ' + count + '건 저장하기' : '변경 사항 저장'}
-          loading={busy} disabled={!count} onPress={() => { void saveChanges(); }} />
-        <Txt size={12} color={tokens.muted} style={s.mutedCenter}>저장하면 손님 지도에 바로 반영돼요</Txt>
-      </View>}
-    >
-      {!boardUpdate && <Row
-        style={{
-          backgroundColor: P.soft,
-          padding: tokens.space.card,
-          borderRadius: 12,
-          alignItems: 'flex-start',
-        }}
-      >
-        <Asset name="shield" />
-        <Txt size={14} color={P.green} style={s.grow}>
-          바꾼 가격에는 ‘점주 확인’ 표시와 확인 날짜가 손님에게 같이 보여요
-        </Txt>
-      </Row>}
-      {boardUpdate && <Pressable
-        accessibilityRole="button"
-        testID="owner-menus-board-update"
-        disabled={!selectedCafe}
-        onPress={() =>
-          selectedCafe &&
-          navigation.navigate('MenuBoardCapture', {
-            mode: 'update',
-            cafe: {
-              id: selectedCafe.id,
-              name: selectedCafe.name,
-              address: selectedCafe.address,
-            },
-          })
-        }
-        style={({ pressed }) => [
-          styles.boardUpdate,
-          pressed && { opacity: 0.75 },
-        ]}
-      >
-        <View style={styles.boardIcon}><Camera size={22} color={tokens.deal} strokeWidth={2} /></View>
-        <View style={s.grow}>
-          <Txt size={15} bold color={tokens.white}>
-            메뉴판이 바뀌었나요?
-          </Txt>
-          <Txt size={13} color={tokens.onDarkStrong}>
-            사진 한 장으로 바뀐 가격만 골라 반영해요
+      headerRight={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={searchOpen ? '메뉴 검색 닫기' : '메뉴 검색 열기'}
+          accessibilityState={{ expanded: searchOpen }}
+          onPress={() => {
+            if (searchOpen) setSearch('');
+            setSearchOpen(open => !open);
+          }}
+          style={styles.headerAction}
+          hitSlop={8}
+        >
+          <Search size={20} color={tokens.white} />
+        </Pressable>
+      }
+      contentStyle={styles.content}
+      footer={
+        <View style={styles.footer}>
+          <Button
+            testID="owner-save-menu-changes"
+            label={count ? '바꾼 ' + count + '건 저장하기' : '변경 사항 저장'}
+            loading={busy}
+            disabled={!count}
+            onPress={() => {
+              void saveChanges();
+            }}
+            style={styles.save}
+            textStyle={styles.saveLabel}
+          />
+          <Txt size={13} color={tokens.muted} style={styles.footerNote}>
+            저장하면 지도와 가격 비교에 바로 반영돼요
           </Txt>
         </View>
-        <View style={styles.boardAction}><Txt size={13} bold>수정</Txt></View>
-      </Pressable>}
+      }
+    >
+      {/* 저장하지 않은 수정이 있으면 반영 안내(14)를, 없으면 메뉴판으로 한 번에 갱신하는 카드(14-6)를 맨 위에 둡니다.
+          저장 전 수정과 메뉴판 갱신이 섞이지 않게 둘 중 하나만 보여 줍니다. */}
+      {count ? (
+        <View style={styles.notice}>
+          <BadgeCheck size={18} color={tokens.owner.noticeInk} style={styles.noticeIcon} />
+          <Txt size={14} color={tokens.owner.noticeInk} style={styles.noticeText}>
+            바꾼 가격에는 ‘점주 확인’ 표시와 확인 날짜가 손님에게 같이 보여요
+          </Txt>
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          testID="owner-menus-board-update"
+          disabled={!selectedCafe}
+          onPress={openBoardUpdate}
+          style={({ pressed }) => pressed && styles.pressed}
+        >
+          <Board style={styles.boardCard}>
+            <View style={styles.boardIcon}>
+              <Camera size={20} color={tokens.deal} />
+            </View>
+            <View style={s.grow}>
+              <Txt size={15} color={tokens.white} style={[t.p800, styles.boardTitle]}>
+                메뉴판이 바뀌었나요?
+              </Txt>
+              <Txt size={13} color={tokens.v2.onBoardSubtle} style={styles.boardText}>
+                사진 한 장으로 바뀐 가격만 골라 반영해요
+              </Txt>
+            </View>
+            <View style={styles.boardAction}>
+              <Txt size={13} bold style={styles.smallLabel}>
+                수정
+              </Txt>
+            </View>
+          </Board>
+        </Pressable>
+      )}
+      {searchOpen && (
+        <Row style={styles.search}>
+          <Search size={18} color={tokens.muted} />
+          <TextInput
+            accessibilityLabel="메뉴 검색"
+            placeholder="메뉴 검색"
+            value={search}
+            onChangeText={setSearch}
+            autoFocus
+            placeholderTextColor={tokens.muted}
+            style={styles.searchInput}
+          />
+        </Row>
+      )}
       {(dashboard.error || menus.error || deals.error) && (
         <Empty
           message={dashboard.error ?? menus.error ?? deals.error!}
           onRetry={refresh}
         />
       )}
-      <View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-          {filters.map(filter => (
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: categoryFilter === filter }} key={filter}
-              onPress={() => setCategoryFilter(filter)} style={[styles.filter, categoryFilter === filter && styles.filterActive]}>
-              <Txt size={13} bold color={categoryFilter === filter ? tokens.white : tokens.textSecondary}>
-                {filter === '에이드·음료' ? '음료' : filter} {visibleMenus.filter(menu => matches(menu, filter)).length}
-              </Txt>
-            </Pressable>
-          ))}
+      <View style={styles.listGroup}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chips}
+          contentContainerStyle={styles.filters}
+        >
+          {filters.map(filter => {
+            const active = categoryFilter === filter;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                key={filter}
+                onPress={() => setCategoryFilter(filter)}
+                style={[styles.filter, active && styles.filterActive]}
+              >
+                <Txt
+                  size={13.5}
+                  color={active ? tokens.white : tokens.textSecondary}
+                  style={[t.p600, styles.filterLabel]}
+                >
+                  {filter === '에이드·음료' ? '음료' : filter}{' '}
+                  {visibleMenus.filter(menu => matches(menu, filter)).length}
+                </Txt>
+              </Pressable>
+            );
+          })}
         </ScrollView>
-      </View>
-      <Row>
-        <Row style={styles.search}>
-          <Asset name="search" />
-          <TextInput
-            accessibilityLabel="메뉴 검색"
-            placeholder="메뉴 검색"
-            value={search}
-            onChangeText={setSearch}
-            placeholderTextColor={P.muted}
-            style={{ flex: 1, fontSize: 14, color: P.text, padding: 0 }}
-          />
-        </Row>
-        <Pressable
-          accessibilityRole="button"
+        <View>
+          {visibleMenus
+            .filter(menu => matches(menu, categoryFilter))
+            .map((menu, index) => {
+              const change = changes[menu.id],
+                m = { ...menu, ...change },
+                soldOut = m.available === false,
+                priceChanged = change?.price !== undefined;
+              return (
+                <Row
+                  key={menu.id}
+                  style={[styles.menuRow, index > 0 && styles.menuDivider]}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${menu.name} 상세 수정`}
+                    onPress={() => {
+                      setError(null);
+                      setEditor(m);
+                    }}
+                    style={[s.grow, soldOut && styles.soldOut]}
+                  >
+                    <Row style={styles.menuNameRow}>
+                      <Txt size={16} style={[t.p800, styles.menuName]}>
+                        {m.name}
+                      </Txt>
+                      {change ? (
+                        <Tag tone="amber">바꿈</Tag>
+                      ) : soldOut ? (
+                        <Tag tone="gray">품절</Tag>
+                      ) : null}
+                    </Row>
+                    <Txt size={13} color={tokens.muted} style={styles.menuMeta}>
+                      {[m.size, m.temperature].filter(Boolean).join(' · ')}
+                      {priceChanged ? ` · 이전 ${formatMoney(menu.price)}` : ''}
+                    </Txt>
+                  </Pressable>
+                  <View
+                    style={[
+                      styles.price,
+                      priceChanged && styles.priceChanged,
+                      soldOut && styles.soldOut,
+                    ]}
+                  >
+                    <TextInput
+                      accessibilityLabel={`${menu.name} 가격`}
+                      keyboardType="number-pad"
+                      value={m.price ? m.price.toLocaleString('ko-KR') : ''}
+                      onChangeText={value =>
+                        setChanges(old => ({
+                          ...old,
+                          [menu.id]: {
+                            ...old[menu.id],
+                            price: Number(value.replace(/[^0-9]/g, '')),
+                          },
+                        }))
+                      }
+                      style={styles.priceInput}
+                    />
+                    <Txt size={12} color={tokens.muted} style={t.p700}>
+                      원
+                    </Txt>
+                  </View>
+                  <MenuToggle
+                    value={!soldOut}
+                    label={`${menu.name} 판매`}
+                    onChange={available =>
+                      setChanges(old => ({
+                        ...old,
+                        [menu.id]: { ...old[menu.id], available },
+                      }))
+                    }
+                  />
+                </Row>
+              );
+            })}
+          {menus.data?.length === 0 && (
+            <Txt color={tokens.muted} style={styles.empty}>
+              등록된 메뉴가 없습니다.
+            </Txt>
+          )}
+        </View>
+        <ActionButton
+          label="메뉴 추가"
+          tone="white"
+          size="medium"
+          icon={Plus}
           disabled={!cafeId}
           onPress={() => {
             setError(null);
             setEditor({ ...blank });
           }}
-          style={styles.add}
+        />
+      </View>
+      <View style={styles.eventCard}>
+        <Megaphone size={20} color={tokens.ink} />
+        <View style={s.grow}>
+          <Txt size={15} bold style={styles.eventTitle}>
+            진행 중인 이벤트 {liveDeals.length}개
+          </Txt>
+          <Txt size={13} color={tokens.muted} style={styles.eventText}>
+            {activeDeals[0]
+              ? dealSummary(activeDeals[0])
+              : '타임딜을 등록해 보세요'}
+          </Txt>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={activeDeals.length ? '이벤트 수정' : '이벤트 등록'}
+          onPress={() => openDeal(activeDeals[0])}
+          style={styles.eventButton}
         >
-          <Asset name="plus" />
-          <Txt size={13} bold color={P.green}>
-            메뉴 추가
+          <Txt size={13} bold style={styles.smallLabel}>
+            {activeDeals.length ? '수정' : '등록'}
           </Txt>
         </Pressable>
-      </Row>
-      <Card>
-        <View style={{ gap: 12 }}>
-          {visibleMenus
-            .filter(menu => matches(menu, categoryFilter))
-            .map((menu, index) => {
-              const change = changes[menu.id],
-                m = { ...menu, ...change };
-              return (
-                <React.Fragment key={menu.id}>
-                  {index > 0 && <Line />}
-                  <Row style={{ gap: 10 }}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${menu.name} 상세 수정`}
-                      onPress={() => {
-                        setError(null);
-                        setEditor(m);
-                      }}
-                      style={s.grow}
-                    >
-                      <Row style={{ gap: 6, flexWrap: 'wrap' }}>
-                        <Txt size={16}
-                          bold
-                          color={m.available === false ? P.muted : P.text}
-                        >
-                          {m.name}
-                        </Txt>
-                        {change ? (
-                          <Badge tone="brown">바꿈</Badge>
-                        ) : m.available === false ? (
-                          <Badge tone="gray">품절</Badge>
-                        ) : null}
-                      </Row>
-                      <Txt size={11} color={P.muted}>
-                        {m.size}
-                        {change?.price !== undefined
-                          ? ` · 이전 ${formatMoney(menu.price)}`
-                          : ''}
-                      </Txt>
-                    </Pressable>
-                    <View
-                      style={[
-                        styles.price,
-                        change?.price !== undefined && {
-                          backgroundColor: tokens.dealSoft,
-                          borderColor: tokens.deal,
-                        },
-                      ]}
-                    >
-                      <TextInput
-                        accessibilityLabel={`${menu.name} 가격`}
-                        keyboardType="number-pad"
-                        value={String(m.price)}
-                        onChangeText={value =>
-                          setChanges(old => ({
-                            ...old,
-                            [menu.id]: {
-                              ...old[menu.id],
-                              price: Number(value.replace(/[^0-9]/g, '')),
-                            },
-                          }))
-                        }
-                        style={{
-                          textAlign: 'right',
-                          fontFamily: tokens.fontNumbers,
-                          fontSize: 22,
-                          color: P.text,
-                          flex: 1,
-                          padding: 0,
-                        }}
-                      />
-                      <Txt bold>원</Txt>
-                    </View>
-                    <Pressable
-                      accessibilityRole="switch"
-                      accessibilityLabel={`${menu.name} 판매`}
-                      accessibilityState={{ checked: m.available !== false }}
-                      onPress={() =>
-                        setChanges(old => ({
-                          ...old,
-                          [menu.id]: {
-                            ...old[menu.id],
-                            available: m.available === false,
-                          },
-                        }))
-                      }
-                    >
-                      <Asset
-                        name={m.available === false ? 'toggleOff' : 'toggleOn'}
-                      />
-                    </Pressable>
-                  </Row>
-                </React.Fragment>
-              );
-            })}
-          {menus.data?.length === 0 && (
-            <Txt color={P.muted}>등록된 메뉴가 없습니다.</Txt>
-          )}
-        </View>
-      </Card>
-      <Card>
-        <Row style={{ gap: 10 }}>
-          <Asset name="megaphone" />
-          <View style={s.grow}>
-            <Txt bold>
-              진행 중인 이벤트{' '}
-              {
-                activeDeals.filter(
-                  d =>
-                    d.active &&
-                    d.stock > 0 &&
-                    Date.parse(d.startsAt) <= Date.now() &&
-                    Date.parse(d.endsAt) > Date.now(),
-                ).length
-              }
-              개
-            </Txt>
-            <Txt size={12} color={P.muted}>
-              {activeDeals[0]
-                ? `${activeDeals[0].menuName} · 재고 ${activeDeals[0].stock}개`
-                : '타임딜을 등록해 보세요'}
-            </Txt>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-          accessibilityLabel={activeDeals.length ? '이벤트 수정' : '이벤트 등록'}
-            onPress={() => openDeal(activeDeals[0])}
-            style={styles.small}
-          >
-            <Txt size={13} bold color={P.green}>
-              {activeDeals.length ? '수정' : '등록'}
-            </Txt>
-          </Pressable>
-        </Row>
-      </Card>
+      </View>
       {activeDeals.slice(1).map(d => (
         <Button
           key={d.id}
@@ -647,6 +668,7 @@ export default function OwnerMenusScreen({
                 />
               </View>
             </ScrollView>
+            <SheetBottomInset />
           </View>
         </View>
       </Modal>
@@ -815,56 +837,175 @@ export default function OwnerMenusScreen({
                 />
               </View>
             </ScrollView>
+            <SheetBottomInset />
           </View>
         </View>
       </Modal>
     </Screen>
   );
 }
+const KST_OFFSET = 9 * 60 * 60 * 1000;
+
+// 이벤트 카드 한 줄 요약: '단호박 라떼 20% 할인 · 10/31까지' (오늘 끝나면 시각으로)
+function dealSummary(deal: Deal) {
+  const percent =
+    deal.originalPrice > deal.price
+      ? Math.round((1 - deal.price / deal.originalPrice) * 100)
+      : 0;
+  const until = dealUntil(deal.endsAt);
+  return [
+    deal.menuName + (percent > 0 ? ` ${percent}% 할인` : ''),
+    until && until + '까지',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function dealUntil(endsAt: string) {
+  const time = Date.parse(endsAt);
+  if (!Number.isFinite(time)) return '';
+  const end = new Date(time + KST_OFFSET).toISOString();
+  const today = new Date(Date.now() + KST_OFFSET).toISOString().slice(0, 10);
+  return end.slice(0, 10) === today
+    ? end.slice(11, 16)
+    : Number(end.slice(5, 7)) + '/' + Number(end.slice(8, 10));
+}
+
 const styles = StyleSheet.create({
-  footer: { backgroundColor: tokens.sand, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, gap: tokens.space.sm },
-  boardHeaderAction: { width: 24, alignItems: 'center', justifyContent: 'center' },
-  boardUpdate: {
+  content: { paddingTop: 14, gap: tokens.space.md, flexGrow: 1 },
+  headerAction: { width: 24, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.75 },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: tokens.space.compact,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: 14,
+    borderRadius: 16,
+    backgroundColor: tokens.greenLight,
+  },
+  noticeIcon: { marginTop: 1.5 },
+  noticeText: { flex: 1, lineHeight: 21 },
+  boardCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 14,
+    gap: tokens.space.md,
+    padding: tokens.space.card,
+    borderRadius: 18,
+  },
+  boardIcon: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 14,
-    backgroundColor: tokens.board,
+    backgroundColor: tokens.onDarkLine,
   },
-  boardIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: tokens.onDarkLine },
-  boardAction: { backgroundColor: tokens.deal, borderRadius: 10, paddingHorizontal: tokens.space.md, paddingVertical: tokens.space.sm },
-  filters: { gap: tokens.space.sm },
-  filter: { minHeight: 32, justifyContent: 'center', paddingHorizontal: tokens.space.md, borderRadius: tokens.radius.chip, borderWidth: 1, borderColor: tokens.line, backgroundColor: tokens.white },
-  filterActive: { backgroundColor: tokens.ink, borderColor: tokens.ink },
+  boardTitle: { lineHeight: 21.75 },
+  boardText: { lineHeight: 18.85 },
+  boardAction: {
+    height: 32,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    backgroundColor: tokens.deal,
+  },
+  smallLabel: { lineHeight: 18.85, letterSpacing: -0.26 },
   search: {
-    flex: 1,
-    backgroundColor: P.white,
-    borderWidth: 1,
-    borderColor: P.border,
+    minHeight: 44,
+    paddingHorizontal: tokens.space.md,
+    gap: tokens.space.sm,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 8,
+    borderWidth: 1.5,
+    borderColor: tokens.line,
+    backgroundColor: tokens.white,
   },
-  add: {
-    backgroundColor: P.soft,
+  searchInput: {
+    flex: 1,
+    padding: 0,
+    fontFamily: tokens.font,
+    fontSize: 15,
+    color: tokens.ink,
+  },
+  listGroup: { gap: tokens.space.sm },
+  chips: { marginHorizontal: -tokens.space.page },
+  filters: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page },
+  filter: {
+    height: 32,
+    justifyContent: 'center',
+    paddingHorizontal: tokens.space.md,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: tokens.line,
+    backgroundColor: tokens.white,
+  },
+  filterActive: { backgroundColor: tokens.ink, borderColor: tokens.ink },
+  filterLabel: { lineHeight: 19.58 },
+  menuRow: { gap: tokens.space.md, paddingVertical: 14 },
+  menuDivider: { borderTopWidth: 1, borderTopColor: tokens.line },
+  menuNameRow: { gap: 6, flexWrap: 'wrap' },
+  menuName: { flexShrink: 1, lineHeight: 23.2 },
+  menuMeta: { marginTop: 1, lineHeight: 18.85 },
+  soldOut: { opacity: 0.4 },
+  price: {
+    width: 92,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
+    gap: 3,
+    paddingHorizontal: tokens.space.compact,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: tokens.line,
+    backgroundColor: tokens.white,
   },
-  price: {
-    width: 96,
+  priceChanged: {
+    borderWidth: 2,
+    borderColor: tokens.deal,
+    backgroundColor: tokens.dealSoft,
+  },
+  priceInput: {
+    flex: 1,
+    padding: 0,
+    textAlign: 'right',
+    fontFamily: tokens.fontNumbers,
+    fontSize: 20,
+    color: tokens.ink,
+  },
+  empty: { paddingVertical: tokens.space.card },
+  eventCard: {
     flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: P.border,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    alignItems: 'center',
+    gap: tokens.space.md,
+    minHeight: 68.59,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: 14,
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.white,
   },
+  eventTitle: { lineHeight: 21.75 },
+  eventText: { lineHeight: 18.85 },
+  eventButton: {
+    height: 32,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    backgroundColor: tokens.surfaceTint,
+  },
+  footer: {
+    backgroundColor: tokens.sand,
+    paddingHorizontal: tokens.space.page,
+    paddingTop: tokens.space.md,
+    paddingBottom: tokens.space.sm,
+    gap: 9,
+  },
+  save: {
+    minHeight: 56,
+    borderRadius: tokens.radius.control,
+    backgroundColor: tokens.ink,
+  },
+  saveLabel: { letterSpacing: -0.34 },
+  footerNote: { textAlign: 'center', lineHeight: 18.85 },
   small: {
     borderWidth: 1,
     borderColor: P.border,

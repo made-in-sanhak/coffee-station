@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { ArrowRight } from 'lucide-react-native';
-import { Button, Screen, tokens } from '../../../app/ui';
+import { ArrowRight, Camera, Images, Pencil } from 'lucide-react-native';
+import { Screen, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useMenuBoardStore } from '../../../store/menuBoardStore';
-import { ownerOnboardingStyles as o } from '../invite/ownerOnboardingStyles';
-import { CenterTitle, MenuBoardIllustration, OwnerStoreCard, RecognizedMenuIllustration } from './MenuBoardParts';
+import {
+  ActionButton,
+  CenterTitle,
+  IllustrationBackdrop,
+  MenuBoardIllustration,
+  OwnerStoreCard,
+  RecognizedMenuIllustration,
+  menuBoardText as mb,
+} from './MenuBoardParts';
 import { pickMenuBoardImage } from './pickMenuBoardImage';
 import { useNoBackUntilReset } from './useNoBackUntilReset';
 
@@ -46,42 +53,46 @@ export default function OwnerMenuOnboardingScreen({
     navigation.navigate('MenuBoardReview');
   };
   return (
-    <Screen navigation={navigation} header={false} headerTone="dark" contentStyle={o.content}
-      footer={<View style={styles.footer}>
-        <Button testID="menu-onboarding-camera" label="촬영하기" disabled={busy} onPress={() => pick(true)} style={o.darkButton} />
+    <Screen navigation={navigation} header={false} headerTone="dark" contentStyle={styles.content}
+      footer={<View style={mb.footer}>
+        <ActionButton testID="menu-onboarding-camera" label="촬영하기" disabled={busy}
+          icon={Camera} onPress={() => pick(true)} />
         <View style={styles.buttons}>
-          <Button testID="menu-onboarding-album" label="앨범에서 고르기" variant="outline"
-            disabled={busy} onPress={() => pick(false)} style={[o.whiteButton, styles.flex]} textStyle={o.darkLabel} />
-          <Button testID="menu-onboarding-manual" label="직접 입력" variant="outline"
-            disabled={busy} onPress={manual} style={[o.whiteButton, styles.flex]} textStyle={o.darkLabel} />
+          <ActionButton testID="menu-onboarding-album" label="앨범에서 고르기" tone="white" size="medium" disabled={busy}
+            icon={Images} onPress={() => pick(false)} style={styles.flex} />
+          <ActionButton testID="menu-onboarding-manual" label="직접 입력" tone="white" size="medium" disabled={busy}
+            icon={Pencil} onPress={manual} style={styles.flex} />
         </View>
       </View>}
     >
       <CenterTitle title="점주 센터 시작하기" />
       <View style={styles.titleBlock}>
-        <Text style={o.pageTitle}>메뉴판을 찍어{'\n'}메뉴를 등록해 주세요</Text>
-        <Text style={o.pageSubtitle}>
+        <Text style={mb.pageTitle}>메뉴판을 찍어{'\n'}메뉴를 등록해 주세요</Text>
+        <Text style={mb.pageSubtitle}>
           처음 한 번만 하면 돼요. 등록한 메뉴는 지도와 가격 비교에 바로 보여요.
         </Text>
       </View>
       <View style={styles.illust}>
-        <MenuBoardIllustration compact />
-        <ArrowRight size={24} color={tokens.ink} />
-        <RecognizedMenuIllustration />
+        <IllustrationBackdrop />
+        <MenuBoardIllustration width={168} rows={6} style={styles.illustBoard} />
+        <RecognizedMenuIllustration style={styles.illustResult} />
+        <View style={styles.illustArrow}>
+          <ArrowRight size={20} color={tokens.deal} />
+        </View>
       </View>
-      <View style={[o.card, styles.steps]}>
+      <View style={styles.steps}>
         {STEPS.map((step, index) => (
           <View key={step} style={styles.step}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>{index + 1}</Text>
+            <View style={[styles.stepNumber, index === 0 && styles.stepNumberActive]}>
+              <Text style={[styles.stepNumberText, index === 0 && styles.stepNumberTextActive]}>{index + 1}</Text>
             </View>
-            <Text style={styles.stepTitle}>{step}</Text>
+            <Text style={[styles.stepTitle, index === 0 && styles.stepTitleActive]}>{step}</Text>
           </View>
         ))}
       </View>
       <OwnerStoreCard cafe={cafe} badge="승인 완료" description="점주 인증이 끝났어요 · 등록된 메뉴 0개" />
       {error && (
-        <Text accessibilityRole="alert" style={o.error}>
+        <Text accessibilityRole="alert" style={mb.error}>
           {error}
         </Text>
       )}
@@ -90,35 +101,55 @@ export default function OwnerMenuOnboardingScreen({
 }
 
 const styles = StyleSheet.create({
-  titleBlock: { gap: 4 },
+  content: { flexGrow: 1, gap: tokens.space.card, paddingBottom: tokens.space.wide },
+  titleBlock: { gap: tokens.space.sm, marginTop: tokens.space.sm },
   flex: { flex: 1 },
+  buttons: { flexDirection: 'row', gap: tokens.space.compact },
   illust: {
-    flexDirection: 'row',
+    height: 236,
+    marginTop: tokens.space.xs,
+    overflow: 'hidden',
+    borderRadius: 24,
+  },
+  illustBoard: { position: 'absolute', left: 18, top: 22 },
+  illustResult: { position: 'absolute', left: 192, top: 44 },
+  illustArrow: {
+    position: 'absolute',
+    left: 183,
+    top: 100,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 236,
-    gap: tokens.space.sm,
-    padding: tokens.space.card,
-    borderRadius: tokens.radius.control,
-    backgroundColor: tokens.surfaceTint,
+    backgroundColor: tokens.ink,
   },
-  steps: { flexDirection: 'row', justifyContent: 'space-between', gap: tokens.space.xs, padding: tokens.space.sm },
-  step: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
+  steps: { flexDirection: 'row', gap: 6 },
+  step: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepNumber: {
     width: 22,
     height: 22,
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: tokens.ink,
+    backgroundColor: tokens.line,
   },
+  stepNumberActive: { backgroundColor: tokens.ink },
   stepNumberText: {
+    fontFamily: tokens.fontNumbers,
+    fontSize: 14,
+    lineHeight: 14,
+    color: tokens.textSecondary,
+    includeFontPadding: false,
+  },
+  stepNumberTextActive: { color: tokens.white },
+  stepTitle: {
     fontFamily: tokens.font,
     fontSize: 13,
+    lineHeight: 18.85,
     fontWeight: '700',
-    color: tokens.white,
+    letterSpacing: -0.18,
+    color: tokens.muted,
   },
-  stepTitle: { fontFamily: tokens.fontSemibold, fontSize: 13, color: tokens.ink },
-  footer: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.sand },
-  buttons: { flexDirection: 'row', gap: 8 },
+  stepTitleActive: { color: tokens.ink },
 });

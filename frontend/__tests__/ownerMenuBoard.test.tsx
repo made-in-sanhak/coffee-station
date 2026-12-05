@@ -308,8 +308,9 @@ test('diff applies only switched-on changes and returns to the refreshed menu li
     tree = Renderer.create(<MenuBoardDiffScreen {...({ navigation, route: route('MenuBoardDiff') } as any)} />);
   });
   const rendered = texts(tree);
-  expect(rendered).toEqual(expect.arrayContaining(['가격 변경 2', '새 메뉴 1', '메뉴판에 없음 1', 'Regular · ICE', '2,900원 →', '3,000원', 'Regular · HOT · 반영하면 판매 중지로 바뀌어요']));
-  expect(rendered).toContain('그대로인 메뉴 4개는 바뀌지 않아요');
+  expect(rendered).toEqual(expect.arrayContaining(['메뉴판에서 4곳이 달라졌어요', '가격 오름', '새 메뉴', '메뉴판에 없음', 'Regular · ICE', '2,900', '→', '3,000', 'Regular · HOT · 반영하면 판매 중지로 바뀌어요']));
+  expect(rendered.filter(text => text === '가격 오름')).toHaveLength(2);
+  expect(rendered).toContain('체크한 것만 반영돼요. 그대로인 메뉴 4개는 바뀌지 않아요.');
   expect(find(tree, 'menu-diff-apply').props.label).toBe('3건 반영하기');
   expect(find(tree, 'menu-diff-toggle-3').props.accessibilityState).toEqual({ checked: false });
   await act(() => find(tree, 'menu-diff-toggle-3').props.onPress());
@@ -380,7 +381,7 @@ test('diff keeps an unreadable new menu off, blocks a temperature that already e
   });
   expect(find(tree, 'menu-diff-toggle-0').props.accessibilityState).toEqual({ checked: false });
   expect(find(tree, 'menu-diff-apply').props.disabled).toBe(true);
-  expect(texts(tree)).toContain('그대로인 메뉴 2개는 바뀌지 않아요');
+  expect(texts(tree)).toContain('체크한 것만 반영돼요. 그대로인 메뉴 2개는 바뀌지 않아요.');
   await act(() => find(tree, 'menu-diff-temp-0-HOT').props.onPress());
   expect(find(tree, 'menu-diff-toggle-0').props.accessibilityState).toEqual({ checked: true });
   expect(tree.root.findAll(node => node.props.testID === 'menu-diff-temp-hint-0')).toHaveLength(0);
@@ -553,7 +554,8 @@ test('an unreadable option can target an existing size and temperature for a pri
  const navigation=nav();let tree!:Renderer.ReactTestRenderer;
  await act(()=>{tree=Renderer.create(<MenuBoardDiffScreen {...({navigation,route:route('MenuBoardDiff')} as any)} />);});
  await act(()=>find(tree,'menu-diff-existing-0-old-latte').props.onPress());
- expect(texts(tree)).not.toContain('그대로인 메뉴 1개는 바뀌지 않아요');
+ expect(texts(tree)).not.toContain('체크한 것만 반영돼요. 그대로인 메뉴 1개는 바뀌지 않아요.');
+ expect(texts(tree)).toContain('체크한 것만 반영돼요.');
  await act(async()=>{await find(tree,'menu-diff-apply').props.onPress();});
  expect(mockApi.applyMenuDiff.mock.calls[0][1].changes).toEqual([expect.objectContaining({kind:'PRICE_CHANGED',menuId:'old-latte',size:'Large',temperature:'HOT',previousPrice:4000,price:4500})]);
  await act(()=>tree.unmount());

@@ -1,37 +1,49 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { api, useResource } from '../../app/api';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Images, Pencil, Ticket } from 'lucide-react-native';
+import { api } from '../../app/api';
 import type { ReceiptDraft } from '../../app/domain';
 import { native } from '../../app/native';
-import { Button, Screen } from '../../app/ui';
+import { Screen, tokens } from '../../app/ui';
+import { mockReceiptDraft } from '../../api/mocks/rewards';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { useSessionStore } from '../../store/sessionStore';
+
 import { createManualDraft } from './receiptForm';
 import { clovaReceiptDraft } from './clovaReceipt';
-import { RewardAsset, ReceiptViewfinder } from './RewardVisuals';
-import { rewardColors as c, rewardStyles as s } from './RewardStyles';
+import { ReceiptViewfinder } from './RewardVisuals';
+import { useRewardPreview } from './useRewardPreview';
+import { rewardStyles as s } from './RewardStyles';
 
 export default function ReceiptScreen({
   navigation,
 }: RootStackScreenProps<'Receipt'>) {
-  const user = useSessionStore(state => state.user);
-  const statistics = useResource<{
-    stamps: number;
-    receiptReward?: { total: number; progress: number; target: number };
-  }>('/api/users/me/statistics', undefined, !!user);
+  const preview = useRewardPreview();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string>();
-  const stamps = user
-    ? statistics.data?.receiptReward?.progress ?? statistics.data?.stamps
-    : undefined;
   const scan = async (camera: boolean) => {
     if (busy) return;
+    if (preview && camera) {
+      navigation.navigate('ReceiptReview', { draft: mockReceiptDraft() });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const picked = await native.pickImage(camera);
       setImageUri(picked.uri);
+      if (preview) {
+        navigation.navigate('ReceiptReview', {
+          draft: mockReceiptDraft(picked.uri),
+        });
+        return;
+      }
       const result = await api.post<unknown>('/api/receipts/scan', {
         base64: picked.base64,
         type: picked.type,
@@ -56,90 +68,162 @@ export default function ReceiptScreen({
     navigation.navigate('ReceiptReview', {
       draft: {
         storeName: '',
-        purchasedAt: new Date(form.purchasedAt.replace(' ', 'T') + '+09:00').toISOString(),
+        purchasedAt: new Date(
+          form.purchasedAt.replace(' ', 'T') + '+09:00',
+        ).toISOString(),
         total: 0,
-        items: [{ menuName: '', quantity: 1, unitPrice: null, caffeineMg: null }],
+        items: [
+          { menuName: '', quantity: 1, unitPrice: null, caffeineMg: null },
+        ],
         verified: false,
       },
     });
   };
   return (
-    <Screen navigation={navigation} title="영수증 등록" tab="record">
-      <View style={s.content}>
-        <View style={s.gap4}>
-          <Text style={s.title}>영수증을 찍어 주세요</Text>
-          <Text style={s.subtitle}>
-            매장명, 결제 일시, 메뉴, 금액을 자동으로 읽어요
-          </Text>
-        </View>
-        <ReceiptViewfinder imageUri={imageUri} />
-        <View style={s.row}>
-          <View style={s.flex}>
-            <Button
-              label="촬영하기"
-              onPress={() => scan(true)}
-              disabled={busy}
-            />
-          </View>
-          <View style={s.flex}>
-            <Button
-              label="앨범에서 선택"
-              variant="outline"
-              onPress={() => scan(false)}
-              disabled={busy}
-            />
-          </View>
-        </View>
-        {busy && (
-          <View style={s.row}>
-            <ActivityIndicator color={c.green} />
-            <Text style={s.muted}>영수증을 확인하고 있어요.</Text>
-          </View>
-        )}
-        {error && (
-          <Text
-            accessibilityRole="alert"
-            testID="receipt-scan-error"
-            style={s.error}
+    <Screen
+      title="영수증 찍기"
+      navigation={navigation}
+      headerTone="dark"
+      scroll={false}
+      contentStyle={st.body}
+    >
+      <ReceiptViewfinder
+        imageUri={imageUri}
+        full
+        overlay={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="영수증 한 장이면 쿠폰이 나와요"
+            onPress={() => navigation.navigate('Coupons')}
+            style={st.couponStrip}
           >
-            {error}
-          </Text>
-        )}
+            <Ticket size={16} color={tokens.white} />
+            <Text style={st.stripLabel}>영수증 한 장이면 쿠폰이 나와요</Text>
+          </Pressable>
+        }
+      />
+      {busy && (
+        <View style={st.status}>
+          <ActivityIndicator color={tokens.deal} />
+          <Text style={st.whiteLabel}>영수증을 확인하고 있어요.</Text>
+        </View>
+      )}
+      {error && (
+        <Text
+          accessibilityRole="alert"
+          testID="receipt-scan-error"
+          style={[s.error, st.error]}
+        >
+          {error}
+        </Text>
+      )}
+      <View style={st.controls}>
         <Pressable
           accessibilityRole="button"
-          testID="receipt-manual"
-          onPress={manual}
+          accessibilityLabel="앨범"
+          onPress={() => scan(false)}
           disabled={busy}
-          style={({ pressed }) => [s.linkRow, pressed && s.pressed]}
+          style={st.option}
         >
-          <RewardAsset name="edit" />
-          <Text style={[s.text, s.flex]}>영수증이 없나요? 직접 입력하기</Text>
-          <RewardAsset name="right" />
+          <View style={st.optionIcon}>
+            <Images size={20} color={tokens.white} />
+          </View>
+          <Text style={st.whiteLabel}>앨범</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          onPress={() => navigation.navigate('Coupons')}
-          style={({ pressed }) => [
-            s.linkRow,
-            { backgroundColor: c.greenLight, borderWidth: 0 },
-            pressed && s.pressed,
-          ]}
+          accessibilityLabel="촬영하기"
+          onPress={() => scan(true)}
+          disabled={busy}
+          style={st.shutter}
         >
-          <RewardAsset name="ticket" />
-          <View style={[s.flex, s.gap2]}>
-            <Text style={[s.heading, s.green]}>
-              영수증 3번 인증하면 할인 쿠폰!
-            </Text>
-            <Text style={[s.muted, { color: c.greenMid }]}>
-              {stamps === undefined
-                ? '인증 내역과 쿠폰을 확인해 주세요'
-                : `영수증 ${stamps % 3}/3회 완료 · ${
-                    3 - (stamps % 3)
-                  }번만 더 올려 주세요`}
-            </Text>
+          <View style={st.shutterCore} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="직접 입력"
+          testID="receipt-manual"
+          onPress={manual}
+          disabled={busy}
+          style={st.option}
+        >
+          <View style={st.optionIcon}>
+            <Pencil size={20} color={tokens.white} />
           </View>
+          <Text style={st.whiteLabel}>직접 입력</Text>
         </Pressable>
       </View>
     </Screen>
   );
 }
+
+const st = StyleSheet.create({
+  body: { flex: 1, backgroundColor: tokens.ink, padding: 0, gap: 0 },
+  couponStrip: {
+    position: 'absolute',
+    top: tokens.space.xs,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tokens.space.sm,
+    backgroundColor: tokens.onDarkCard,
+    minHeight: 34,
+    borderRadius: tokens.radius.chip,
+    paddingHorizontal: tokens.space.card,
+  },
+  stripLabel: {
+    color: tokens.white,
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tokens.space.sm,
+  },
+  error: {
+    marginHorizontal: tokens.space.page,
+    color: tokens.chartRed,
+    textAlign: 'center',
+  },
+  controls: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    minHeight: 130,
+    paddingHorizontal: tokens.space.page,
+  },
+  option: { alignItems: 'center', gap: tokens.space.xs, width: 64 },
+  optionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: tokens.onDarkCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whiteLabel: {
+    color: tokens.white,
+    fontFamily: tokens.fontSemibold,
+    fontSize: 12,
+    lineHeight: 17.4,
+  },
+  shutter: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderColor: tokens.white,
+    borderWidth: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shutterCore: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: tokens.white,
+  },
+});

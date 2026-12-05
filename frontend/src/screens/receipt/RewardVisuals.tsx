@@ -1,6 +1,7 @@
 import { tokens } from '../../app/ui';
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 const assets = {
   edit: {
@@ -81,16 +82,23 @@ export function RewardAsset({ name }: { name: keyof typeof assets }) {
   );
 }
 
-
 const receiptBars = [
   1, 2, 1, 1, 3, 1, 2, 2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1,
   2, 2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 2, 1, 1,
 ];
 
-function ReceiptPaper() {
+function ReceiptPaper({
+  size = 'normal',
+}: {
+  size?: 'normal' | 'full' | 'thumbnail';
+}) {
   return (
     <View
-      style={s.receipt}
+      style={[
+        s.receipt,
+        size === 'full' && s.receiptFull,
+        size === 'thumbnail' && s.receiptThumbnail,
+      ]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
@@ -159,6 +167,23 @@ function ReceiptPaper() {
   );
 }
 
+export function ReceiptThumbnail({ imageUri }: { imageUri?: string }) {
+  return (
+    <View style={s.thumbnail}>
+      {imageUri ? (
+        <Image
+          source={{ uri: imageUri }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="contain"
+          accessibilityLabel="영수증 원본"
+        />
+      ) : (
+        <ReceiptPaper size="thumbnail" />
+      )}
+    </View>
+  );
+}
+
 // 영수증·메뉴판 촬영 화면이 함께 씁니다. placeholder 로 빈 화면 그림을, hint 로 안내 문구를 바꿀 수 있어요.
 export function ReceiptViewfinder({
   imageUri,
@@ -167,6 +192,7 @@ export function ReceiptViewfinder({
   placeholder,
   corners = true,
   overlay,
+  full = false,
 }: {
   imageUri?: string;
   hint?: string | null;
@@ -174,9 +200,10 @@ export function ReceiptViewfinder({
   placeholder?: React.ReactNode;
   corners?: boolean;
   overlay?: React.ReactNode;
+  full?: boolean;
 }) {
   const [width, setWidth] = useState(350);
-  const gradient = Array.from({ length: 72 }, (_, index) => {
+  const gradient = Array.from({ length: full ? 0 : 72 }, (_, index) => {
     const y = -250 + index * 12;
     const position =
       ((0.57735 * width) / 2 + 0.8165 * y) / (0.57735 * width + 0.8165 * 330);
@@ -200,7 +227,7 @@ export function ReceiptViewfinder({
   });
   return (
     <View
-      style={s.finder}
+      style={[s.finder, full && s.finderFull]}
       onLayout={event => setWidth(event.nativeEvent.layout.width)}
     >
       {imageUri ? (
@@ -212,30 +239,58 @@ export function ReceiptViewfinder({
         />
       ) : (
         <>
-          {gradient}
-          {[7, 153, 318].map((top, index) => (
-            <View key={index} style={[s.grain, { top }]} />
-          ))}
-          {placeholder ?? <ReceiptPaper />}
+          {full ? (
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <RadialGradient id="receipt-camera">
+                    <Stop offset="0" stopColor={tokens.inkSoft} />
+                    <Stop offset="0.85" stopColor={tokens.ink} />
+                  </RadialGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill="url(#receipt-camera)" />
+              </Svg>
+            </View>
+          ) : (
+            <>
+              {gradient}
+              {[7, 153, 318].map((top, index) => (
+                <View key={index} style={[s.grain, { top }]} />
+              ))}
+            </>
+          )}
+          {placeholder ?? <ReceiptPaper size={full ? 'full' : 'normal'} />}
         </>
       )}
       {corners && (
         <>
           <Image
             source={require('../../assets/figma/rewards/a7020.png')}
-            style={[s.corner, s.topLeft]}
+            style={[s.corner, s.topLeft, full && [s.cornerGold, s.fullTopLeft]]}
           />
           <Image
             source={require('../../assets/figma/rewards/73d37.png')}
-            style={[s.corner, s.topRight]}
+            style={[
+              s.corner,
+              s.topRight,
+              full && [s.cornerGold, s.fullTopRight],
+            ]}
           />
           <Image
             source={require('../../assets/figma/rewards/caf14.png')}
-            style={[s.corner, s.bottomRight]}
+            style={[
+              s.corner,
+              s.bottomRight,
+              full && [s.cornerGold, s.fullBottomRight],
+            ]}
           />
           <Image
             source={require('../../assets/figma/rewards/c5947.png')}
-            style={[s.corner, s.bottomLeft]}
+            style={[
+              s.corner,
+              s.bottomLeft,
+              full && [s.cornerGold, s.fullBottomLeft],
+            ]}
           />
         </>
       )}
@@ -259,6 +314,19 @@ const s = StyleSheet.create({
     backgroundColor: '#2E221A',
     overflow: 'hidden',
     alignItems: 'center',
+  },
+  finderFull: {
+    flex: 1,
+    height: 'auto',
+    backgroundColor: tokens.ink,
+    borderRadius: 0,
+  },
+  thumbnail: {
+    width: 76,
+    height: 88,
+    borderRadius: tokens.space.sm,
+    backgroundColor: tokens.bg,
+    overflow: 'hidden',
   },
   gradientBand: {
     position: 'absolute',
@@ -289,6 +357,13 @@ const s = StyleSheet.create({
     top: 46,
     width: 147.66,
     transform: [{ rotate: '5deg' }],
+  },
+  receiptFull: { top: '17%', transform: [{ scale: 1.55 }] },
+  receiptThumbnail: {
+    top: 4,
+    left: 3,
+    transform: [{ scale: 0.48 }],
+    transformOrigin: 'top left',
   },
   paper: {
     width: 147.66,
@@ -352,6 +427,11 @@ const s = StyleSheet.create({
   },
   torn: { width: 147.66, height: 4.83 },
   corner: { position: 'absolute', width: 32, height: 32 },
+  cornerGold: { tintColor: tokens.deal, width: 34, height: 34 },
+  fullTopLeft: { top: '11%', left: '11%' },
+  fullTopRight: { top: '11%', right: '11%' },
+  fullBottomLeft: { bottom: '19%', left: '11%' },
+  fullBottomRight: { bottom: '19%', right: '11%' },
   topLeft: { top: 28, left: '16.57%' },
   topRight: { top: 28, right: '16.57%', transform: [{ rotate: '90deg' }] },
   bottomRight: {

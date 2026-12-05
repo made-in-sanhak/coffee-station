@@ -15,7 +15,7 @@ jest.mock('../../app/native', () => ({ native: { pickImage: jest.fn() } }));
 
 test.each([
   ['촬영하기', true],
-  ['앨범에서 선택', false],
+  ['앨범', false],
 ])(
   '%s sends the selected photo and opens the review',
   async (label, camera) => {
@@ -43,7 +43,7 @@ test.each([
       tree = Renderer.create(<ReceiptScreen {...props} />);
     });
     const button = tree.root.findAll(
-      node => node.props.label === label && node.props.onPress,
+      node => node.props.accessibilityLabel === label && node.props.onPress,
     )[0];
     await act(async () => {
       await button.props.onPress();

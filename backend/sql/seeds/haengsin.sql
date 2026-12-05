@@ -1376,8 +1376,9 @@ WHERE target.cafe_id NOT IN (9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008)
     FROM menu_prices AS existing
     WHERE existing.cafe_id = target.cafe_id
       AND existing.menu_id = p.menu_id
-      AND existing.size = p.size
-      AND existing.option_name = p.option_name
+      AND LOWER(IF(TRIM(existing.size) = '기본', 'regular', TRIM(existing.size)))
+        = LOWER(IF(TRIM(p.size) = '기본', 'regular', TRIM(p.size)))
+      AND UPPER(TRIM(existing.option_name)) = UPPER(TRIM(p.option_name))
   );
 
 COMMIT;

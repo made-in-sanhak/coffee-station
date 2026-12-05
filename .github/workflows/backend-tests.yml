@@ -41,7 +41,7 @@ jobs:
       - name: Empty and initial RDS schemas, seed preservation and two-process OCR budget
         env:
           PRODUCTION_DEMO_TEST_PORT: '3306'
-        run: node --test tests/productionDemo.cjs tests/productionDemoMysql.cjs
+        run: node --test tests/productionDemo.cjs tests/productionDemoMysql.cjs tests/productionDeploymentReviewsMysql.cjs
 
   test:
     runs-on: ubuntu-latest

@@ -152,7 +152,8 @@ UPDATE menu_prices p JOIN cafes target ON target.cafe_id=p.cafe_id
 JOIN hs_stores h ON h.cafe_id=target.cafe_id
 JOIN cafes base ON base.brand_id=target.brand_id AND base.cafe_id IN (9001,9002,9003,9004,9005,9006,9007,9008)
 JOIN menu_prices original ON original.cafe_id=base.cafe_id AND original.menu_id=p.menu_id
- AND original.size=p.size AND original.option_name=p.option_name AND original.source='DEMO'
+ AND LOWER(IF(TRIM(original.size)='기본','regular',TRIM(original.size)))=LOWER(IF(TRIM(p.size)='기본','regular',TRIM(p.size)))
+ AND UPPER(TRIM(original.option_name))=UPPER(TRIM(p.option_name)) AND original.source='DEMO'
 SET p.price=original.price,p.sale_status=original.sale_status,p.price_scope='BRAND',p.verified_at=CURRENT_DATE(),p.updated_at=NOW()
 WHERE p.cafe_id NOT IN (9001,9002,9003,9004,9005,9006,9007,9008) AND p.source='DEMO' AND p.owner_verified=0;
 `;
@@ -196,8 +197,24 @@ async function seedPreflight(conn, seed) {
     );
 }
 
-async function deploy(conn, opts, log = console.log) {
-  const file = (name) => fs.readFile(path.join(SQL, name), "utf8");
+async function deploymentHistory(conn) {
+  const [exists] = await conn.query(
+    "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='deployment_schema_steps'"
+  );
+  if (!exists.length) return [];
+  const [history] = await conn.query(
+    "SELECT id,checksum,status FROM deployment_schema_steps"
+  );
+  const incomplete = history.find((row) => row.status !== "APPLIED");
+  if (incomplete)
+    throw Error(
+      "미완료 적용 단계: " + incomplete.id + ". 복구·대조 후 진행해 주세요."
+    );
+  return history;
+}
+
+async function deploy(conn, opts, log = console.log, sqlDirectory = SQL) {
+  const file = (name) => fs.readFile(path.join(sqlDirectory, name), "utf8");
   const [[identity]] = await conn.query(
     "SELECT DATABASE() name, VERSION() version"
   );
@@ -215,7 +232,9 @@ async function deploy(conn, opts, log = console.log) {
     )
   )
     throw Error("이전 로컬 계정 구조는 이 도구의 적용 대상이 아닙니다.");
-  const base = await file("schema.sql");
+  const history = await deploymentHistory(conn);
+  // 새 DB용 schema.sql은 계속 발전한다. 이미 배포된 v1의 입력은 고정한다.
+  const base = await file("deployment/production-base-v1.sql");
   await checkBase(conn, base);
   const done = names.has("app_migrations")
     ? new Set(
@@ -257,13 +276,6 @@ async function deploy(conn, opts, log = console.log) {
       sql: await file("seeds/haengsin_caffeine.sql"),
     });
   }
-  const history = names.has("deployment_schema_steps")
-    ? (
-        await conn.query(
-          "SELECT id,checksum,status FROM deployment_schema_steps"
-        )
-      )[0]
-    : [];
   for (const step of steps) {
     step.checksum = sha(step.sql);
     const previous = history.find((row) => row.id === step.id);
@@ -306,6 +318,8 @@ async function deploy(conn, opts, log = console.log) {
   );
   if (!lock.locked) throw Error("다른 운영 적용 작업이 실행 중입니다.");
   try {
+    // 계획 이후 다른 적용자가 실패했을 수 있다. DDL/이력 쓰기 전에 전체를 재확인한다.
+    await deploymentHistory(conn);
     await conn.query(
       "CREATE TABLE IF NOT EXISTS app_migrations(id VARCHAR(100) PRIMARY KEY,applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB"
     );

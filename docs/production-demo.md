@@ -57,7 +57,7 @@ npm run db:production -- \
 
 도구의 적용 순서:
 
-1. 최신 `schema.sql`의 누락 기본 테이블 생성. 기존 네 테이블은 사전 비교하며 ID를 바꾸지 않는다.
+1. 고정된 `sql/deployment/production-base-v1.sql`의 누락 기본 테이블 생성. 기존 네 테이블은 이 v1 기준으로 비교하며 ID를 바꾸지 않는다. 이후 기능 추가는 후속 migration으로 적용한다.
 2. `006_community_schema.sql`.
 3. `migrateAuth(connection)`로 `005_unified_auth` 실행. SQL만 실행하지 않는다.
 4. `007_caffeine_intakes` → `008_menu_option_caffeine` → `010_owner_option_caffeine` → `001_recommendation_quota`.
@@ -66,19 +66,19 @@ npm run db:production -- \
 
 `004_service_auth`, 생성 가상 리뷰와 리뷰 import는 실행하지 않는다. 실제 사용자/시연 계정이나 점주를 자동 생성하지 않는다.
 
-도구는 DB 적용 잠금, `app_migrations`, 체크섬·시작/완료·백업 참조를 기록하는 `deployment_schema_steps`를 사용한다. 동일한 완료 단계는 재실행 시 건너뛴다. 이미 적용한 SQL이나 시드를 수정하면 체크섬이 달라져 중단하며, 다음 갱신은 새 단계로 작성해야 한다.
+도구는 DB 적용 잠금, `app_migrations`, 체크섬·시작/완료·백업 참조를 기록하는 `deployment_schema_steps`를 사용한다. 동일한 완료 단계는 재실행 시 건너뛴다. 이미 적용한 SQL이나 시드를 수정하면 체크섬이 달라져 중단하며, 다음 갱신은 새 단계로 작성해야 한다. 새 DB용 `schema.sql`은 발전시켜도 되지만 배포된 v1 고정 파일은 변경하지 않는다. v1 파일은 이 도구 최초 버전의 기본 SQL과 동일한 내용으로 분리했다.
 
 ### 행신 갱신의 정확한 범위
 
 - `haengsin.sql`에 명시된 고정 매장만 갱신한다. 기존 매장·메뉴·가격 ID를 보존하며 누락 조합을 추가한다. 개발용 점주 테스트 매장이나 다른 지역 가격은 대상이 아니다.
 - 대상 매장에 점주 연결/메뉴 변경 이력, `OWNER`·`RECEIPT` 등 보호 출처, 점주 확인 가격 또는 정규화 후 중복 옵션이 있으면 갱신을 중단한다.
 - `--seed-only-data-confirmed`는 기존 `COLLECTED`도 팀이 넣은 로컬 시드임을 확인하는 의미다. 이 경우 대상 가격 출처를 `DEMO`로 전환하고 원본 시드와 일치하는 옵션의 가격을 갱신한다. 실제 수집/사용자 데이터가 섞였으면 이 옵션을 사용하지 않는다.
-- 시드가 설명하는 옵션은 최신 가격/판매상태로 갱신한다. 새 시드에 없는 이전 옵션은 삭제하지 않고 보존한다. 공용 메뉴 자체의 이름/속성을 무조건 덮어쓰지 않는다.
+- 시드가 설명하는 옵션은 최신 가격/판매상태로 갱신한다. 복사 대상 지점도 사이즈의 앞뒤 공백·대소문자·`기본=Regular`, 온도의 공백·대소문자를 정규화해 누락 판단과 갱신에 같은 기준을 사용한다. 새 시드에 없는 이전 옵션은 삭제하지 않고 보존한다. 공용 메뉴 자체의 이름/속성을 무조건 덮어쓰지 않는다.
 - DEMO는 시연 가격이다. 점주 검증 가격이나 실제 확인일로 표시하지 않는다. 카페인은 공식 출처가 있는 시드만 적용하며 점주 수동 함량은 기존 규칙대로 보존한다.
 
 ### 실패한 경우
 
-즉시 앱을 중지한 상태로 유지하고 실패 단계/DB 상태를 확인한다. MySQL DDL은 암묵적으로 커밋되므로 전체를 한 번에 rollback할 수 없다. `STARTED`가 남거나 체크섬이 다르면 도구는 다시 진행하지 않는다. 이력을 지우거나 성공으로 바꿔 강행하지 말고 스냅샷 복원 또는 검토된 복구 migration을 사용한다. 파일/단계는 이미 실행된 이후 변경하지 않는다.
+즉시 앱을 중지한 상태로 유지하고 실패 단계/DB 상태를 확인한다. MySQL DDL은 암묵적으로 커밋되므로 전체를 한 번에 rollback할 수 없다. 선택한 옵션과 관계없이 전체 적용 이력에 `STARTED` 등 미완료 상태가 있으면 계획·적용 모두 중단한다. 적용은 잠금을 획득한 뒤 쓰기 전에 다시 전체 이력을 확인한다. 체크섬이 달라도 다시 진행하지 않는다. 이력을 지우거나 성공으로 바꿔 강행하지 말고 스냅샷 복원 또는 검토된 복구 migration을 사용한다. 파일/단계는 이미 실행된 이후 변경하지 않는다.
 
 ## 5. 운영 시연 기능 활성화
 
@@ -143,6 +143,6 @@ docker run -d --name coffee-production-demo-test -p 127.0.0.1:33425:3306 \
   -e MYSQL_ROOT_PASSWORD=production-demo-test-only -e MYSQL_ROOT_HOST=% mysql:8.4
 # MySQL 준비 완료 후 backend에서 실행
 npm run build
-PRODUCTION_DEMO_TEST_PORT=33425 node --test tests/productionDemo.cjs tests/productionDemoMysql.cjs
+PRODUCTION_DEMO_TEST_PORT=33425 node --test tests/productionDemo.cjs tests/productionDemoMysql.cjs tests/productionDeploymentReviewsMysql.cjs
 docker stop coffee-production-demo-test
 ```

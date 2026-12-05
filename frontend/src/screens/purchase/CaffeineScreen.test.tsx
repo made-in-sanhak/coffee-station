@@ -69,14 +69,15 @@ test('locks the draft and retries the exact batch after a save response is lost'
     await button.props.onPress();
   });
   try {
+    await press('마신 음료 기록');
     await enter('마신 음료를 알려 주세요', '아이스 아메리카노 두 잔');
-    await press('기록 미리보기');
+    await press('음료 확인하기');
     expect(mockPost.mock.calls).toEqual([['/api/caffeine/intakes/preview', { message: '아이스 아메리카노 두 잔' }]]);
     await press('매장 메뉴 찾기');
     await enter('매장 검색', '빽다방');
     await press('빽다방 행신역점');
     await press('아메리카노 · Regular ICE');
-    await press('확인 후 저장');
+    await press('1건 기록하기');
     expect(JSON.stringify(tree.toJSON())).toContain('저장 응답을 받지 못했어요.');
     const quantity = tree.root.findAllByType(TextInput).find(node => node.props.accessibilityLabel === '수량(잔)')!;
     expect(quantity.props.editable).toBe(false);

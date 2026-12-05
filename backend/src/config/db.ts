@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import { env } from './env';
+import { readFileSync } from 'node:fs';
 
 /**
  * MySQL 연결 풀. 쿼리는 반드시 ? 자리표시자를 사용하세요. (SQL 인젝션 방지)
@@ -29,4 +30,5 @@ export const pool = mysql.createPool({
   connectionLimit: 10,
   connectTimeout: 3000,
   timezone: '+09:00',
+  ...(env.db.sslCaFile ? { ssl: { ca: readFileSync(env.db.sslCaFile, 'utf8'), rejectUnauthorized: true, verifyIdentity: true } } : {}),
 });

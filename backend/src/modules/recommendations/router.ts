@@ -8,6 +8,7 @@ import { conditions, prepare, recommend, validateConfirmation } from './service'
 import midtermRouter from './midtermRouter';
 import { searchProducts } from './productSearch';
 import {prepareProductChat, confirmProductChat} from './productChat';
+import { assertProductionDemo } from '../../config/productionDemo';
 
 const router = Router();
 const rates = new Map<string, { count: number; until: number }>();
@@ -21,7 +22,7 @@ const limitIp: RequestHandler = (req, _res, next) => {
 };
 router.use((_req, _res, next) => {
   // 운영 추천 활성화는 #13에서 진행한다.
-  if (env.nodeEnv === 'production') { throw new AppError(503, '운영 추천은 아직 활성화되지 않았습니다.'); }
+  if (env.nodeEnv === 'production') assertProductionDemo('recommendations');
   next();
 });
 router.post('/search', requireAuth, limitIp, async (req, res) => {
@@ -36,6 +37,11 @@ router.post('/chat/confirm', requireAuth, limitIp, async (req, res) => {
   res.json(ok(await searchProducts(confirmProductChat(String(authOf(res).userId), req.body?.proposalId))));
 });
 router.use(limitIp);
+// 과거 모의·MVP 경로는 제품 기능을 켜더라도 운영에서 공개하지 않는다.
+router.use((_req, _res, next) => {
+  if (env.nodeEnv === 'production') throw new AppError(503, '개발용 추천 경로는 운영에서 사용할 수 없습니다.');
+  next();
+});
 router.use('/mvp', midtermRouter);
 router.post('/prepare', async (req, res) => { res.json(ok(await prepare(req.body?.message, req.body?.location))); });
 router.post('/confirm', async (req, res) => {

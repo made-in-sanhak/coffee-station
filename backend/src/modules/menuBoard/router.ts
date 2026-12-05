@@ -246,7 +246,7 @@ for (const action of ["scan", "diff"] as const) {
     const body = object(req.body);
     const cafeId = id(body.cafeId, "매장 ID");
     await ownedCafe(pool, cafeId, res.locals.user.id);
-    const items = await readMenuPhotos(menuPhotos(body.images));
+    const items = await readMenuPhotos(menuPhotos(body.images), String(res.locals.user.id));
     const result =
       action === "scan"
         ? { items }

@@ -9,6 +9,10 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 export function loadSettings(values: NodeJS.ProcessEnv) {
+  const flag = (key: string) => {
+    if (values[key] !== undefined && !['true', 'false'].includes(values[key]!)) throw new Error(`Invalid setting: ${key}`);
+    return values[key] === 'true';
+  };
   const number = (key: string, fallback: number, max: number) => {
     const value = values[key] ?? String(fallback);
     if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > max) {
@@ -35,6 +39,12 @@ export function loadSettings(values: NodeJS.ProcessEnv) {
       name: values.DB_NAME ?? 'coffee_station',
       user: values.DB_USER ?? 'coffee',
       password: values.DB_PASSWORD ?? '',
+      ...(values.DB_SSL_CA_FILE ? { sslCaFile: values.DB_SSL_CA_FILE } : {}),
+    },
+    productionDemo: {
+      map: flag('PRODUCTION_DEMO_MAP_ENABLED'),
+      recommendations: flag('PRODUCTION_DEMO_RECOMMENDATIONS_ENABLED'),
+      ocr: flag('PRODUCTION_DEMO_OCR_ENABLED'),
     },
     devDbAutoSetup: nodeEnv === 'development' && values.DEV_DB_AUTO_SETUP !== 'false',
     devSeedHaengsin: values.DEV_SEED_HAENGSIN !== 'false',

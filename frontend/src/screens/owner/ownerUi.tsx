@@ -7,7 +7,6 @@ import type {
   ViewStyle,
 } from 'react-native';
 import { tokens } from '../../app/ui';
-import { remainingTime } from '../order/orderFlow';
 
 export const P = {
   bg: tokens.bg,
@@ -195,29 +194,6 @@ export function DetailRow({
     </Row>
   );
 }
-export function ClockBanner({
-  endsAt,
-  label = '타임딜 가격 유지',
-  small = false,
-}: {
-  endsAt?: string;
-  label?: string;
-  small?: boolean;
-}) {
-  const [now, setNow] = React.useState(Date.now());
-  React.useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return (
-    <Row style={s.clockBanner}>
-      <Asset name={small ? 'clockSmall' : 'clock'} />
-      <Txt size={small ? 12 : 13} bold color={P.red}>
-        {label} {remainingTime(endsAt, now)} 남음
-      </Txt>
-    </Row>
-  );
-}
 export function CheckBox({
   checked,
   label,
@@ -262,12 +238,6 @@ export const s = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   detailValue: { flex: 1, textAlign: 'right' },
-  clockBanner: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: P.redSoft,
-  },
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',

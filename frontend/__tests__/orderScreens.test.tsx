@@ -126,11 +126,11 @@ test('the completed screen withholds success and pickup code until the server co
     tree = Renderer.create(<OrderCompleteScreen {...props} />);
   });
   expect(renderedText(tree!)).not.toContain('결제가 완료됐어요');
-  expect(renderedText(tree!)).not.toContain('A-1');
+  expect(tree!.root.findAll(node => node.props.accessibilityLabel === '픽업 번호 A-1')).toHaveLength(0);
   mockData['/api/orders/order-1'] = { ...order, status: 'PAID' };
   await act(() => tree!.update(<OrderCompleteScreen {...props} />));
   expect(renderedText(tree!)).toContain('결제가 완료됐어요');
-  expect(renderedText(tree!)).toContain('A-1');
+  expect(tree!.root.findAll(node => node.props.accessibilityLabel === '픽업 번호 A-1').length).toBeGreaterThan(0);
   await act(() => tree!.unmount());
 });
 test('owner permission errors are shown without a fabricated dashboard', async () => {
@@ -202,7 +202,7 @@ test('inline price edits send the revision and leave caffeine untouched', async 
   await act(() => input.props.onChangeText('3000'));
   const save = tree!.root.findAll(
     n =>
-      n.props.label === '변경 사항 저장 (1)' &&
+      n.props.testID === 'owner-save-menu-changes' &&
       typeof n.props.onPress === 'function',
   )[0];
   await act(async () => save.props.onPress());

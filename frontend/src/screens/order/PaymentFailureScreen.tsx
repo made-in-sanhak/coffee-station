@@ -1,14 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { CircleAlert, CircleCheck, X } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
-import { Button, Card, Empty, Screen, formatMoney } from '../../app/ui';
+import { Button, Card, Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Deal, Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { Asset, ClockBanner, DetailRow, P, Txt, s } from '../owner/ownerUi';
+import { DetailRow, Row, Txt, s } from '../owner/ownerUi';
 import { beginPayment, paymentDeadline, paymentDestination } from './orderFlow';
 import { saveLastOrder } from './lastOrder';
 import { useSessionStore } from '../../store/sessionStore';
+import { OrderAmount, OrderTimer, orderStyles } from './OrderParts';
 
 export default function PaymentFailureScreen({
   navigation,
@@ -85,126 +87,129 @@ export default function PaymentFailureScreen({
       setBusy(false);
     }
   }
+  const status = order.data?.status;
+  const resultMessage = order.data?.cancellationPending
+    ? null
+    : status === 'CANCELLED'
+    ? '취소가 확인됐어요.'
+    : status === 'FAILED' && !order.data?.paidAt
+    ? '결제가 승인되지 않았어요.'
+    : null;
   return (
     <Screen
       navigation={navigation}
-      title="결제 결과"
-      scroll={false}
-      contentStyle={{ paddingTop: 8 }}
-    >
-      <View style={[s.center, { gap: 16 }]}>
-        <View
-          style={{
-            width: 56,
-            height: 56,
-            borderRadius: 28,
-            backgroundColor: P.redSoft,
-            alignItems: 'center',
-            justifyContent: 'center',
+      header={false}
+      contentStyle={styles.content}
+      footer={<View style={orderStyles.footer}>
+        <Button
+          testID="payment-retry"
+          label={order.data ? '다시 결제하기 · ' + formatMoney(order.data.total) : '다시 결제하기'}
+          variant="kakao" style={orderStyles.kakaoButton} textStyle={orderStyles.kakaoLabel}
+          disabled={!order.data || !!order.error || !account || busy || !!order.data.cancellationPending}
+          loading={busy} onPress={retry}
+        />
+        <Button
+          label="주문서로 돌아가기"
+          variant="quiet"
+          disabled={busy}
+          onPress={async () => {
+            if (working.current) return;
+            if (!order.data) {
+              navigation.popTo('Map');
+              return;
+            }
+            working.current = true;
+            setBusy(true);
+            setError(null);
+            try {
+              const current = await api.get<Order>(
+                `/api/orders/${encodeURIComponent(order.data.id)}`,
+              );
+              if (paymentDestination(current.status) === 'OrderComplete') {
+                navigation.replace('OrderComplete', { orderId: current.id });
+                return;
+              }
+              if (current.cancellationPending)
+                throw new Error(
+                  '환불 처리 결과를 확인 중입니다. 잠시 후 다시 확인해 주세요.',
+                );
+              if (current.status === 'PENDING_PAYMENT') {
+                const cancelled = await api.post<Order>(
+                  `/api/orders/${encodeURIComponent(current.id)}/cancel`,
+                );
+                if (cancelled.status !== 'CANCELLED' && cancelled.status !== 'FAILED')
+                  throw new Error('주문 취소 결과를 확인해 주세요.');
+              }
+              navigation.replace('Order', { dealId: current.dealId });
+            } catch (e) {
+              setError(e instanceof Error ? e.message : '주문 상태를 확인하지 못했습니다.');
+            } finally {
+              working.current = false;
+              setBusy(false);
+            }
           }}
-        >
-          <Asset name="failure" />
+        />
+      </View>}
+    >
+      <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={() => navigation.goBack()} style={styles.close} hitSlop={8}>
+        <X size={24} color={tokens.ink} />
+      </Pressable>
+      <View style={styles.hero}>
+        <View style={styles.icon}>
+          <CircleAlert size={32} color={tokens.sale} />
         </View>
-        <Txt size={23} bold>
-          결제가 완료되지 않았어요
-        </Txt>
-        <Txt size={13} color={P.muted} style={{ textAlign: 'center' }}>
-          {reason ?? '카카오페이 결제가 취소되었거나 승인되지 않았어요.'}
+        <Txt size={28} bold style={styles.title}>
+          {'결제가 완료되지\n않았어요'}
         </Txt>
       </View>
-      <Card>
-        <View style={{ gap: 10 }}>
-          <Txt bold>이런 경우 결제가 중단돼요</Txt>
-          <Txt size={13}>· 카카오톡 결제창에서 닫기를 눌렀을 때</Txt>
-          <Txt size={13}>· 카카오페이 잔액 · 카드 한도가 부족할 때</Txt>
-          <Txt size={13}>· 결제 인증 시간이 지났을 때</Txt>
-        </View>
-      </Card>
-      {order.data?.status === 'PENDING_PAYMENT' ? (
-        <ClockBanner
-          endsAt={paymentDeadline(order.data.createdAt)}
-          label="결제 인증 제한 시간"
-        />
-      ) : deal.data ? (
-        <ClockBanner endsAt={deal.data.endsAt} />
-      ) : null}
-      <Card>
-        <View style={{ gap: 8 }}>
-          <DetailRow label="주문번호">
-            {order.data?.id ?? orderId ?? '주문 생성 전'}
-          </DetailRow>
-          <DetailRow label="결제 예정 금액">
-            {order.data ? formatMoney(order.data.total) : '확인할 수 없음'}
-          </DetailRow>
-        </View>
+      {resultMessage ? (
+          <Row style={styles.notice}>
+            <CircleCheck size={20} color={tokens.green} />
+            <Txt size={14} bold color={tokens.green} style={s.grow}>
+              {resultMessage}
+            </Txt>
+          </Row>
+        ) : <Txt size={14} color={tokens.textSecondary}>
+          {order.data?.cancellationPending ? '환불 처리 결과를 확인하고 있어요.' : reason ?? '카카오페이 결제 상태를 확인해 주세요.'}
+        </Txt>}
+      <View style={styles.reasons}>
+        <Txt size={18} bold>이럴 때 결제가 멈춰요</Txt>
+        {[
+          '카카오톡 결제창에서 닫기를 눌렀을 때',
+          '카카오페이 잔액이나 카드 한도가 모자랄 때',
+          '결제 인증 시간(약 15분)이 지났을 때',
+        ].map(label => (
+          <Row key={label}>
+            <View style={styles.reasonIcon}><X size={16} color={tokens.textSecondary} /></View>
+            <Txt size={15} color={tokens.textSecondary} style={s.grow}>{label}</Txt>
+          </Row>
+        ))}
+      </View>
+      <Card style={styles.amount}>
+        <OrderAmount label="결제할 금액" amount={order.data?.total} />
+        <View style={orderStyles.shadowlessLine} />
+        <DetailRow label="주문번호">{order.data?.id ?? orderId ?? '주문 생성 전'}</DetailRow>
+        {order.data?.status === 'PENDING_PAYMENT' ? (
+          <OrderTimer endsAt={paymentDeadline(order.data.createdAt)} label="결제 인증 제한 시간" />
+        ) : deal.data && Date.parse(deal.data.endsAt) > Date.now() ? (
+          <OrderTimer endsAt={deal.data.endsAt} label="타임딜 남은 시간" />
+        ) : null}
       </Card>
       {(error || order.error) && (
         <Empty message={error ?? order.error!} onRetry={order.reload} />
       )}
-      <View style={s.grow} />
-      <Button
-        label="카카오페이로 다시 결제하기"
-        variant="kakao"
-        disabled={
-          !order.data ||
-          !!order.error ||
-          !account ||
-          busy ||
-          !!order.data.cancellationPending
-        }
-        loading={busy}
-        onPress={() => {
-          void retry();
-        }}
-      />
-      <Button
-        label="주문서로 돌아가기"
-        variant="outline"
-        disabled={busy}
-        onPress={async () => {
-          if (working.current) return;
-          if (!order.data) {
-            navigation.popTo('Map');
-            return;
-          }
-          working.current = true;
-          setBusy(true);
-          setError(null);
-          try {
-            const current = await api.get<Order>(
-              `/api/orders/${encodeURIComponent(order.data.id)}`,
-            );
-            if (paymentDestination(current.status) === 'OrderComplete') {
-              navigation.replace('OrderComplete', { orderId: current.id });
-              return;
-            }
-            if (current.cancellationPending)
-              throw new Error(
-                '환불 처리 결과를 확인 중입니다. 잠시 후 다시 확인해 주세요.',
-              );
-            if (current.status === 'PENDING_PAYMENT') {
-              const cancelled = await api.post<Order>(
-                `/api/orders/${encodeURIComponent(current.id)}/cancel`,
-              );
-              if (
-                cancelled.status !== 'CANCELLED' &&
-                cancelled.status !== 'FAILED'
-              )
-                throw new Error('주문 취소 결과를 확인해 주세요.');
-            }
-            navigation.replace('Order', { dealId: current.dealId });
-          } catch (e) {
-            setError(
-              e instanceof Error
-                ? e.message
-                : '주문 상태를 확인하지 못했습니다.',
-            );
-          } finally {
-            working.current = false;
-            setBusy(false);
-          }
-        }}
-      />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { gap: tokens.space.wide },
+  close: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
+  hero: { gap: tokens.space.md },
+  icon: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center', borderRadius: 30, backgroundColor: tokens.errorBg },
+  title: { fontFamily: tokens.fontExtrabold, lineHeight: 36 },
+  notice: { minHeight: 70, padding: tokens.space.card, borderRadius: tokens.radius.control, alignItems: 'flex-start', backgroundColor: tokens.greenLight },
+  reasons: { gap: tokens.space.compact },
+  reasonIcon: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.surfaceTint },
+  amount: { padding: tokens.space.board, gap: tokens.space.md },
+});

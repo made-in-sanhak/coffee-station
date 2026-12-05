@@ -41,7 +41,8 @@ const order = {
 };
 const button = (tree: Renderer.ReactTestRenderer, label: string) =>
   tree.root.findAll(
-    n => n.props.label === label && typeof n.props.onPress === 'function',
+    n => (n.props.label === label || n.props.accessibilityLabel === label || n.props.testID === label) &&
+      typeof n.props.onPress === 'function',
   )[0];
 beforeEach(() => {
   jest.clearAllMocks();
@@ -50,6 +51,22 @@ beforeEach(() => {
     user: { id: '1', nickname: '회원', role: 'USER', profileImageUrl: null },
     accessToken: 'token',
   });
+});
+
+test('a confirmed cancellation without a payment timestamp does not assume no charge occurred', async () => {
+  mockData['/api/orders/one'] = { ...order, status: 'CANCELLED' };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<PaymentFailureScreen navigation={nav as any}
+      route={{ params: { orderId: 'one' } } as any} />);
+  });
+  try {
+    const text = tree.root.findAllByType(Text).map(node => node.props.children).flat(Infinity).join(' ');
+    expect(text).toContain('취소가 확인됐어요');
+    expect(text).not.toContain('돈은 빠져나가지 않았어요');
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('lost payment responses keep the original checkout payment key on retries', async () => {
@@ -70,11 +87,14 @@ test('lost payment responses keep the original checkout payment key on retries',
     );
   });
   try {
+    expect(tree.root.findAllByType(Text)
+      .map(node => node.props.children).flat(Infinity).join(' '))
+      .not.toContain('돈은 빠져나가지 않았어요');
     await act(async () =>
-      button(tree, '카카오페이로 다시 결제하기').props.onPress(),
+      button(tree, 'payment-retry').props.onPress(),
     );
     await act(async () =>
-      button(tree, '카카오페이로 다시 결제하기').props.onPress(),
+      button(tree, 'payment-retry').props.onPress(),
     );
     expect(api.post).toHaveBeenCalledTimes(2);
     for (const call of jest.mocked(api.post).mock.calls) {
@@ -134,7 +154,7 @@ test.each(['FAILED', 'CANCELLED'])(
     });
     try {
       await act(async () =>
-        button(tree, '카카오페이로 다시 결제하기').props.onPress(),
+        button(tree, 'payment-retry').props.onPress(),
       );
       expect(nav.replace).toHaveBeenCalledWith('Order', { dealId: 'deal' });
       expect(api.post).not.toHaveBeenCalled();
@@ -159,7 +179,7 @@ test('expired pending payment never opens or creates another payment', async () 
   });
   try {
     await act(async () =>
-      button(tree, '카카오페이로 다시 결제하기').props.onPress(),
+      button(tree, 'payment-retry').props.onPress(),
     );
     expect(api.post).not.toHaveBeenCalled();
     expect(nav.replace).not.toHaveBeenCalled();
@@ -189,8 +209,8 @@ test('rapid retry taps check the existing order only once and route an already p
   });
   try {
     await act(() => {
-      button(tree, '카카오페이로 다시 결제하기').props.onPress();
-      button(tree, '카카오페이로 다시 결제하기').props.onPress();
+      button(tree, 'payment-retry').props.onPress();
+      button(tree, 'payment-retry').props.onPress();
     });
     expect(api.get).toHaveBeenCalledTimes(1);
     await act(async () => resolve({ ...order, status: 'PAID' }));

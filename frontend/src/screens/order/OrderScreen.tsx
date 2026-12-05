@@ -10,9 +10,10 @@ import {
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, CreditCard, MessageSquare } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { ApiError } from '../../api/client';
-import { Button, Card, Chip, Empty, Screen, formatMoney } from '../../app/ui';
+import { Button, Card, Chip, Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
 import { useConfigStore } from '../../store/configStore';
@@ -22,9 +23,7 @@ import {
   Asset,
   Badge,
   CheckBox,
-  ClockBanner,
   DetailRow,
-  Line,
   P,
   Row,
   Txt,
@@ -32,6 +31,7 @@ import {
 } from '../owner/ownerUi';
 import { beginPayment, type PaymentAttempt } from './orderFlow';
 import { saveLastOrder } from './lastOrder';
+import { OrderAmount, OrderTimer, orderStyles } from './OrderParts';
 
 export default function OrderScreen({
   navigation,
@@ -59,6 +59,7 @@ export default function OrderScreen({
     [couponOpen, setCouponOpen] = useState(false);
   const [terms, setTerms] = useState(false),
     [privacy, setPrivacy] = useState(false),
+    [consentOpen, setConsentOpen] = useState(false),
     [privacyOpen, setPrivacyOpen] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null);
@@ -157,7 +158,7 @@ export default function OrderScreen({
   }
   if (!deal.data && !recovery)
     return (
-      <Screen navigation={navigation} title="주문하기">
+      <Screen navigation={navigation} title="주문서">
         {deal.loading ? (
           <ActivityIndicator accessibilityLabel="타임딜 불러오는 중" />
         ) : (
@@ -176,13 +177,27 @@ export default function OrderScreen({
   const couponDiscount =
     q?.couponDiscount ?? (q ? Math.max(0, d.price * quantity - q.total) : 0);
   const total = q ? formatMoney(q.total) : '금액 확인 중';
+  const discountPercent = d.originalPrice > 0 ? Math.round((1 - d.price / d.originalPrice) * 100) : 0;
   return (
     <Screen
       navigation={navigation}
-      title="주문하기"
-      contentStyle={{ paddingTop: 8, gap: 12 }}
+      title="주문서"
+      contentStyle={styles.content}
+      footer={<View style={orderStyles.footer}>
+        <Button
+          testID="checkout-pay"
+          label={recovery ? `${total} 카카오페이로 기존 주문 다시 확인` : `${total} 카카오페이로 결제`}
+          variant="kakao" style={orderStyles.kakaoButton} textStyle={orderStyles.kakaoLabel}
+          disabled={
+            !token || !terms || !privacy || !q || q.paymentAvailable === false ||
+            (!recovery && (quote.isFetching || !!quote.error || !!deal.error || !valid)) || busy
+          }
+          loading={busy} onPress={pay}
+        />
+      </View>}
     >
-      <ClockBanner endsAt={d.endsAt} />
+      <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
+        note={discountPercent > 0 ? '시간 안에 결제하면 ' + discountPercent + '% 할인' : undefined} />
       {recovery && (
         <Txt size={13} color={P.muted}>
           기존 주문 {quantity}개 · {formatMoney(recovery.quote.total)}의 처리
@@ -201,11 +216,10 @@ export default function OrderScreen({
       {!recovery && !valid && (
         <Empty message="판매가 종료되었거나 재고가 부족한 타임딜이에요." />
       )}
-      <Card>
-        <View style={{ gap: 12 }}>
+      <View style={styles.block}>
           <Row style={{ gap: 12 }}>
-            <View style={[s.iconBox, { borderRadius: 20 }]}>
-              <Asset name="orderStore" />
+            <View style={styles.storeMark}>
+              <Txt size={18} bold color={tokens.white}>{d.cafeName.charAt(0)}</Txt>
             </View>
             <View style={s.grow}>
               <Txt size={15} bold>
@@ -218,16 +232,16 @@ export default function OrderScreen({
             </View>
             <Badge>매장 픽업</Badge>
           </Row>
-          <Line />
-          <Txt size={13} bold>
+          <Txt size={14} bold style={orderStyles.sectionLabel}>
             픽업 시간
           </Txt>
-          <Row>
+          <Row style={styles.pickup}>
             {([10, 20, 30] as const).map(value => (
               <Chip
                 key={value}
-                label={value === 10 ? '바로 (약 10분)' : `${value}분 후`}
+                label={value === 10 ? '바로 · 약 10분' : `${value}분 후`}
                 selected={pickupMinutes === value}
+                style={[styles.pickupOption, pickupMinutes === value && styles.activePickup]}
                 disabled={editingLocked}
                 onPress={() => {
                   if (canEdit()) setPickup(value);
@@ -235,40 +249,24 @@ export default function OrderScreen({
               />
             ))}
           </Row>
-        </View>
-      </Card>
-      <Card>
-        <View style={{ gap: 12 }}>
-          <Txt size={13} bold>
+      </View>
+      <View style={styles.block}>
+          <Txt size={14} bold style={orderStyles.sectionLabel}>
             주문 메뉴
           </Txt>
           <Row style={styles.item}>
-            <View style={s.iconBox}>
-              <Asset name="orderCoffee" />
-            </View>
             <View style={s.grow}>
-              <Txt bold>{d.menuName}</Txt>
-              <Txt size={11} color={P.muted}>
+              <Txt size={16} bold>{d.menuName}</Txt>
+              <Txt size={13} color={P.muted}>
                 {[d.temperature, d.size].filter(Boolean).join(' · ') ||
                   '매장 제공 메뉴'}
               </Txt>
+              <Row style={styles.price}>
+                <Txt size={13} color={tokens.textFaint} style={styles.crossed}>{formatMoney(d.originalPrice)}</Txt>
+                <Txt size={22} color={tokens.amberInk} style={styles.digits}>{d.price.toLocaleString('ko-KR')}<Txt size={11} bold color={tokens.amberInk}>원</Txt></Txt>
+              </Row>
             </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Txt
-                size={11}
-                color={P.muted}
-                style={{ textDecorationLine: 'line-through' }}
-              >
-                {formatMoney(d.originalPrice)}
-              </Txt>
-              <Txt bold>{formatMoney(d.price)}</Txt>
-            </View>
-          </Row>
-          <Row>
-            <Txt size={13} color={P.muted}>
-              수량
-            </Txt>
-            <View style={s.grow} />
+            <Row style={styles.stepper}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="수량 줄이기"
@@ -280,7 +278,7 @@ export default function OrderScreen({
             >
               <Txt>−</Txt>
             </Pressable>
-            <Txt bold style={{ marginHorizontal: 6 }}>
+            <Txt size={22} style={styles.digits}>
               {quantity}
             </Txt>
             <Pressable
@@ -294,13 +292,13 @@ export default function OrderScreen({
             >
               <Txt>+</Txt>
             </Pressable>
+            </Row>
           </Row>
-          <Txt size={13} color={P.muted}>
-            요청사항 (선택)
-          </Txt>
+          <Row style={styles.noteRow}>
+          <MessageSquare size={18} color={tokens.textSecondary} />
           <TextInput
             accessibilityLabel="요청사항"
-            placeholder="예) 얼음 적게, 포크 2개 주세요"
+            placeholder="요청사항 (예: 얼음 적게, 포크 2개)"
             placeholderTextColor={P.muted}
             value={requestNote}
             editable={!editingLocked}
@@ -310,8 +308,8 @@ export default function OrderScreen({
             maxLength={300}
             style={styles.note}
           />
-        </View>
-      </Card>
+          </Row>
+      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="쿠폰 선택"
@@ -333,25 +331,20 @@ export default function OrderScreen({
           </Row>
         </Card>
       </Pressable>
-      <Card>
-        <View style={{ gap: 8 }}>
-          <Txt size={13} bold>
+      <Card style={styles.receipt}>
+        <View style={styles.block}>
+          <Txt size={16} bold>
             결제 금액
           </Txt>
           <DetailRow label="상품 금액">{formatMoney(original)}</DetailRow>
-          <DetailRow label="타임딜 할인" color={P.red}>
+          <DetailRow label={discountPercent > 0 ? '타임딜 할인 (' + discountPercent + '%)' : '타임딜 할인'} color={tokens.amberInk}>
             −{formatMoney(dealDiscount)}
           </DetailRow>
-          <DetailRow label="쿠폰 할인" color={P.red}>
+          <DetailRow label="쿠폰 할인" color={tokens.green}>
             −{formatMoney(couponDiscount)}
           </DetailRow>
-          <Line />
-          <Row>
-            <Txt bold>최종 결제 금액</Txt>
-            <Txt size={22} bold color={P.green} style={s.detailValue}>
-              {total}
-            </Txt>
-          </Row>
+          <View style={styles.receiptRule} />
+          <OrderAmount label="최종 결제 금액" amount={q?.total} large />
           {!recovery && quote.error && (
             <Empty
               message={quote.error.message}
@@ -362,9 +355,8 @@ export default function OrderScreen({
           )}
         </View>
       </Card>
-      <Card>
-        <View style={{ gap: 10 }}>
-          <Txt size={13} bold>
+      <View style={styles.block}>
+          <Txt size={14} bold style={orderStyles.sectionLabel}>
             결제 수단
           </Txt>
           <Row style={styles.payment}>
@@ -381,34 +373,49 @@ export default function OrderScreen({
               <Asset name="checkSmall" />
             </View>
           </Row>
-          <Txt size={11} color={P.muted}>
-            카드 · 토스페이 등 다른 결제 수단은 추후 지원 예정
-          </Txt>
-        </View>
-      </Card>
-      <View>
-        <CheckBox
-          checked={terms}
-          label="주문 내용을 확인했으며 결제에 동의합니다 (필수)"
-          onPress={() => setTerms(v => !v)}
-        />
-        <Row>
+          <Row style={styles.otherMethods}>
+            <CreditCard size={20} color={tokens.muted} />
+            <Txt size={14} color={tokens.muted}>카드 · 토스페이 등 다른 결제 수단 준비 중</Txt>
+          </Row>
+      </View>
+      <View style={styles.block}>
+        <Row style={styles.consent}>
           <View style={s.grow}>
             <CheckBox
-              checked={privacy}
-              label={`개인정보 제3자 제공 동의 — ${d.cafeName} (필수)`}
-              onPress={() => setPrivacy(v => !v)}
+              checked={terms && privacy}
+              label="주문 내용 확인과 결제 동의 (필수)"
+              onPress={() => {
+                const checked = !(terms && privacy);
+                setTerms(checked);
+                setPrivacy(checked);
+              }}
             />
           </View>
           <Pressable
             accessibilityRole="button"
-            onPress={() => setPrivacyOpen(true)}
+            accessibilityLabel="결제 동의 항목 펼치기"
+            accessibilityState={{ expanded: consentOpen }}
+            testID="checkout-consent-details"
+            onPress={() => setConsentOpen(open => !open)}
+            hitSlop={8}
           >
-            <Txt size={12} color={P.muted}>
-              보기
-            </Txt>
+            <ChevronDown size={18} color={tokens.ink} />
           </Pressable>
         </Row>
+        <Txt size={12} color={tokens.muted}>
+          개인정보 제3자 제공({d.cafeName}) 포함 · 결제 후 매장이 주문을 수락하면 제조를 시작해요
+        </Txt>
+        {consentOpen && <View style={styles.consentItems}>
+          <CheckBox checked={terms} label="주문 내용을 확인했으며 결제에 동의합니다 (필수)" onPress={() => setTerms(v => !v)} />
+          <Row>
+            <View style={s.grow}>
+              <CheckBox checked={privacy} label={`개인정보 제3자 제공 동의 — ${d.cafeName} (필수)`} onPress={() => setPrivacy(v => !v)} />
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => setPrivacyOpen(true)}>
+              <Txt size={12} color={tokens.muted}>보기</Txt>
+            </Pressable>
+          </Row>
+        </View>}
       </View>
       {q?.paymentAvailable === false && (
         <Empty
@@ -423,31 +430,6 @@ export default function OrderScreen({
           {error}
         </Txt>
       )}
-      <Button
-        label={
-          recovery
-            ? `카카오페이로 ${total} 기존 주문 다시 확인`
-            : `카카오페이로 ${total} 결제하기`
-        }
-        variant="kakao"
-        disabled={
-          !token ||
-          !terms ||
-          !privacy ||
-          !q ||
-          q.paymentAvailable === false ||
-          (!recovery &&
-            (quote.isFetching || !!quote.error || !!deal.error || !valid)) ||
-          busy
-        }
-        loading={busy}
-        onPress={() => {
-          void pay();
-        }}
-      />
-      <Txt size={11} color={P.muted} style={s.mutedCenter}>
-        결제 후 매장이 주문을 수락하면 제조를 시작해요
-      </Txt>
       <Modal
         transparent
         visible={couponOpen}
@@ -540,7 +522,17 @@ export default function OrderScreen({
   );
 }
 const styles = StyleSheet.create({
-  item: { backgroundColor: P.card, padding: 12, borderRadius: 12, gap: 10 },
+  content: { paddingTop: 0, gap: tokens.space.card },
+  block: { gap: tokens.space.sm },
+  storeMark: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.inkSoft },
+  item: { minHeight: 132, backgroundColor: tokens.white, borderRadius: tokens.radius.control, borderWidth: 1, borderColor: tokens.line, padding: tokens.space.card, gap: tokens.space.compact },
+  price: { marginTop: tokens.space.sm, alignItems: 'baseline' },
+  crossed: { textDecorationLine: 'line-through' },
+  digits: { fontFamily: tokens.fontNumbers, fontVariant: ['tabular-nums'] },
+  stepper: { gap: tokens.space.compact },
+  pickup: { backgroundColor: tokens.surfaceTint, borderRadius: tokens.radius.control, padding: tokens.space.xs, gap: 0 },
+  pickupOption: { flex: 1, minHeight: 40, borderRadius: 12, borderWidth: 0, paddingHorizontal: 0, backgroundColor: tokens.surfaceTint },
+  activePickup: { backgroundColor: tokens.ink },
   step: {
     width: 30,
     height: 30,
@@ -550,14 +542,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  note: {
-    backgroundColor: P.bg,
+  noteRow: {
+    minHeight: 52,
+    backgroundColor: tokens.white,
     borderWidth: 1,
     borderColor: P.border,
     borderRadius: 10,
-    padding: 12,
+    paddingHorizontal: tokens.space.card,
+  },
+  note: {
+    flex: 1,
     color: P.text,
-    fontSize: 13,
+    fontSize: 15,
+    fontFamily: tokens.font,
   },
   payment: {
     height: 52,
@@ -580,9 +577,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  receipt: { padding: tokens.space.board, borderRadius: tokens.radius.tile },
+  receiptRule: { borderTopWidth: 1, borderColor: tokens.line, borderStyle: 'dashed', marginVertical: tokens.space.sm },
+  otherMethods: { minHeight: 52, backgroundColor: tokens.white, borderRadius: tokens.radius.control, paddingHorizontal: tokens.space.card, borderWidth: 1, borderColor: tokens.line },
+  consent: { justifyContent: 'space-between' },
+  consentItems: { gap: tokens.space.sm, backgroundColor: tokens.white, padding: tokens.space.md, borderRadius: tokens.radius.control },
   modal: {
     flex: 1,
-    backgroundColor: 'rgba(20,13,8,0.6)',
+    backgroundColor: tokens.scrim,
     justifyContent: 'flex-end',
   },
   sheet: {

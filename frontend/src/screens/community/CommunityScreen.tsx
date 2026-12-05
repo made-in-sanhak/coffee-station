@@ -14,7 +14,6 @@ import {
   Board,
   Button,
   Card,
-  Chip,
   Empty,
   Field,
   Notice,
@@ -33,6 +32,7 @@ import {
   CommunityAvatar,
   CommunityBadge,
   CommunityCafeLogo,
+  CommunityChip,
   CommunitySegment,
   SocialText as Text,
   socialStyles as s,
@@ -338,7 +338,7 @@ export default function CommunityScreen({
               accessibilityRole="button"
               accessibilityLabel="모임 정렬 변경"
               onPress={() => setNewestFirst(value => !value)}
-              style={s.row}
+              style={styles.sort}
             >
               <Text style={styles.sortLabel}>
                 {newestFirst ? '최신순' : '빠른 일정순'}
@@ -369,17 +369,19 @@ export default function CommunityScreen({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={styles.filterScroller}
+        style={[
+          styles.filterScroller,
+          tab === 'meetups' && styles.filterScrollerBelowPlace,
+        ]}
         contentContainerStyle={styles.filters}
       >
         {(tab === 'reviews'
           ? ['전체', '리뷰', '신메뉴', '질문']
           : ['전체', '카공', '브런치', '커피 투어', '번개']
         ).map(label => (
-          <Chip
+          <CommunityChip
             key={label}
             label={label}
-            style={styles.chip}
             selected={
               (tab === 'reviews' ? reviewCategory : meetupCategory) === label
             }
@@ -447,7 +449,7 @@ export default function CommunityScreen({
             />
           )}
         {tab === 'reviews' &&
-          (reviews.data ?? []).map((original, index) => {
+          (reviews.data ?? []).map(original => {
             const review = { ...original, ...reviewUpdates[original.id] };
             const open = () =>
               navigation.navigate('ReviewDetail', { reviewId: review.id });
@@ -460,12 +462,8 @@ export default function CommunityScreen({
                   onPress={open}
                   style={styles.reviewContent}
                 >
-                  <View style={s.row}>
-                    <CommunityAvatar
-                      name={review.authorNickname}
-                      size={36}
-                      colorIndex={index}
-                    />
+                  <View style={[s.row, styles.reviewHead]}>
+                    <CommunityAvatar name={review.authorNickname} size={36} />
                     <View style={s.grow}>
                       <View style={[s.row, styles.author]}>
                         <Text style={styles.authorName}>
@@ -481,7 +479,7 @@ export default function CommunityScreen({
                           />
                         )}
                       </View>
-                      <Text style={s.muted}>
+                      <Text style={styles.reviewTime}>
                         {relativeTime(review.createdAt)}
                       </Text>
                     </View>
@@ -613,7 +611,7 @@ export default function CommunityScreen({
                     }
                     style={styles.meetupText}
                   >
-                    <View style={s.row}>
+                    <View style={[s.row, styles.meetupBadges]}>
                       <CommunityBadge label={meetup.category} tone="neutral" />
                       <CommunityBadge
                         label={
@@ -651,18 +649,19 @@ export default function CommunityScreen({
                   </Pressable>
                   <View style={[s.row, styles.meetupActions]}>
                     <View style={styles.members}>
-                      {members.map((member, index) => (
+                      {members.map(member => (
                         <CommunityAvatar
                           key={member.id}
                           name={member.nickname}
                           size={26}
-                          colorIndex={index + 1}
                         />
                       ))}
                     </View>
                     <Text style={[styles.memberCount, s.grow]}>
-                      {meetup.memberCount}/{meetup.capacity}
-                      <Text style={styles.memberUnit}>명</Text>
+                      {meetup.memberCount}
+                      <Text style={styles.memberUnit}>
+                        /{meetup.capacity}명
+                      </Text>
                     </Text>
                     <Button
                       label={
@@ -701,6 +700,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: tokens.size.header,
     gap: 14,
+    // 시안처럼 알림 아이콘이 오른쪽 끝에서 27px 안쪽에 온다.
+    paddingRight: 7,
   },
   heading: {
     fontFamily: tokens.fontExtrabold,
@@ -709,13 +710,16 @@ const styles = StyleSheet.create({
     color: tokens.text,
     letterSpacing: -0.55,
   },
+  // 8px 빨간 점 둘레에 바탕색 2px 테두리를 둘러 종 아이콘과 떨어져 보이게 한다.
   alertDot: {
     position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    top: 0,
+    right: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: tokens.bg,
     backgroundColor: tokens.sale,
   },
   location: { gap: tokens.space.sm, marginTop: tokens.space.md },
@@ -739,19 +743,39 @@ const styles = StyleSheet.create({
     color: tokens.textSecondary,
     fontFamily: tokens.fontSemibold,
     fontSize: 13.5,
+    lineHeight: 19.58,
+    letterSpacing: -0.18,
   },
-  sortLabel: { color: tokens.textSecondary, fontSize: 14, fontWeight: '700' },
-  filterScroller: { flexGrow: 0, height: 38, marginVertical: tokens.space.md },
-  filters: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.sm },
-  chip: { height: 38, minHeight: 38, paddingHorizontal: 15 },
+  sort: { flexDirection: 'row', alignItems: 'center' },
+  sortLabel: {
+    color: tokens.textSecondary,
+    fontSize: 14,
+    lineHeight: 20.3,
+    fontWeight: '700',
+    letterSpacing: -0.18,
+  },
+  // 칩 줄은 화면 끝까지 밀려 보이고, 첫 칩만 20px 들여 시작한다.
+  filterScroller: {
+    flexGrow: 0,
+    height: 38,
+    marginVertical: tokens.space.md,
+    marginHorizontal: -tokens.space.page,
+  },
+  filterScrollerBelowPlace: { marginTop: tokens.space.compact },
+  filters: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.sm,
+    paddingHorizontal: tokens.space.page,
+  },
   listContent: { gap: tokens.space.md, paddingBottom: 90 },
   loading: { padding: 32, alignItems: 'center', gap: tokens.space.compact },
   news: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 71,
     gap: tokens.space.md,
-    padding: tokens.space.card,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: 14,
     borderRadius: tokens.radius.tile,
   },
   newsIcon: {
@@ -767,11 +791,13 @@ const styles = StyleSheet.create({
     fontFamily: tokens.fontExtrabold,
     fontSize: 15,
     lineHeight: 21.75,
+    letterSpacing: -0.18,
   },
   newsSubtitle: {
     color: tokens.v2.onBoardSubtle,
     fontSize: 13,
     lineHeight: 18.85,
+    letterSpacing: -0.18,
     marginTop: 2,
   },
   review: {
@@ -781,12 +807,20 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   reviewContent: { gap: tokens.space.md },
+  reviewHead: { gap: tokens.space.compact },
   author: { flexWrap: 'wrap', gap: tokens.space.xs },
   authorName: {
     color: tokens.text,
     fontFamily: tokens.fontExtrabold,
     fontSize: 15,
     lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  reviewTime: {
+    color: tokens.muted,
+    fontSize: 12,
+    lineHeight: 16.8,
+    letterSpacing: -0.18,
   },
   cafe: {
     flexDirection: 'row',
@@ -802,6 +836,7 @@ const styles = StyleSheet.create({
     lineHeight: 20.3,
     color: tokens.text,
     fontWeight: '700',
+    letterSpacing: -0.18,
   },
   stars: { flexDirection: 'row', gap: 1 },
   reviewText: {
@@ -820,6 +855,8 @@ const styles = StyleSheet.create({
     color: tokens.textSecondary,
     fontFamily: tokens.fontSemibold,
     fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.18,
   },
   liked: { color: tokens.green },
   meetup: {
@@ -831,7 +868,7 @@ const styles = StyleSheet.create({
   },
   meetupDate: {
     width: 58,
-    minHeight: 63,
+    minHeight: 63.4,
     borderRadius: 14,
     alignSelf: 'flex-start',
     alignItems: 'center',
@@ -839,7 +876,14 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.bg,
   },
   meetupToday: { backgroundColor: tokens.board },
-  meetupDay: { fontSize: 12, fontWeight: '700', color: tokens.text },
+  meetupDay: {
+    fontSize: 12,
+    lineHeight: 17.4,
+    fontWeight: '700',
+    letterSpacing: -0.18,
+    color: tokens.text,
+    marginBottom: 1.5,
+  },
   meetupDayToday: { color: tokens.white },
   meetupTime: {
     color: tokens.text,
@@ -849,8 +893,10 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   meetupTimeToday: { color: tokens.deal },
-  meetupDetails: { gap: tokens.space.compact },
+  // 시안 간격: 표시 줄 → 제목 5, 제목 → 장소 4, 장소 → 참여 줄 11.
+  meetupDetails: { gap: 11 },
   meetupText: { gap: tokens.space.xs },
+  meetupBadges: { gap: 6, marginBottom: 1 },
   meetupTitle: {
     fontFamily: tokens.fontExtrabold,
     fontSize: 16,
@@ -858,7 +904,12 @@ const styles = StyleSheet.create({
     color: tokens.text,
     letterSpacing: -0.18,
   },
-  meetupPlace: { fontSize: 13, lineHeight: 18.85, color: tokens.muted },
+  meetupPlace: {
+    fontSize: 13,
+    lineHeight: 18.85,
+    color: tokens.muted,
+    letterSpacing: -0.18,
+  },
   meetupActions: { flexWrap: 'wrap' },
   members: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
   memberCount: {
@@ -872,6 +923,7 @@ const styles = StyleSheet.create({
     fontFamily: tokens.font,
     fontWeight: '700',
     fontSize: 13,
+    letterSpacing: -0.18,
   },
   smallButton: {
     minHeight: 32,
@@ -900,6 +952,7 @@ const styles = StyleSheet.create({
   },
   fabText: {
     fontSize: 16,
+    lineHeight: 23.2,
     fontWeight: '700',
     color: tokens.white,
     letterSpacing: -0.18,

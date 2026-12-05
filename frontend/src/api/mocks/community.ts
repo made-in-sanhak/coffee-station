@@ -1,4 +1,5 @@
-import type { Cafe, Meetup, Review } from '../../app/domain';
+import type { Cafe, Review } from '../../app/domain';
+import type { MeetupView } from '../../screens/community/socialModel';
 
 export const mockCommunityNews = {
   title: '이번 주 신메뉴 소식 3건',
@@ -15,6 +16,13 @@ export const mockReviewPhotos = [
 const previewMoment = Date.now();
 const minutesFromPreview = (minutes: number) =>
   new Date(previewMoment + minutes * 60000).toISOString();
+// 모임 시각은 시안(14:00, 11:30)처럼 30분 단위로 내려 맞춘다. 내려도 미리보기 시각보다 뒤다.
+const halfHour = 30 * 60000;
+const slotFromPreview = (minutes: number) =>
+  new Date(
+    Math.floor((previewMoment + minutes * 60000) / halfHour) * halfHour,
+  ).toISOString();
+const studyStart = slotFromPreview(120);
 
 const ondo: Cafe = {
   id: 'mock-map-ondo',
@@ -64,7 +72,8 @@ const members = [
   { id: 'mock-meetup-brunch', nickname: '브런치러버' },
   { id: 'mock-meetup-tour', nickname: '커피투어' },
 ];
-const meetups: Meetup[] = [
+// 작성 시각·끝나는 시각·모임장 안내는 아직 서버 응답에 없어 모의 데이터에만 둔다(socialModel의 MeetupView).
+const meetups: MeetupView[] = [
   {
     id: 'mock-meetup-study',
     title: '오늘 오후 카공하실 분 ☕ 조용히 각자 공부해요',
@@ -73,7 +82,10 @@ const meetups: Meetup[] = [
     cafeId: ondo.id,
     placeName: ondo.name,
     address: '2층 창가 콘센트 자리',
-    startsAt: minutesFromPreview(120),
+    startsAt: studyStart,
+    endsAt: new Date(Date.parse(studyStart) + 3 * 3600000).toISOString(),
+    note: '중간에 와도 괜찮아요',
+    createdAt: minutesFromPreview(-10),
     capacity: 4,
     memberCount: 2,
     joined: false,
@@ -87,7 +99,8 @@ const meetups: Meetup[] = [
     title: '같이 브런치 먹을 사람! 에그 베네딕트 맛집 가요',
     description: '브런치 메뉴를 함께 골라 봐요.',
     placeName: '브런치랩 OO점',
-    startsAt: minutesFromPreview(1500),
+    startsAt: slotFromPreview(1500),
+    createdAt: minutesFromPreview(-45),
     capacity: 4,
     memberCount: 3,
     joined: false,
@@ -101,7 +114,8 @@ const meetups: Meetup[] = [
     title: '동네 로스터리 3곳 같이 돌아요',
     description: '브루랩에서 만나 커피를 맛보러 가요.',
     placeName: '브루랩 OO점',
-    startsAt: minutesFromPreview(3000),
+    startsAt: slotFromPreview(3000),
+    createdAt: minutesFromPreview(-180),
     capacity: 6,
     memberCount: 5,
     joined: false,

@@ -126,6 +126,7 @@ export function PageTitle({
   );
 }
 
+// 화면 폭 전체에 깔리는 1px 선 위에, 고른 탭만 글자 폭만큼 3px 밑줄을 긋는다.
 export function CommunitySegment({
   active,
   onChange,
@@ -135,6 +136,7 @@ export function CommunitySegment({
 }) {
   return (
     <View style={styles.segment}>
+      <View pointerEvents="none" style={styles.segmentLine} />
       {(['reviews', 'meetups'] as const).map(tab => (
         <Pressable
           key={tab}
@@ -158,16 +160,23 @@ export function CommunitySegment({
   );
 }
 
+// 같은 사람은 이야기·모임·모임 상세 어디서나 같은 색으로 보이게 닉네임으로 색을 고른다.
+// 시안의 라떼러버(갈색)·카공족(올리브)·브런치러버(파랑)·커피투어(보라)와 맞도록 두 칸 돌려 시작한다.
+export function communityAvatarColor(name: string) {
+  const colors = tokens.v2.communityAvatars;
+  let hash = 0;
+  for (const char of name.trim())
+    hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 2 ** 32;
+  return colors[(Math.floor(hash / 2 ** 24) + 2) % colors.length];
+}
+
 export function CommunityAvatar({
   name,
   size,
-  colorIndex = 0,
 }: {
   name: string;
   size: number;
-  colorIndex?: number;
 }) {
-  const colors = tokens.v2.communityAvatars;
   return (
     <View
       style={[
@@ -176,7 +185,7 @@ export function CommunityAvatar({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: colors[colorIndex % colors.length],
+          backgroundColor: communityAvatarColor(name),
         },
       ]}
     >
@@ -218,6 +227,10 @@ export function CommunityBadge({
         tone === 'urgent' && styles.communityUrgent,
         tone === 'outline' && styles.communityOutline,
         roomy && styles.communityBadgeRoomy,
+        // 테두리 1px도 안쪽 여백에 넣어 글자 위치를 시안과 같게 둔다.
+        tone === 'outline' && {
+          paddingHorizontal: (roomy ? 9 : 7) - outlineWidth,
+        },
       ]}
     >
       {icon && <CommunityIcon name={icon} color={color} size={16} />}
@@ -231,6 +244,30 @@ export function CommunityBadge({
         {label}
       </Text>
     </View>
+  );
+}
+
+// 휴게소 분류 칩: 고른 칩은 먹색, 나머지는 흰 바탕에 1.5px 테두리(시안 12·12-B).
+export function CommunityChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.chip, selected && styles.chipSelected]}
+    >
+      <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -266,6 +303,8 @@ export function CommunityCafeLogo({
     </View>
   );
 }
+
+const outlineWidth = 1;
 
 export const socialStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -319,13 +358,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 22,
     height: 46,
-    borderBottomColor: tokens.border,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginHorizontal: -tokens.space.page,
+    paddingHorizontal: tokens.space.page,
+  },
+  segmentLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 1,
+    backgroundColor: tokens.border,
   },
   segmentItem: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottomWidth: 2,
+    // 위아래 3px을 같이 비워 글자를 줄 전체 높이의 가운데에 둔다.
+    paddingTop: 3,
+    borderBottomWidth: 3,
     borderBottomColor: 'transparent',
   },
   segmentActive: {
@@ -334,10 +383,31 @@ const styles = StyleSheet.create({
   segmentText: {
     color: tokens.textFaint,
     fontSize: 16,
+    lineHeight: 23.2,
     fontWeight: '700',
     letterSpacing: -0.18,
   },
   segmentActiveText: { color: tokens.text },
+  chip: {
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    borderColor: tokens.border,
+    backgroundColor: tokens.white,
+    // 테두리 1.5px을 더해 글자가 칩 끝에서 15px 떨어진다.
+    paddingHorizontal: 13.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipSelected: { backgroundColor: tokens.text, borderColor: tokens.text },
+  chipLabel: {
+    color: tokens.textSecondary,
+    fontFamily: tokens.fontSemibold,
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  chipLabelSelected: { color: tokens.white },
   communityAvatar: { alignItems: 'center', justifyContent: 'center' },
   communityAvatarLabel: {
     color: tokens.white,
@@ -368,7 +438,7 @@ const styles = StyleSheet.create({
   },
   communityPositive: { backgroundColor: tokens.greenLight },
   communityUrgent: { backgroundColor: tokens.errorBg },
-  communityOutline: { borderWidth: 1, borderColor: tokens.border },
+  communityOutline: { borderWidth: outlineWidth, borderColor: tokens.border },
   communityBadgeLabel: {
     fontSize: 12,
     lineHeight: 17.4,

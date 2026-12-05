@@ -40,6 +40,7 @@ const shapes = {
   star: '<path d="M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.2 1.3-6.6-4.9-4.6 6.6-.8z"></path>',
 } as const;
 
+// 시안의 아이콘 선 굵기(24 기준 2)와 같게 그린다.
 export default function CommunityIcon({
   name,
   size,
@@ -58,7 +59,7 @@ export default function CommunityIcon({
         filled ? color : 'none'
       }" stroke="${
         filled ? 'none' : color
-      }" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${
+      }" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${
         shapes[name]
       }</svg>`}
     />

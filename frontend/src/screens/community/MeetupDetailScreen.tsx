@@ -10,10 +10,11 @@ import {
   View,
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
+import Svg, { Circle } from 'react-native-svg';
 import { api, useResource } from '../../app/api';
 import { ApiError, getApiBaseUrl } from '../../api/client';
 import { useConfigStore } from '../../store/configStore';
-import type { Meetup, MeetupMessage } from '../../app/domain';
+import type { MeetupMessage } from '../../app/domain';
 import {
   Board,
   Button,
@@ -26,7 +27,6 @@ import {
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useSessionStore } from '../../store/sessionStore';
 import {
-  Avatar,
   CommunityAvatar,
   CommunityBadge,
   CommunityCafeLogo,
@@ -34,11 +34,17 @@ import {
   socialStyles as s,
 } from './SocialParts';
 import CommunityIcon from './CommunityIcon';
-import { meetupDate, readableError, relativeTime } from './socialModel';
+import {
+  meetupDate,
+  meetupEnd,
+  readableError,
+  relativeTime,
+  type MeetupView,
+} from './socialModel';
 import { useSavedMeetup } from './useSavedMeetup';
 import { requestCommunityLogin } from './communityLogin';
 
-type HostedMeetup = Meetup & { hostId?: string };
+type HostedMeetup = MeetupView;
 
 function compareMessageIds(left: string, right: string): number {
   return left.length - right.length || left.localeCompare(right);
@@ -385,6 +391,10 @@ export default function MeetupDetailScreen({
     : 0;
   const alreadyStarted = meetup ? !(Date.parse(meetup.startsAt) > now) : false;
   const schedule = meetup ? meetupDate(meetup.startsAt, now) : null;
+  const ending = meetup ? meetupEnd(meetup.startsAt, meetup.endsAt) : null;
+  const scheduleNote =
+    [ending?.duration, meetup?.note?.trim()].filter(Boolean).join(' · ') ||
+    '모임 시간에 맞춰 도착해 주세요.';
   const rankLabel = alreadyStarted
     ? '시작된 모임'
     : remaining === 0
@@ -463,6 +473,7 @@ export default function MeetupDetailScreen({
             </Pressable>
             <Button
               style={styles.action}
+              textStyle={styles.actionLabel}
               label={actionLabel}
               onPress={isHost ? confirmRemove : join}
               loading={busy === 'join'}
@@ -488,7 +499,12 @@ export default function MeetupDetailScreen({
         >
           <CommunityIcon name="chevron-left" size={24} />
         </Pressable>
-        <Text accessibilityRole="header" style={styles.headerTitle}>
+        {/* 가운데 제목이 뒤로 가기 버튼을 덮어도 누름은 버튼으로 가게 한다. */}
+        <Text
+          accessibilityRole="header"
+          pointerEvents="none"
+          style={styles.headerTitle}
+        >
           모임
         </Text>
         <View style={styles.headerActions}>
@@ -542,24 +558,31 @@ export default function MeetupDetailScreen({
             </View>
             <Text style={styles.title}>{meetup.title}</Text>
             <View style={styles.host}>
-              <CommunityAvatar
-                name={meetup.hostNickname}
-                size={28}
-                colorIndex={1}
-              />
-              <Text style={styles.hostName}>{meetup.hostNickname}</Text>
+              <CommunityAvatar name={meetup.hostNickname} size={28} />
+              <Text numberOfLines={1} style={styles.hostName}>
+                {meetup.hostNickname}
+              </Text>
               <CommunityBadge label="모임장" tone="neutral" />
+              {!!meetup.createdAt && (
+                <>
+                  <Text style={styles.hostDot}>·</Text>
+                  <Text style={styles.hostTime}>
+                    {relativeTime(meetup.createdAt)}
+                  </Text>
+                </>
+              )}
             </View>
             <Board style={styles.info}>
-              <View style={styles.schedule}>
-                <Text style={styles.boardDate}>{schedule.day}</Text>
+              <Text style={styles.boardDate}>{schedule.day}</Text>
+              <View style={styles.boardTimes}>
                 <Text style={styles.boardTime}>{schedule.time}</Text>
-                <Text style={styles.boardSubtitle}>
-                  모임 시간에 맞춰 도착해 주세요.
-                </Text>
+                {!!ending && (
+                  <Text style={styles.boardEnd}>{`– ${ending.time}`}</Text>
+                )}
               </View>
+              <Text style={styles.boardNote}>{scheduleNote}</Text>
               <View style={styles.boardDivider} />
-              <View style={styles.boardPlace}>
+              <View style={[styles.boardPlace, styles.boardPlaceRow]}>
                 <Pressable
                   accessibilityRole={meetup.cafeId ? 'button' : undefined}
                   accessibilityLabel={
@@ -614,24 +637,19 @@ export default function MeetupDetailScreen({
             <View style={styles.peopleHeader}>
               <Text style={styles.peopleTitle}>
                 참여자{' '}
-                <Text style={styles.peopleCount}>
-                  {meetup.memberCount}/{meetup.capacity}
-                </Text>
+                <Text style={styles.peopleCount}>{meetup.memberCount}</Text>
+                <Text style={styles.peopleCapacity}>/{meetup.capacity}</Text>
               </Text>
-              <Text style={s.muted}>
+              <Text style={styles.peopleLeft}>
                 {remaining > 0
                   ? `${remaining}자리 남았어요`
                   : '모집이 완료됐어요'}
               </Text>
             </View>
             <View style={styles.people}>
-              {(meetup.members ?? []).map((member, index) => (
+              {(meetup.members ?? []).map(member => (
                 <View style={styles.person} key={member.id}>
-                  <CommunityAvatar
-                    name={member.nickname}
-                    size={52}
-                    colorIndex={[1, 0, 2, 3][index % 4]}
-                  />
+                  <CommunityAvatar name={member.nickname} size={52} />
                   <Text numberOfLines={1} style={styles.personName}>
                     {member.nickname}
                   </Text>
@@ -640,6 +658,23 @@ export default function MeetupDetailScreen({
               {Array.from({ length: Math.min(4, remaining) }, (_, index) => (
                 <View style={styles.person} key={`empty-${index}`}>
                   <View style={styles.emptySeat}>
+                    {/* 시안의 점선(2px, 4 그리고 3 간격)을 그대로 그린다. */}
+                    <Svg
+                      width={52}
+                      height={52}
+                      style={StyleSheet.absoluteFill}
+                      pointerEvents="none"
+                    >
+                      <Circle
+                        cx={26}
+                        cy={26}
+                        r={25}
+                        fill="none"
+                        stroke={tokens.textFaint}
+                        strokeWidth={2}
+                        strokeDasharray="4 3"
+                      />
+                    </Svg>
                     <CommunityIcon
                       name="plus"
                       size={20}
@@ -665,7 +700,7 @@ export default function MeetupDetailScreen({
                 <Text style={styles.chatTitle}>
                   모임 대화{chatAvailable ? ` ${allMessages.length}` : ''}
                 </Text>
-                <Text numberOfLines={1} style={s.muted}>
+                <Text numberOfLines={1} style={styles.chatPreview}>
                   {chatAvailable
                     ? latest
                       ? `${latest.authorNickname} · ${latest.text}`
@@ -698,7 +733,7 @@ export default function MeetupDetailScreen({
                   )}
                 {allMessages.map(message => (
                   <View style={[s.row, styles.chat]} key={message.id}>
-                    <Avatar name={message.authorNickname} size={26} />
+                    <CommunityAvatar name={message.authorNickname} size={26} />
                     <View style={s.grow}>
                       <View style={s.row}>
                         <Text style={[s.tiny, s.grow]}>
@@ -745,7 +780,7 @@ export default function MeetupDetailScreen({
                 size={16}
                 color={tokens.muted}
               />
-              <Text style={[s.muted, s.grow]}>
+              <Text style={[styles.safetyText, s.grow]}>
                 처음 만나는 사람과는 카페처럼 사람이 많은 곳에서 만나요. 불편한
                 일이 있으면 신고해 주세요.
               </Text>
@@ -768,14 +803,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: tokens.space.card,
+    paddingLeft: tokens.space.card,
+    // 시안: 더보기 아이콘이 오른쪽 끝에서 21px 안쪽.
+    paddingRight: 21,
   },
   headerTitle: {
     position: 'absolute',
-    width: '100%',
+    left: 0,
+    right: 0,
     textAlign: 'center',
     fontSize: 17,
+    lineHeight: 24.65,
     fontWeight: '700',
+    letterSpacing: -0.18,
     color: tokens.text,
   },
   headerActions: {
@@ -795,6 +835,7 @@ const styles = StyleSheet.create({
     fontFamily: tokens.fontExtrabold,
     letterSpacing: -0.55,
   },
+  // 시안: 아바타 → 이름 8, 이름 → 모임장 6, 모임장 → · → 시간 8.
   host: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -806,19 +847,41 @@ const styles = StyleSheet.create({
     fontFamily: tokens.fontExtrabold,
     fontSize: 15,
     lineHeight: 21.75,
+    letterSpacing: -0.18,
+    marginRight: -2,
+    flexShrink: 1,
   },
+  hostDot: {
+    color: tokens.textFaint,
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  hostTime: {
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+  },
+  // 시안 가격판 높이 189.75: 위 15, 날짜, 6, 시각, 6, 안내, 15, 선, 11, 장소, 아래 17.
   info: {
-    padding: tokens.space.board,
+    paddingTop: 15,
+    paddingBottom: 17,
+    paddingHorizontal: tokens.space.board,
     borderRadius: tokens.radius.board,
-    gap: 14,
-    minHeight: 190,
+    gap: 0,
   },
-  schedule: { gap: tokens.space.xs },
   boardDate: {
     color: tokens.onDarkMuted,
     fontSize: 13,
     lineHeight: 18.85,
+    letterSpacing: -0.18,
     fontFamily: tokens.fontSemibold,
+  },
+  boardTimes: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    marginTop: 6,
   },
   boardTime: {
     color: tokens.deal,
@@ -828,26 +891,47 @@ const styles = StyleSheet.create({
     fontFamily: tokens.fontNumbersStrong,
     includeFontPadding: false,
   },
+  // 끝나는 시각은 흰 글자 60%로 시작 시각과 글자 바닥선을 맞춘다.
+  boardEnd: {
+    color: tokens.onDarkMuted,
+    fontSize: 26,
+    lineHeight: 23.92,
+    letterSpacing: 0.26,
+    fontFamily: tokens.fontNumbersStrong,
+    includeFontPadding: false,
+    marginLeft: tokens.space.wide,
+    marginBottom: 1,
+  },
+  boardNote: {
+    color: tokens.onDarkStrong,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    marginTop: 6,
+  },
   boardSubtitle: {
     color: tokens.v2.onBoardSubtle,
     fontSize: 13,
     lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
   boardDivider: {
     height: 1,
     backgroundColor: tokens.v2.whiteAlpha,
-    marginTop: tokens.space.xs,
+    marginTop: 15,
   },
   boardPlace: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.compact,
   },
+  boardPlaceRow: { marginTop: 11 },
   placeName: {
     color: tokens.white,
     fontSize: 15,
     fontWeight: '700',
     lineHeight: 21.75,
+    letterSpacing: -0.18,
   },
   directions: {
     flexDirection: 'row',
@@ -864,7 +948,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 18.85,
+    letterSpacing: -0.26,
   },
+  // 흰 화면 위의 흰 안내 띠(시안에 테두리 없음). 가격판과 10, 소개 글과 16 띄운다.
   coffee: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -872,10 +958,16 @@ const styles = StyleSheet.create({
     minHeight: 49,
     paddingHorizontal: tokens.space.card,
     borderRadius: tokens.radius.control,
-    borderColor: tokens.border,
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: tokens.white,
+    marginTop: -2,
+    marginBottom: 4,
   },
-  coffeeLabel: { color: tokens.textSecondary, fontSize: 14, lineHeight: 21 },
+  coffeeLabel: {
+    color: tokens.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
+    letterSpacing: -0.18,
+  },
   description: {
     color: tokens.text,
     fontSize: 15,
@@ -884,20 +976,33 @@ const styles = StyleSheet.create({
   },
   peopleHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'space-between',
-    marginTop: tokens.space.compact,
+    marginTop: tokens.space.md,
   },
   peopleTitle: {
     color: tokens.text,
     fontSize: 18,
     fontFamily: tokens.fontExtrabold,
     lineHeight: 24.3,
+    letterSpacing: -0.36,
   },
   peopleCount: {
     color: tokens.text,
     fontSize: 20,
     fontFamily: tokens.fontNumbers,
+    letterSpacing: 0,
+  },
+  peopleCapacity: {
+    color: tokens.muted,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+  },
+  peopleLeft: {
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
   people: {
     flexDirection: 'row',
@@ -905,44 +1010,51 @@ const styles = StyleSheet.create({
     gap: tokens.space.card,
     alignItems: 'center',
   },
-  person: { width: 52, alignItems: 'center', gap: tokens.space.xs },
+  person: { width: 52, alignItems: 'center', gap: 5 },
   personName: {
     fontFamily: tokens.fontSemibold,
     color: tokens.text,
     fontSize: 12,
     lineHeight: 17.4,
+    letterSpacing: -0.18,
   },
   emptyName: {
     fontFamily: tokens.fontSemibold,
     color: tokens.textFaint,
     fontSize: 12,
     lineHeight: 17.4,
+    letterSpacing: -0.18,
   },
   emptySeat: {
     width: 52,
     height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: tokens.textFaint,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // 시안의 흰 카드(테두리 없음). 참여자 이름 줄과 21 띄운다.
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.compact,
-    minHeight: 69,
-    padding: tokens.space.card,
+    minHeight: 68.6,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: 14,
     borderRadius: tokens.radius.card,
-    borderColor: tokens.border,
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: tokens.white,
+    marginTop: 9,
   },
   chatTitle: {
     color: tokens.text,
     fontSize: 15,
     fontWeight: '700',
     lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  chatPreview: {
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
   chat: { alignItems: 'flex-start' },
   bubble: {
@@ -953,15 +1065,22 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: tokens.card,
   },
-  safety: { gap: 6, alignItems: 'flex-start' },
+  safety: { gap: 6, alignItems: 'flex-start', marginTop: 2 },
+  safetyText: {
+    color: tokens.muted,
+    fontSize: 12,
+    lineHeight: 16.8,
+    letterSpacing: -0.18,
+  },
+  // 시안: 위쪽 1px 연한 선(#EFEAE2) 아래 12px 띄우고 버튼을 둔다.
   bottom: {
     flexDirection: 'row',
     gap: tokens.space.compact,
     paddingHorizontal: tokens.space.page,
     paddingVertical: tokens.space.md,
     backgroundColor: tokens.white,
-    borderTopColor: tokens.border,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.card,
+    borderTopWidth: 1,
   },
   save: {
     width: tokens.size.action,
@@ -979,4 +1098,5 @@ const styles = StyleSheet.create({
     minHeight: tokens.size.action,
     borderRadius: tokens.radius.control,
   },
+  actionLabel: { lineHeight: 24.65, letterSpacing: -0.34 },
 });

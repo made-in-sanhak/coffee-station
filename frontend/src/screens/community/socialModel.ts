@@ -1,3 +1,14 @@
+import type { Meetup } from '../../app/domain';
+
+// TODO(백엔드 협의): 모임 응답에 작성 시각(createdAt), 끝나는 시각(endsAt), 모임장 안내(note)가 아직 없습니다.
+// 지금은 모의 데이터에만 있고, 실제 응답에 없으면 화면에서 그 부분을 숨기거나 기본 안내를 보여 줍니다.
+export type MeetupView = Meetup & {
+  hostId?: string;
+  createdAt?: string;
+  endsAt?: string;
+  note?: string;
+};
+
 export interface MeetupDraft {
   cafeId?: string;
   title: string;
@@ -141,5 +152,23 @@ export function meetupDate(value: string, now: number) {
       : meetupMonthDay.format(date),
     day: today ? `오늘 (${weekday})` : meetupDateLabel.format(date),
     time: meetupClock.format(date),
+  };
+}
+
+// 끝나는 시각이 있으면 '17:00'과 '3시간'처럼 보여 줄 값을 만든다. 없거나 시작보다 이르면 null.
+export function meetupEnd(startsAt: string, endsAt?: string) {
+  const start = Date.parse(startsAt);
+  const end = endsAt ? Date.parse(endsAt) : NaN;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return null;
+  }
+  const minutes = Math.round((end - start) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return {
+    time: meetupClock.format(end),
+    duration: [hours ? `${hours}시간` : '', rest ? `${rest}분` : '']
+      .filter(Boolean)
+      .join(' '),
   };
 }

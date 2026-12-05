@@ -344,6 +344,59 @@ test('joined meetup conversation receives another members new message and stops 
   }
 });
 
+test('meetup detail shows the end time and posting time only when the response has them', async () => {
+  jest.mocked(native.secureGet).mockResolvedValue(null);
+  const meetup = {
+    id: 'meetup-1',
+    title: '함께 공부',
+    description: '각자 집중해요.',
+    placeName: '동네 카페',
+    startsAt: '2099-01-02T05:00:00Z',
+    capacity: 4,
+    memberCount: 2,
+    joined: false,
+    category: '카공',
+    hostNickname: '모임장',
+    members: [],
+  };
+  const props = {
+    navigation: { navigate: jest.fn(), goBack: jest.fn(), isFocused: () => true },
+    route: { params: { meetupId: 'meetup-1' } },
+  } as unknown as React.ComponentProps<typeof MeetupDetailScreen>;
+  const show = async () => {
+    const queryClient = new QueryClient();
+    let tree!: Renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = Renderer.create(
+        <QueryClientProvider client={queryClient}>
+          <MeetupDetailScreen {...props} />
+        </QueryClientProvider>,
+      );
+    });
+    const text = rendered(tree);
+    await act(() => tree.unmount());
+    queryClient.clear();
+    return text;
+  };
+
+  mockResources['/api/meetups/meetup-1'] = meetup;
+  const plain = await show();
+  expect(plain).toContain('모임 시간에 맞춰 도착해 주세요.');
+  expect(plain).not.toContain('– ');
+  expect(plain).not.toContain('분 전');
+
+  mockResources['/api/meetups/meetup-1'] = {
+    ...meetup,
+    endsAt: '2099-01-02T08:00:00Z',
+    note: '중간에 와도 괜찮아요',
+    createdAt: new Date(Date.now() - 10 * 60000).toISOString(),
+  };
+  const detailed = await show();
+  expect(detailed).toContain('– 17:00');
+  expect(detailed).toContain('3시간 · 중간에 와도 괜찮아요');
+  expect(detailed).toContain('10분 전');
+});
+
 test('the meetup host confirms cancellation before the server is changed', async () => {
   useSessionStore.setState({
     accessToken: 'test-session',

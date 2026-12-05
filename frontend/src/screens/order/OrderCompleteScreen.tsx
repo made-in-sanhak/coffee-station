@@ -1,22 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
-import { Bell, Check, ChevronRight, Coffee, MessageSquare } from 'lucide-react-native';
+import { Linking, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { Bell, Check, ChevronRight, CupSoda, Pencil, Route } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import {
-  Button,
   Board,
-  Card,
+  Button,
   Empty,
   Screen,
-  formatDate,
   formatMoney,
   tokens,
 } from '../../app/ui';
 import type { Cafe, Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { DetailRow, P, Row, Txt, s } from '../owner/ownerUi';
 import { canCancelOrder, paymentDestination } from './orderFlow';
-import { orderStyles } from './OrderParts';
+import { InfoRow, OText, OrderButton, formatOrderTime, orderStyles } from './OrderParts';
+
+const STAGES = ['결제 완료', '주문 수락', '제조 중', '픽업 대기'];
 
 export default function OrderCompleteScreen({
   navigation,
@@ -94,158 +95,190 @@ export default function OrderCompleteScreen({
       : o.status === 'READY'
       ? 3
       : 4;
+  const paidAt = formatOrderTime(o.paidAt);
   return (
-    <Screen
-      navigation={navigation}
-      header={false}
-      headerTone="dark"
-      contentStyle={styles.content}
-      footer={<View style={orderStyles.footer}>
-        <Row>
-          <Button label="주문 취소" variant="outline"
-            disabled={!!o.cancellationPending || !canCancelOrder(o.status)}
-            loading={busy} onPress={cancel} style={[orderStyles.outlineButton, styles.cancelButton]} textStyle={styles.darkText} />
-          <Button label="매장 가는 길" onPress={directions} style={styles.directionsButton} />
-        </Row>
-        <Txt size={13} color={P.muted} style={s.mutedCenter}>주문 취소는 매장이 수락하기 전까지만 돼요</Txt>
-      </View>}
-    >
-      <View style={styles.darkHero}>
-        <Row>
-          <View style={styles.check}><Check size={16} color={tokens.ink} /></View>
-          <Txt size={17} bold color={tokens.white}>
-          결제가 완료됐어요
-          </Txt>
-        </Row>
-        <Txt size={14} color={tokens.onDarkStrong}>
-          {o.cancellationPending
-            ? '환불 처리 결과를 확인하고 있어요'
-            : `${o.cafeName}에서 `}
-          {!o.cancellationPending &&
-            (current === 1
-              ? '주문을 확인하고 있어요'
-              : current === 2
-              ? '제조하고 있어요'
-              : current === 3
-              ? '픽업을 기다리고 있어요'
-              : '픽업을 완료했어요')}
-        </Txt>
-      <Board style={styles.pickupBoard}>
-        <Txt size={13} color={tokens.onDarkMuted}>
-          픽업 번호
-        </Txt>
-        {o.pickupCode ? (
-          <View accessible accessibilityLabel={'픽업 번호 ' + o.pickupCode} style={styles.pickupNumber}>
-            {[...o.pickupCode].map((digit, index) => (
-              <View key={index} style={styles.digitTile}>
-                <Txt size={63} color={tokens.deal} style={styles.digits}>{digit}</Txt>
+    // 머리는 가격판과 같은 짙은 초록이라 상태 표시줄 뒤까지 같은 색으로 칠한다.
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle="light-content" />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <View style={styles.hero}>
+          <View style={styles.titleRow}>
+            <View style={styles.check}><Check size={16} color={tokens.ink} strokeWidth={3} /></View>
+            <OText size={17} weight={800} color={tokens.white} lineHeight={24.65}>
+              결제가 완료됐어요
+            </OText>
+          </View>
+          <OText size={14} color={tokens.v2.onBoardSubtle} lineHeight={20.3} style={styles.status}>
+            {o.cancellationPending
+              ? '환불 처리 결과를 확인하고 있어요'
+              : `${o.cafeName}에서 `}
+            {!o.cancellationPending &&
+              (current === 1
+                ? '주문을 확인하고 있어요'
+                : current === 2
+                ? '제조하고 있어요'
+                : current === 3
+                ? '픽업을 기다리고 있어요'
+                : '픽업을 완료했어요')}
+          </OText>
+          <Board style={styles.pickupBoard}>
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <LinearGradient id="pickup-sheen" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={tokens.white} stopOpacity={0.06} />
+                    <Stop offset="0.4" stopColor={tokens.white} stopOpacity={0} />
+                  </LinearGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill="url(#pickup-sheen)" />
+              </Svg>
+            </View>
+            <OText size={13} weight={600} color={tokens.onDarkMuted} lineHeight={18.85} align="center">
+              픽업 번호
+            </OText>
+            {o.pickupCode ? (
+              <View accessible accessibilityLabel={'픽업 번호 ' + o.pickupCode} style={styles.pickupNumber}>
+                {[...o.pickupCode].map((digit, index) => (
+                  <View key={index} style={styles.digitTile}>
+                    <OText digits={800} size={68.64} color={tokens.deal} lineHeight={78} align="center" adjust>
+                      {digit}
+                    </OText>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <OText size={22} weight={800} color={tokens.deal} align="center" style={styles.pickupWaiting}>
+                발급 대기
+              </OText>
+            )}
+            <OText size={13} color={tokens.v2.onBoardSubtle} lineHeight={18.85} align="center">
+              카운터에서 이 번호를 보여 주세요
+            </OText>
+          </Board>
+        </View>
+        <View style={styles.sheet}>
+          <View style={styles.progress}>
+            {STAGES.map((label, index) => (
+              <View key={label} style={styles.stage}>
+                <View style={styles.bar}>
+                  {index < current && <View style={[styles.barFill, styles.barDone]} />}
+                  {index === current && <View style={[styles.barFill, styles.barCurrent]} />}
+                </View>
+                <OText
+                  size={12}
+                  weight={700}
+                  lineHeight={17.4}
+                  align="center"
+                  color={index < current ? tokens.green : index === current ? tokens.ink : tokens.textFaint}
+                >
+                  {label}
+                </OText>
               </View>
             ))}
           </View>
-        ) : <Txt size={22} bold color={tokens.deal}>발급 대기</Txt>}
-        <Txt size={13} color={tokens.onDarkStrong}>
-          카운터에서 이 번호를 보여 주세요
-        </Txt>
-      </Board>
-      </View>
-      <View style={styles.progress}>
-          <View style={styles.progressRail} />
-          <Row style={styles.progressSteps}>
-            {['결제 완료', '주문 수락', '제조 중', '픽업 대기'].map(
-              (label, index) => (
-                <View key={label} style={styles.stage}>
-                  <View
-                    style={[styles.stageDot, index < current && styles.stageDone, index === current && styles.stageCurrent]}
-                  >
-                    {index < current && <Check size={14} color={tokens.white} />}
-                  </View>
-                  <Txt
-                    size={12}
-                    bold={index <= current}
-                    color={index <= current ? P.text : P.muted}
-                  >
-                    {label}
-                  </Txt>
-                </View>
-              ),
-            )}
-          </Row>
-      </View>
-      {current === 1 && <Row style={styles.pickupNotice}>
-        <Bell size={18} color={tokens.textSecondary} />
-        <Txt size={14} color={tokens.textSecondary}>매장이 주문을 받으면 알림으로 알려 드려요</Txt>
-      </Row>}
-      <Card>
-        <View style={{ gap: 8 }}>
-          <DetailRow label="메뉴">
-            {o.menuName} × {o.quantity}
-          </DetailRow>
-          <DetailRow label="결제">
-            카카오페이 · {formatMoney(o.total)}
-          </DetailRow>
-          <DetailRow label="결제 일시">
-            {o.paidAt
-              ? formatDate(o.paidAt, {
-                  year: 'numeric',
-                  month: '2-digit',
-                  day: '2-digit',
-                  weekday: 'short',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: false,
-                })
-              : '서버 확인 중'}
-          </DetailRow>
-        </View>
-      </Card>
-      <Card>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: o.status !== 'PICKED_UP' }}
-          disabled={o.status !== 'PICKED_UP'} onPress={() => navigation.navigate('ReviewWrite', { cafeId: o.cafeId })}>
-          <Row>
-            <View style={styles.featureIcon}><MessageSquare size={18} color={tokens.green} /></View>
-            <View style={s.grow}>
-              <Txt size={15} bold>픽업하고 리뷰 남기기</Txt>
-              <Txt size={13} color={tokens.muted}>음료를 받은 뒤 카페와 메뉴에 대한 리뷰를 쓸 수 있어요</Txt>
+          {current === 1 && (
+            <View style={[orderStyles.card, styles.notice]}>
+              <Bell size={18} color={tokens.textSecondary} />
+              <OText size={14} color={tokens.textSecondary} lineHeight={21} style={styles.grow}>
+                매장이 주문을 받으면 알림으로 알려 드려요
+              </OText>
             </View>
-            <ChevronRight size={18} color={tokens.muted} />
-          </Row>
-        </Pressable>
-        {o.status === 'PICKED_UP' && <Pressable accessibilityRole="button"
-          onPress={() => navigation.navigate('Caffeine', { orderId: o.id, menuName: o.menuName, quantity: o.quantity })}>
-          <Row>
-            <View style={styles.featureIcon}><Coffee size={18} color={tokens.green} /></View>
-            <Txt size={15} bold style={s.grow}>마신 양 기록하기</Txt>
-            <ChevronRight size={18} color={tokens.muted} />
-          </Row>
-        </Pressable>}
-      </Card>
-      {error && (
-        <Txt size={12} color={P.red}>
-          {error}
-        </Txt>
-      )}
-    </Screen>
+          )}
+          <View style={[orderStyles.card, styles.details]}>
+            <InfoRow label="메뉴">
+              {o.menuName} × {o.quantity}
+            </InfoRow>
+            <InfoRow label="결제" style={styles.detailRow}>
+              카카오페이 · {formatMoney(o.total)}
+            </InfoRow>
+            <InfoRow label="결제 일시" style={styles.detailRow}>
+              {paidAt ?? '서버 확인 중'}
+            </InfoRow>
+          </View>
+          <View style={[orderStyles.card, styles.next]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: o.status !== 'PICKED_UP' }}
+              disabled={o.status !== 'PICKED_UP'}
+              onPress={() => navigation.navigate('ReviewWrite', { cafeId: o.cafeId })}
+              style={styles.nextRow}
+            >
+              <View style={styles.featureIcon}><Pencil size={18} color={tokens.amberInk} /></View>
+              <View style={styles.grow}>
+                <OText size={15} weight={700} lineHeight={21.75}>픽업하고 리뷰 남기기</OText>
+                <OText size={13} color={tokens.muted} lineHeight={18.85}>
+                  {'음료를 받은 뒤 리뷰를 쓸 수 있고, 마신 양은\n카페인 기록에서 남겨요'}
+                </OText>
+              </View>
+              <ChevronRight size={18} color={tokens.ink} />
+            </Pressable>
+            {o.status === 'PICKED_UP' && <Pressable
+              accessibilityRole="button"
+              onPress={() => navigation.navigate('Caffeine', { orderId: o.id, menuName: o.menuName, quantity: o.quantity })}
+              style={[styles.nextRow, styles.nextDivider]}
+            >
+              <View style={[styles.featureIcon, styles.caffeineIcon]}><CupSoda size={18} color={tokens.green} /></View>
+              <OText size={15} weight={700} style={styles.grow}>마신 양 기록하기</OText>
+              <ChevronRight size={18} color={tokens.ink} />
+            </Pressable>}
+          </View>
+          {error && (
+            <OText size={12} color={tokens.errorInk} style={styles.error}>
+              {error}
+            </OText>
+          )}
+        </View>
+      </ScrollView>
+      <SafeAreaView edges={['bottom']} style={styles.footerArea}>
+        <View style={orderStyles.footer}>
+          <View style={styles.actions}>
+            <OrderButton label="주문 취소" tone="outline"
+              disabled={!!o.cancellationPending || !canCancelOrder(o.status)}
+              loading={busy} onPress={cancel} style={styles.cancelButton} />
+            <OrderButton label="매장 가는 길" tone="green" onPress={directions} style={styles.grow}
+              icon={Route} />
+          </View>
+          <OText size={13} color={tokens.muted} lineHeight={18.85} align="center" style={styles.caption}>
+            주문 취소는 매장이 수락하기 전까지만 돼요
+          </OText>
+        </View>
+      </SafeAreaView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 0, gap: tokens.space.card },
-  darkHero: { marginHorizontal: -tokens.space.page, backgroundColor: tokens.ink, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.card, gap: tokens.space.md },
-  check: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.deal },
-  pickupBoard: { alignItems: 'center', paddingVertical: tokens.space.card, gap: tokens.space.md },
-  pickupNumber: { flexDirection: 'row', alignSelf: 'stretch', justifyContent: 'center', gap: tokens.space.xs },
-  digitTile: { flex: 1, maxWidth: 55, height: 87, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.boardDigit },
-  digits: { fontFamily: tokens.fontNumbersStrong, lineHeight: 72, fontVariant: ['tabular-nums'] },
-  progress: { position: 'relative', paddingVertical: tokens.space.sm },
-  progressRail: { position: 'absolute', top: 20, left: '12%', right: '12%', height: 2, backgroundColor: tokens.line },
-  progressSteps: { justifyContent: 'space-between', alignItems: 'flex-start', gap: 0 },
-  stage: { flex: 1, alignItems: 'center', gap: tokens.space.sm },
-  stageDot: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: tokens.line, backgroundColor: tokens.white, alignItems: 'center', justifyContent: 'center' },
-  stageDone: { borderColor: tokens.green, backgroundColor: tokens.green },
-  stageCurrent: { borderWidth: 7, borderColor: tokens.deal },
-  pickupNotice: { backgroundColor: tokens.surfaceTint, minHeight: 44, borderRadius: tokens.radius.control, paddingHorizontal: tokens.space.card },
-  featureIcon: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.greenLight },
-  cancelButton: { flex: 1 },
-  darkText: { color: tokens.ink },
-  directionsButton: { flex: 1.6, minHeight: tokens.size.action, borderRadius: tokens.radius.control },
+  screen: { flex: 1, backgroundColor: tokens.board },
+  scroll: { flex: 1 },
+  scrollContent: { flexGrow: 1 },
+  grow: { flex: 1 },
+  hero: { paddingHorizontal: tokens.space.page, paddingTop: 14, paddingBottom: 26 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.sm },
+  check: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.deal },
+  status: { marginTop: tokens.space.sm },
+  pickupBoard: { marginTop: tokens.space.page, paddingTop: 19, paddingBottom: 19, gap: 0, backgroundColor: tokens.boardDark },
+  pickupNumber: { flexDirection: 'row', justifyContent: 'center', gap: 3, marginTop: 13, marginBottom: 19 },
+  digitTile: { flex: 1, maxWidth: 48, height: 78, borderRadius: 6, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: tokens.boardDigit },
+  pickupWaiting: { marginVertical: tokens.space.page },
+  sheet: { flexGrow: 1, paddingHorizontal: tokens.space.page, paddingTop: tokens.space.wide, paddingBottom: tokens.space.wide, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: tokens.bg },
+  progress: { flexDirection: 'row', gap: tokens.space.xs },
+  stage: { flex: 1, gap: 7 },
+  bar: { height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: tokens.line },
+  barFill: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  barDone: { right: 0, backgroundColor: tokens.green },
+  // 지금 단계는 60%만 노랗게 채워 진행 중임을 보여 준다.
+  barCurrent: { width: '60%', backgroundColor: tokens.deal },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.compact, minHeight: 49, marginTop: 17, paddingHorizontal: tokens.space.card, paddingVertical: 14, borderRadius: tokens.radius.control },
+  details: { marginTop: tokens.space.md, paddingHorizontal: tokens.space.board, paddingVertical: tokens.space.page },
+  detailRow: { marginTop: 14 },
+  next: { marginTop: tokens.space.compact, paddingHorizontal: tokens.space.card },
+  nextRow: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md, minHeight: 87, paddingVertical: tokens.space.md },
+  nextDivider: { minHeight: 64, borderTopWidth: 1, borderTopColor: tokens.surfaceTint },
+  featureIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.dealSoft },
+  caffeineIcon: { backgroundColor: tokens.greenLight },
+  error: { marginTop: tokens.space.md },
+  footerArea: { backgroundColor: tokens.bg },
+  actions: { flexDirection: 'row', gap: tokens.space.compact },
+  cancelButton: { width: 120, paddingHorizontal: 0 },
+  caption: { marginTop: 5 },
 });

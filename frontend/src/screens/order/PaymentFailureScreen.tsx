@@ -1,16 +1,29 @@
 import React, { useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { CircleAlert, CircleCheck, X } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
-import { Button, Card, Empty, Screen, formatMoney, tokens } from '../../app/ui';
+import { Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Deal, Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { DetailRow, Row, Txt, s } from '../owner/ownerUi';
 import { beginPayment, paymentDeadline, paymentDestination } from './orderFlow';
 import { saveLastOrder } from './lastOrder';
 import { useSessionStore } from '../../store/sessionStore';
-import { OrderAmount, OrderTimer, orderStyles } from './OrderParts';
+import {
+  InfoRow,
+  OText,
+  OrderAmount,
+  OrderButton,
+  OrderHeader,
+  OrderTimer,
+  orderStyles,
+} from './OrderParts';
+
+const STOP_REASONS = [
+  '카카오톡 결제창에서 닫기를 눌렀을 때',
+  '카카오페이 잔액이나 카드 한도가 모자랄 때',
+  '결제 인증 시간(약 15분)이 지났을 때',
+];
 
 export default function PaymentFailureScreen({
   navigation,
@@ -88,6 +101,8 @@ export default function PaymentFailureScreen({
     }
   }
   const status = order.data?.status;
+  // 서버가 확인한 결과만 초록 안내로 보여 준다. 돈이 빠져나가지 않았다는 말은 서버가 그렇게
+  // 알려 주는 값이 없어 쓰지 않는다.
   const resultMessage = order.data?.cancellationPending
     ? null
     : status === 'CANCELLED'
@@ -95,22 +110,25 @@ export default function PaymentFailureScreen({
     : status === 'FAILED' && !order.data?.paidAt
     ? '결제가 승인되지 않았어요.'
     : null;
+  const shownOrderId = order.data?.id ?? orderId;
   return (
     <Screen
       navigation={navigation}
       header={false}
-      contentStyle={styles.content}
+      scroll={false}
+      contentStyle={styles.frame}
       footer={<View style={orderStyles.footer}>
-        <Button
+        <OrderButton
           testID="payment-retry"
+          tone="kakao"
           label={order.data ? '다시 결제하기 · ' + formatMoney(order.data.total) : '다시 결제하기'}
-          variant="kakao" style={orderStyles.kakaoButton} textStyle={orderStyles.kakaoLabel}
           disabled={!order.data || !!order.error || !account || busy || !!order.data.cancellationPending}
-          loading={busy} onPress={retry}
+          loading={busy}
+          onPress={retry}
         />
-        <Button
+        <OrderButton
           label="주문서로 돌아가기"
-          variant="quiet"
+          tone="quiet"
           disabled={busy}
           onPress={async () => {
             if (working.current) return;
@@ -151,65 +169,77 @@ export default function PaymentFailureScreen({
         />
       </View>}
     >
-      <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={() => navigation.goBack()} style={styles.close} hitSlop={8}>
-        <X size={24} color={tokens.ink} />
-      </Pressable>
-      <View style={styles.hero}>
+      <OrderHeader onClose={() => navigation.goBack()} />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View style={styles.icon}>
           <CircleAlert size={32} color={tokens.sale} />
         </View>
-        <Txt size={28} bold style={styles.title}>
+        <OText size={28} weight={800} lineHeight={35.84} tracking={-0.84} style={styles.title}>
           {'결제가 완료되지\n않았어요'}
-        </Txt>
-      </View>
-      {resultMessage ? (
-          <Row style={styles.notice}>
-            <CircleCheck size={20} color={tokens.green} />
-            <Txt size={14} bold color={tokens.green} style={s.grow}>
+        </OText>
+        {resultMessage ? (
+          <View style={[styles.notice, styles.confirmed]}>
+            <CircleCheck size={20} color={tokens.order.noticeInk} />
+            <OText size={14} weight={600} color={tokens.order.noticeInk} lineHeight={21} style={styles.grow}>
               {resultMessage}
-            </Txt>
-          </Row>
-        ) : <Txt size={14} color={tokens.textSecondary}>
-          {order.data?.cancellationPending ? '환불 처리 결과를 확인하고 있어요.' : reason ?? '카카오페이 결제 상태를 확인해 주세요.'}
-        </Txt>}
-      <View style={styles.reasons}>
-        <Txt size={18} bold>이럴 때 결제가 멈춰요</Txt>
-        {[
-          '카카오톡 결제창에서 닫기를 눌렀을 때',
-          '카카오페이 잔액이나 카드 한도가 모자랄 때',
-          '결제 인증 시간(약 15분)이 지났을 때',
-        ].map(label => (
-          <Row key={label}>
-            <View style={styles.reasonIcon}><X size={16} color={tokens.textSecondary} /></View>
-            <Txt size={15} color={tokens.textSecondary} style={s.grow}>{label}</Txt>
-          </Row>
-        ))}
-      </View>
-      <Card style={styles.amount}>
-        <OrderAmount label="결제할 금액" amount={order.data?.total} />
-        <View style={orderStyles.shadowlessLine} />
-        <DetailRow label="주문번호">{order.data?.id ?? orderId ?? '주문 생성 전'}</DetailRow>
-        {order.data?.status === 'PENDING_PAYMENT' ? (
-          <OrderTimer endsAt={paymentDeadline(order.data.createdAt)} label="결제 인증 제한 시간" />
-        ) : deal.data && Date.parse(deal.data.endsAt) > Date.now() ? (
-          <OrderTimer endsAt={deal.data.endsAt} label="타임딜 남은 시간" />
-        ) : null}
-      </Card>
-      {(error || order.error) && (
-        <Empty message={error ?? order.error!} onRetry={order.reload} />
-      )}
+            </OText>
+          </View>
+        ) : (
+          <View style={[styles.notice, orderStyles.card]}>
+            <CircleAlert size={20} color={tokens.textSecondary} />
+            <OText size={14} color={tokens.textSecondary} lineHeight={21} style={styles.grow}>
+              {order.data?.cancellationPending ? '환불 처리 결과를 확인하고 있어요.' : reason ?? '카카오페이 결제 상태를 확인해 주세요.'}
+            </OText>
+          </View>
+        )}
+        <OText size={18} weight={800} lineHeight={24.3} tracking={-0.36} style={styles.reasonsTitle}>
+          이럴 때 결제가 멈춰요
+        </OText>
+        <View style={styles.reasons}>
+          {STOP_REASONS.map(label => (
+            <View key={label} style={styles.reason}>
+              <View style={styles.reasonIcon}><X size={16} color={tokens.textSecondary} /></View>
+              <OText size={15} color={tokens.textSecondary} lineHeight={21.75} style={styles.grow}>{label}</OText>
+            </View>
+          ))}
+        </View>
+        <View style={[orderStyles.card, styles.amount]}>
+          <OrderAmount label="결제할 금액" amount={order.data?.total} />
+          <InfoRow label="주문번호" digits={!!shownOrderId} style={styles.orderRow}>
+            {shownOrderId ?? '주문 생성 전'}
+          </InfoRow>
+          {order.data?.status === 'PENDING_PAYMENT' ? (
+            <View style={styles.timer}>
+              <OrderTimer endsAt={paymentDeadline(order.data.createdAt)} label="결제 인증 제한 시간" />
+            </View>
+          ) : deal.data && Date.parse(deal.data.endsAt) > Date.now() ? (
+            <View style={styles.timer}>
+              <OrderTimer endsAt={deal.data.endsAt} label="타임딜 남은 시간" />
+            </View>
+          ) : null}
+        </View>
+        {(error || order.error) && (
+          <Empty message={error ?? order.error!} onRetry={order.reload} />
+        )}
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: tokens.space.wide },
-  close: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
-  hero: { gap: tokens.space.md },
+  frame: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: tokens.space.page, paddingTop: tokens.space.sm, paddingBottom: tokens.space.wide },
+  grow: { flex: 1 },
   icon: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center', borderRadius: 30, backgroundColor: tokens.errorBg },
-  title: { fontFamily: tokens.fontExtrabold, lineHeight: 36 },
-  notice: { minHeight: 70, padding: tokens.space.card, borderRadius: tokens.radius.control, alignItems: 'flex-start', backgroundColor: tokens.greenLight },
-  reasons: { gap: tokens.space.compact },
+  title: { marginTop: 15 },
+  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space.compact, minHeight: 70, marginTop: 17, paddingHorizontal: tokens.space.card, paddingVertical: 15, borderRadius: tokens.radius.control },
+  confirmed: { backgroundColor: tokens.greenLight },
+  reasonsTitle: { marginTop: 27 },
+  reasons: { marginTop: tokens.space.md, gap: tokens.space.compact },
+  reason: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.compact },
   reasonIcon: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.surfaceTint },
-  amount: { padding: tokens.space.board, gap: tokens.space.md },
+  amount: { marginTop: tokens.space.wide, paddingHorizontal: tokens.space.board, paddingVertical: tokens.space.card },
+  orderRow: { marginTop: 13 },
+  timer: { marginTop: tokens.space.board },
 });

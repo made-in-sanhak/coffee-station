@@ -5,6 +5,7 @@ import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
+import { env } from '../../utils/env';
 import CalendarScreen from './CalendarScreen';
 
 const mockUseResource = jest.fn();
@@ -249,4 +250,30 @@ test('cached server purchases from the personal store cannot leak into an anonym
   expect(JSON.stringify(tree.toJSON())).not.toContain('다른 계정 카페');
   expect(statValues(tree)['이번 달 지출']).toBe('0원');
   await act(() => tree.unmount());
+});
+
+test('real calendar shows coupons as unavailable and leaves the coupon query disabled', async () => {
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = false;
+  useSessionStore.setState({
+    user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
+  });
+  mockUseResource.mockClear().mockReturnValue({ data: undefined, error: null });
+  let tree: Renderer.ReactTestRenderer | undefined;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />,
+      );
+    });
+    expect(mockUseResource.mock.calls.some(([path, , enabled]) =>
+      path === '/api/coupons' && enabled !== false,
+    )).toBe(false);
+    expect(JSON.stringify(tree!.toJSON())).toContain('쿠폰 서비스는 준비 중이에요.');
+    const shortcut = tree!.root.findAllByProps({ testID: 'calendar-coupon-shortcut' })[0];
+    expect(shortcut.props.disabled).toBe(true);
+  } finally {
+    env.useMockApi = originalMockMode;
+    await act(() => tree?.unmount());
+  }
 });

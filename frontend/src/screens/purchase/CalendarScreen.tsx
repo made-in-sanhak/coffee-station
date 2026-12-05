@@ -42,6 +42,7 @@ import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
+import { env } from '../../utils/env';
 import { rewardStyles as s } from '../receipt/RewardStyles';
 import {
   averagePerCup,
@@ -83,6 +84,7 @@ export default function CalendarScreen({
   const today = koreanDateKey(now);
   const user = useSessionStore(state => state.user);
   const preview = useRewardPreview();
+  const mockMode = env.useMockApi;
   const [tab, setTab] = useState<'purchase' | 'caffeine'>('purchase');
   const mockPurchased = useMockRewards(state => state.purchased);
   const mockIntakes = useMockCaffeine(state => state.items);
@@ -108,7 +110,12 @@ export default function CalendarScreen({
     undefined,
     !!user,
   );
-  const coupons = useResource<Coupon[]>('/api/coupons', undefined, !!user);
+  // TODO(백엔드 협의): 실제 쿠폰 조회 API가 준비되면 연결해요.
+  const coupons = useResource<Coupon[]>(
+    '/api/coupons',
+    undefined,
+    mockMode && !!user,
+  );
   const purchases = useMemo(
     () =>
       [
@@ -168,9 +175,11 @@ export default function CalendarScreen({
       ? '확인 필요'
       : `${availableCoupons}장`;
   const couponTitle =
-    couponCountLabel === '확인 필요'
-      ? '사용 가능 쿠폰 확인 필요'
-      : `쿠폰 ${couponCountLabel} 사용 가능`;
+    !mockMode
+      ? '쿠폰 서비스는 준비 중이에요.'
+      : couponCountLabel === '확인 필요'
+        ? '사용 가능 쿠폰 확인 필요'
+        : `쿠폰 ${couponCountLabel} 사용 가능`;
   const progress = preview
     ? mockPurchased.length
       ? 0
@@ -179,7 +188,9 @@ export default function CalendarScreen({
     ? receiptCouponProgress(statistics.data)
     : undefined;
   const couponSummary =
-    !user && !preview
+    !mockMode
+      ? '쿠폰 서비스가 열리면 이곳에서 확인할 수 있어요.'
+      : !user && !preview
       ? '로그인하면 영수증 인증으로 쿠폰을 받아요 · 눌러서 쿠폰 보기'
       : progress === undefined
       ? '눌러서 쿠폰 보기'
@@ -638,7 +649,8 @@ export default function CalendarScreen({
             )}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}`}
+              accessibilityLabel={mockMode ? `쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}` : couponTitle}
+              disabled={!mockMode}
               testID="calendar-coupon-shortcut"
               onPress={() => navigation.navigate('Coupons')}
               style={({ pressed }) => [

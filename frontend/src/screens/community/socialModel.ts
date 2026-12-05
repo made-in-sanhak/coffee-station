@@ -96,3 +96,50 @@ export function relativeTime(value: string) {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}시간 전`;
   return `${Math.floor(minutes / 1440)}일 전`;
 }
+
+const meetupDayKey = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+});
+const meetupWeekday = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  weekday: 'short',
+});
+const meetupDateLabel = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+});
+const meetupMonthDay = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'numeric',
+  day: 'numeric',
+});
+const meetupClock = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+export function meetupDate(value: string, now: number) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    return { today: false, shortDay: '미정', day: '날짜 미등록', time: '–' };
+  }
+  const today = meetupDayKey.format(date) === meetupDayKey.format(now);
+  const weekday = meetupWeekday.format(date);
+  return {
+    today,
+    shortDay: today
+      ? '오늘'
+      : Math.abs(date.getTime() - now) < 7 * 86400000
+      ? weekday
+      : meetupMonthDay.format(date),
+    day: today ? `오늘 (${weekday})` : meetupDateLabel.format(date),
+    time: meetupClock.format(date),
+  };
+}

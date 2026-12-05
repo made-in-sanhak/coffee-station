@@ -11,6 +11,7 @@ import { api, useResource } from '../../app/api';
 import type { Coordinate, Meetup, Review } from '../../app/domain';
 import { native } from '../../app/native';
 import {
+  Board,
   Button,
   Card,
   Chip,
@@ -18,21 +19,26 @@ import {
   Field,
   Notice,
   Screen,
-  formatDate,
   tokens,
 } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useSessionStore } from '../../store/sessionStore';
+import { env } from '../../utils/env';
 import {
-  Avatar,
-  Badge,
+  mockAuthenticatedReviewId,
+  mockCommunityNews,
+  mockPhotoReviewId,
+} from '../../api/mocks/community';
+import {
+  CommunityAvatar,
+  CommunityBadge,
+  CommunityCafeLogo,
   CommunitySegment,
-  PageTitle,
-  SocialIcon,
   SocialText as Text,
   socialStyles as s,
 } from './SocialParts';
-import { readableError, relativeTime } from './socialModel';
+import CommunityIcon from './CommunityIcon';
+import { meetupDate, readableError, relativeTime } from './socialModel';
 import ReviewPhotos from './ReviewPhotos';
 import { requestCommunityLogin } from './communityLogin';
 
@@ -58,6 +64,7 @@ export default function CommunityScreen({
   const [locating, setLocating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bookmarks, setBookmarks] = useState<string[]>([]);
   const [reviewUpdates, setReviewUpdates] = useState<Record<string, Review>>(
     {},
   );
@@ -85,6 +92,8 @@ export default function CommunityScreen({
     },
     tab === 'meetups',
   );
+  const { reload: reloadReviews } = reviews;
+  const { reload: reloadMeetups } = meetups;
 
   useEffect(() => {
     if (cafeId) setTab('reviews');
@@ -100,8 +109,8 @@ export default function CommunityScreen({
   useEffect(() => {
     const refresh = () => {
       setNow(Date.now());
-      if (tab === 'meetups') meetups.reload();
-      else reviews.reload();
+      if (tab === 'meetups') reloadMeetups();
+      else reloadReviews();
     };
     const unsubscribe = navigation.addListener?.('focus', refresh);
     const timer = setInterval(() => {
@@ -111,11 +120,12 @@ export default function CommunityScreen({
       unsubscribe?.();
       clearInterval(timer);
     };
-  }, [navigation, tab, meetups.reload, reviews.reload]);
+  }, [navigation, tab, reloadMeetups, reloadReviews]);
   useEffect(() => {
     setMeetupUpdates({});
     setReviewUpdates({});
     setError(null);
+    setBookmarks([]);
   }, [account]);
   const like = async (review: Review) => {
     if (!token) {
@@ -209,55 +219,91 @@ export default function CommunityScreen({
   };
   const resource = tab === 'reviews' ? reviews : meetups;
   const meetupItems = meetups.data ?? [];
+  const preview = env.useMockApi && !token;
+  const heading = cafeId
+    ? `${route.params?.cafeName ?? '매장'} 리뷰`
+    : '휴게소';
+  const writeLabel = tab === 'reviews' ? '리뷰 쓰기' : '모임 만들기';
+  const toggleBookmark = (id: string) => {
+    if (!preview) {
+      // TODO(백엔드 협의): 이야기 저장 API.
+      setError('이야기 저장 기능을 준비 중이에요.');
+      return;
+    }
+    setBookmarks(current =>
+      current.includes(id)
+        ? current.filter(item => item !== id)
+        : [...current, id],
+    );
+  };
 
   return (
     <Screen
       navigation={navigation}
       tab="community"
+      header={false}
       scroll={false}
       contentStyle={styles.content}
-    >
-      <View style={styles.body}>
-        <PageTitle
-          title={cafeId ? `${route.params?.cafeName ?? '매장'} 리뷰` : '휴게소'}
-          subtitle={
-            tab === 'reviews'
-              ? '커피 이야기 잠깐 쉬어 가요'
-              : '동네 사람들과 카페에서 만나요'
-          }
-        />
-        {!cafeId && (
-          <CommunitySegment
-            active={tab}
-            onChange={value => {
-              setTab(value);
-              setError(null);
-            }}
+      floating={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={writeLabel}
+          onPress={write}
+          style={styles.fab}
+        >
+          <CommunityIcon
+            name={tab === 'reviews' ? 'pencil' : 'plus'}
+            color={tokens.white}
+            size={20}
           />
-        )}
-        {tab === 'meetups' && (
-          <>
-            <View style={[s.row, styles.locationRow]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="모임 지역 검색"
-                onPress={() => setEditingPlace(value => !value)}
-                style={s.row}
-              >
-                <SocialIcon name="groupPin" />
-                <Text style={s.title}>{placeQuery || '지역 전체'}</Text>
-                <SocialIcon name="down" />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="모임 정렬 변경"
-                onPress={() => setNewestFirst(value => !value)}
-              >
-                <Text style={s.muted}>
-                  {newestFirst ? '최신순' : '빠른 일정순'}
-                </Text>
-              </Pressable>
-            </View>
+          <Text style={styles.fabText}>{writeLabel}</Text>
+        </Pressable>
+      }
+    >
+      <View style={styles.header}>
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={[s.grow, styles.heading]}
+        >
+          {heading}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            tab === 'meetups' ? '모임 지역 검색' : '지역 검색'
+          }
+          hitSlop={8}
+          onPress={() =>
+            tab === 'meetups'
+              ? setEditingPlace(value => !value)
+              : navigation.navigate('PlaceSearch')
+          }
+        >
+          <CommunityIcon name="search" color={tokens.textSecondary} size={22} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="알림"
+          hitSlop={8}
+          onPress={() => navigation.navigate('Notification')}
+        >
+          <CommunityIcon name="bell" color={tokens.textSecondary} size={22} />
+          {preview && <View style={styles.alertDot} pointerEvents="none" />}
+        </Pressable>
+      </View>
+      {!cafeId && (
+        <CommunitySegment
+          active={tab}
+          onChange={value => {
+            setTab(value);
+            setError(null);
+          }}
+        />
+      )}
+      {tab === 'meetups' && (
+        <View style={styles.location}>
+          <View style={[s.row, styles.locationRow]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="내 주변 1km"
@@ -266,185 +312,297 @@ export default function CommunityScreen({
               onPress={toggleNearby}
               style={[styles.nearby, nearby && styles.nearbySelected]}
             >
-              {locating && (
+              {locating ? (
                 <ActivityIndicator color={tokens.green} size="small" />
+              ) : (
+                <CommunityIcon
+                  name="map-pin"
+                  color={tokens.textSecondary}
+                  size={16}
+                />
               )}
-              <Text style={nearby ? styles.nearbyLabel : s.muted}>
-                내 주변 1km{locating ? ' · 위치 확인 중' : ''}
+              <Text style={styles.locationLabel}>
+                {locating
+                  ? '위치 확인 중'
+                  : nearby
+                  ? '내 주변 1km'
+                  : placeQuery || '지역 전체'}
               </Text>
-            </Pressable>
-            {!!nearby && (
-              <Text style={s.tiny}>
-                선택한 카페의 위치가 확인되는 모임만 표시합니다.
-              </Text>
-            )}
-            {editingPlace && (
-              <Field
-                label="지역 또는 카페"
-                value={placeQuery}
-                onChangeText={setPlaceQuery}
-                placeholder="동네나 카페 이름으로 검색"
-                returnKeyType="search"
+              <CommunityIcon
+                name="chevron-down"
+                color={tokens.textSecondary}
+                size={16}
               />
-            )}
-          </>
-        )}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.filterScroller}
-          contentContainerStyle={styles.filters}
-        >
-          {(tab === 'reviews'
-            ? ['전체', '리뷰', '신메뉴', '질문']
-            : ['전체', '카공', '브런치', '커피 투어', '번개']
-          ).map(label => (
-            <Chip
-              key={label}
-              label={label}
-              selected={
-                (tab === 'reviews' ? reviewCategory : meetupCategory) === label
-              }
-              onPress={() =>
-                tab === 'reviews'
-                  ? setReviewCategory(label)
-                  : setMeetupCategory(label)
-              }
-            />
-          ))}
-        </ScrollView>
-        {error && <Notice>{error}</Notice>}
-        <ScrollView
-          style={styles.list}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {tab === 'reviews' && (
+            </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="신메뉴와 이벤트 소식 보기"
-              onPress={() => navigation.navigate('Events')}
-              style={styles.news}
+              accessibilityLabel="모임 정렬 변경"
+              onPress={() => setNewestFirst(value => !value)}
+              style={s.row}
             >
-              <SocialIcon name="news" />
+              <Text style={styles.sortLabel}>
+                {newestFirst ? '최신순' : '빠른 일정순'}
+              </Text>
+              <CommunityIcon
+                name="chevron-down"
+                color={tokens.textSecondary}
+                size={16}
+              />
+            </Pressable>
+          </View>
+          {!!nearby && (
+            <Text style={s.tiny}>
+              선택한 카페의 위치가 확인되는 모임만 표시합니다.
+            </Text>
+          )}
+          {editingPlace && (
+            <Field
+              label="지역 또는 카페"
+              value={placeQuery}
+              onChangeText={setPlaceQuery}
+              placeholder="동네나 카페 이름으로 검색"
+              returnKeyType="search"
+            />
+          )}
+        </View>
+      )}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filterScroller}
+        contentContainerStyle={styles.filters}
+      >
+        {(tab === 'reviews'
+          ? ['전체', '리뷰', '신메뉴', '질문']
+          : ['전체', '카공', '브런치', '커피 투어', '번개']
+        ).map(label => (
+          <Chip
+            key={label}
+            label={label}
+            style={styles.chip}
+            selected={
+              (tab === 'reviews' ? reviewCategory : meetupCategory) === label
+            }
+            onPress={() =>
+              tab === 'reviews'
+                ? setReviewCategory(label)
+                : setMeetupCategory(label)
+            }
+          />
+        ))}
+      </ScrollView>
+      {error && <Notice>{error}</Notice>}
+      <ScrollView
+        style={s.grow}
+        contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {tab === 'reviews' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="신메뉴와 이벤트 소식 보기"
+            onPress={() => navigation.navigate('Events')}
+          >
+            <Board style={styles.news}>
+              <View style={styles.newsIcon}>
+                <CommunityIcon name="sparkles" size={20} color={tokens.deal} />
+              </View>
               <View style={s.grow}>
-                <Text style={styles.newsTitle}>신메뉴·이벤트 소식</Text>
-                <Text style={styles.newsSubtitle}>
-                  새로운 커피 소식을 모아보세요
+                <Text style={styles.newsTitle}>
+                  {preview ? mockCommunityNews.title : '신메뉴·이벤트 소식'}
+                </Text>
+                <Text style={styles.newsSubtitle} numberOfLines={2}>
+                  {preview
+                    ? mockCommunityNews.description
+                    : '새로운 커피 소식을 모아보세요'}
                 </Text>
               </View>
-              <SocialIcon name="chevron" />
-            </Pressable>
-          )}
-          {resource.loading && (
-            <View style={styles.loading}>
-              <ActivityIndicator color={tokens.green} />
-              <Text style={s.muted}>불러오는 중입니다.</Text>
-            </View>
-          )}
-          {resource.error && (
-            <Empty message={resource.error} onRetry={resource.reload} />
-          )}
-          {!resource.loading &&
-            !resource.error &&
-            resource.data?.length === 0 && (
-              <Empty
-                message={
-                  tab === 'reviews'
-                    ? '아직 등록된 글이 없습니다. 첫 커피 이야기를 남겨 보세요.'
-                    : '조건에 맞는 모임이 없습니다. 모임을 만들어 보세요.'
-                }
-                onRetry={resource.reload}
+              <CommunityIcon
+                name="chevron-right"
+                size={18}
+                color={tokens.white}
               />
-            )}
-          {tab === 'reviews' &&
-            (reviews.data ?? []).map(original => {
-              const review = { ...original, ...reviewUpdates[original.id] };
-              return (
-                <Card key={review.id} style={styles.review}>
+            </Board>
+          </Pressable>
+        )}
+        {resource.loading && (
+          <View style={styles.loading}>
+            <ActivityIndicator color={tokens.green} />
+            <Text style={s.muted}>불러오는 중입니다.</Text>
+          </View>
+        )}
+        {resource.error && (
+          <Empty message={resource.error} onRetry={resource.reload} />
+        )}
+        {!resource.loading &&
+          !resource.error &&
+          resource.data?.length === 0 && (
+            <Empty
+              message={
+                tab === 'reviews'
+                  ? '아직 등록된 글이 없습니다. 첫 커피 이야기를 남겨 보세요.'
+                  : '조건에 맞는 모임이 없습니다. 모임을 만들어 보세요.'
+              }
+              onRetry={resource.reload}
+            />
+          )}
+        {tab === 'reviews' &&
+          (reviews.data ?? []).map((original, index) => {
+            const review = { ...original, ...reviewUpdates[original.id] };
+            const open = () =>
+              navigation.navigate('ReviewDetail', { reviewId: review.id });
+            const saved = bookmarks.includes(review.id);
+            return (
+              <Card key={review.id} style={styles.review}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${review.authorNickname}님의 글 보기`}
+                  onPress={open}
+                  style={styles.reviewContent}
+                >
+                  <View style={s.row}>
+                    <CommunityAvatar
+                      name={review.authorNickname}
+                      size={36}
+                      colorIndex={index}
+                    />
+                    <View style={s.grow}>
+                      <View style={[s.row, styles.author]}>
+                        <Text style={styles.authorName}>
+                          {review.authorNickname}
+                        </Text>
+                        {review.verified && (
+                          <CommunityBadge label="구매 인증" icon="receipt" />
+                        )}
+                        {preview && review.id === mockAuthenticatedReviewId && (
+                          <CommunityBadge
+                            label="구매 인증 예시"
+                            icon="receipt"
+                          />
+                        )}
+                      </View>
+                      <Text style={s.muted}>
+                        {relativeTime(review.createdAt)}
+                      </Text>
+                    </View>
+                    <CommunityIcon name="ellipsis" size={20} />
+                  </View>
+                  <View style={styles.cafe}>
+                    <CommunityCafeLogo name={review.cafeName} compact />
+                    <Text numberOfLines={1} style={[styles.cafeName, s.grow]}>
+                      {review.cafeName}
+                    </Text>
+                    <View style={styles.stars}>
+                      {[1, 2, 3, 4, 5].map(value => (
+                        <CommunityIcon
+                          key={value}
+                          name="star"
+                          size={13}
+                          color={
+                            review.rating >= value ? tokens.deal : tokens.border
+                          }
+                        />
+                      ))}
+                    </View>
+                  </View>
+                  <Text style={styles.reviewText}>{review.text}</Text>
+                  <ReviewPhotos
+                    paths={review.imageUrls}
+                    feed
+                    sample={preview && review.id === mockPhotoReviewId}
+                  />
+                </Pressable>
+                <View style={styles.socialActions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`${review.authorNickname}님의 글 보기`}
-                    onPress={() =>
-                      navigation.navigate('ReviewDetail', {
-                        reviewId: review.id,
-                      })
-                    }
-                    style={styles.reviewContent}
+                    accessibilityLabel={`${review.authorNickname}님의 글 좋아요 ${review.likes}개`}
+                    accessibilityState={{
+                      selected: review.liked,
+                      disabled: !!busy,
+                    }}
+                    onPress={() => like(review)}
+                    disabled={!!busy}
+                    style={styles.metric}
                   >
-                    <View style={s.row}>
-                      <Avatar name={review.authorNickname} />
-                      <View style={s.grow}>
-                        <View style={s.row}>
-                          <Text style={s.title}>{review.authorNickname}</Text>
-                          {review.verified && <Badge label="영수증 인증" />}
-                        </View>
-                        <Text style={s.tiny}>
-                          {relativeTime(review.createdAt)}
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={styles.cafe}>
-                      <SocialIcon name="pin" />
-                      <Text style={[styles.cafeName, s.grow]}>
-                        {review.cafeName}
-                      </Text>
-                      <View style={styles.stars}>
-                        {[1, 2, 3, 4, 5].map(value => (
-                          <SocialIcon
-                            key={value}
-                            name={review.rating >= value ? 'star' : 'starEmpty'}
-                          />
-                        ))}
-                      </View>
-                    </View>
-                    <Text style={s.body}>{review.text}</Text>
-                    <ReviewPhotos paths={review.imageUrls} />
+                    <CommunityIcon
+                      name="heart"
+                      size={18}
+                      color={review.liked ? tokens.green : tokens.textSecondary}
+                    />
+                    <Text
+                      style={[styles.metricText, review.liked && styles.liked]}
+                    >
+                      {review.likes}
+                    </Text>
                   </Pressable>
-                  <View style={[s.row, styles.socialActions]}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${review.authorNickname}님의 글 좋아요 ${review.likes}개`}
-                      accessibilityState={{
-                        selected: review.liked,
-                        disabled: !!busy,
-                      }}
-                      onPress={() => like(review)}
-                      disabled={!!busy}
-                      style={s.row}
-                    >
-                      <SocialIcon name="heart" />
-                      <Text style={[s.muted, review.liked && styles.liked]}>
-                        {review.likes}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`댓글 ${review.commentCount}개 보기`}
-                      onPress={() =>
-                        navigation.navigate('ReviewDetail', {
-                          reviewId: review.id,
-                        })
-                      }
-                      style={s.row}
-                    >
-                      <SocialIcon name="comment" />
-                      <Text style={s.muted}>{review.commentCount}</Text>
-                    </Pressable>
-                  </View>
-                </Card>
-              );
-            })}
-          {tab === 'meetups' &&
-            meetupItems.map(original => {
-              const meetup = meetupUpdates[original.id] ?? original;
-              const started = !(Date.parse(meetup.startsAt) > now);
-              const remaining = Math.max(
-                0,
-                meetup.capacity - meetup.memberCount,
-              );
-              return (
-                <Card key={meetup.id} style={styles.meetup}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`댓글 ${review.commentCount}개 보기`}
+                    onPress={open}
+                    style={styles.metric}
+                  >
+                    <CommunityIcon
+                      name="message-square"
+                      size={18}
+                      color={tokens.textSecondary}
+                    />
+                    <Text style={styles.metricText}>{review.commentCount}</Text>
+                  </Pressable>
+                  <View style={s.grow} />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      saved ? '이야기 저장 취소' : '이야기 저장'
+                    }
+                    accessibilityState={{ selected: saved }}
+                    onPress={() => toggleBookmark(review.id)}
+                    hitSlop={8}
+                  >
+                    <CommunityIcon
+                      name="bookmark"
+                      size={18}
+                      color={saved ? tokens.green : tokens.textSecondary}
+                    />
+                  </Pressable>
+                </View>
+              </Card>
+            );
+          })}
+        {tab === 'meetups' &&
+          meetupItems.map(original => {
+            const meetup = meetupUpdates[original.id] ?? original;
+            const started = !(Date.parse(meetup.startsAt) > now);
+            const remaining = Math.max(0, meetup.capacity - meetup.memberCount);
+            const schedule = meetupDate(meetup.startsAt, now);
+            const members = meetup.members?.length
+              ? meetup.members.slice(0, 3)
+              : [{ id: 'host', nickname: meetup.hostNickname }];
+            return (
+              <Card key={meetup.id} style={styles.meetup}>
+                <View
+                  style={[
+                    styles.meetupDate,
+                    schedule.today && styles.meetupToday,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.meetupDay,
+                      schedule.today && styles.meetupDayToday,
+                    ]}
+                  >
+                    {schedule.shortDay}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.meetupTime,
+                      schedule.today && styles.meetupTimeToday,
+                    ]}
+                  >
+                    {schedule.time}
+                  </Text>
+                </View>
+                <View style={[s.grow, styles.meetupDetails]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${meetup.title} 상세 보기`}
@@ -456,63 +614,55 @@ export default function CommunityScreen({
                     style={styles.meetupText}
                   >
                     <View style={s.row}>
-                      <Badge label={meetup.category} />
-                      <SocialIcon name="clock" />
-                      <Text style={[s.muted, s.grow]}>
-                        {formatDate(meetup.startsAt, {
-                          month: 'numeric',
-                          day: 'numeric',
-                        })}{' '}
-                        {new Date(meetup.startsAt).toLocaleTimeString('ko-KR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          hour12: false,
-                        })}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.status,
-                          remaining <= 1 && remaining > 0 && styles.lastSeat,
-                        ]}
-                      >
-                        {started
-                          ? '시작된 모임'
-                          : remaining === 0
-                          ? '모집 완료'
-                          : remaining === 1
-                          ? '1자리 남음'
-                          : '모집 중'}
-                      </Text>
+                      <CommunityBadge label={meetup.category} tone="neutral" />
+                      <CommunityBadge
+                        label={
+                          started
+                            ? '시작된 모임'
+                            : remaining === 0
+                            ? '모집 완료'
+                            : remaining === 1
+                            ? '1자리 남음'
+                            : '모집 중'
+                        }
+                        tone={
+                          started || remaining === 0
+                            ? 'neutral'
+                            : remaining === 1
+                            ? 'urgent'
+                            : 'positive'
+                        }
+                      />
                     </View>
                     <Text style={styles.meetupTitle}>{meetup.title}</Text>
-                    <View style={s.row}>
-                      <SocialIcon name="pin" />
-                      <Text style={[s.muted, s.grow]}>{meetup.placeName}</Text>
-                      {meetup.distanceMeters !== undefined && (
-                        <Text style={s.tiny}>{meetup.distanceMeters}m</Text>
-                      )}
+                    <View style={styles.metric}>
+                      <CommunityIcon
+                        name="map-pin"
+                        size={16}
+                        color={tokens.muted}
+                      />
+                      <Text style={[s.grow, styles.meetupPlace]}>
+                        {meetup.placeName}
+                        {meetup.distanceMeters !== undefined
+                          ? ` · ${meetup.distanceMeters}m`
+                          : ''}
+                      </Text>
                     </View>
                   </Pressable>
-                  <View style={s.row}>
+                  <View style={[s.row, styles.meetupActions]}>
                     <View style={styles.members}>
-                      {(meetup.members?.length
-                        ? meetup.members.slice(0, 2)
-                        : [{ id: 'host', nickname: meetup.hostNickname }]
-                      ).map((member, index) => (
-                        <View key={member.id} style={styles.member}>
-                          <Avatar
-                            name={member.nickname}
-                            size={26}
-                            green={index === 1}
-                          />
-                        </View>
+                      {members.map((member, index) => (
+                        <CommunityAvatar
+                          key={member.id}
+                          name={member.nickname}
+                          size={26}
+                          colorIndex={index + 1}
+                        />
                       ))}
-                      <View style={styles.memberPlus}>
-                        <SocialIcon name="detailPlus" />
-                      </View>
                     </View>
                     <Text style={[styles.memberCount, s.grow]}>
-                      {meetup.memberCount}/{meetup.capacity}명 참여
+                      {meetup.memberCount}/{meetup.capacity}
+                      <Text style={styles.memberUnit}>명</Text>
                     </Text>
                     <Button
                       label={
@@ -530,162 +680,228 @@ export default function CommunityScreen({
                         ((started || remaining === 0) && !meetup.joined)
                       }
                       loading={busy === `meetup-${meetup.id}`}
+                      variant="soft"
                       style={styles.smallButton}
                       textStyle={styles.smallButtonText}
                     />
                   </View>
-                </Card>
-              );
-            })}
-        </ScrollView>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            tab === 'reviews' ? '커피 리뷰 쓰기' : '모임 만들기'
-          }
-          onPress={write}
-          style={[
-            styles.fab,
-            tab === 'reviews' ? styles.roundFab : styles.wideFab,
-          ]}
-        >
-          <SocialIcon name={tab === 'reviews' ? 'reviewPlus' : 'groupPlus'} />
-          {tab === 'meetups' && <Text style={styles.fabText}>모임 만들기</Text>}
-        </Pressable>
-      </View>
+                </View>
+              </Card>
+            );
+          })}
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 8, paddingBottom: 0 },
-  body: { flex: 1, gap: 14 },
+  content: { paddingTop: 0, paddingBottom: 0, gap: 0 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: tokens.size.header,
+    gap: 14,
+  },
+  heading: {
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 22,
+    lineHeight: 28.6,
+    color: tokens.text,
+    letterSpacing: -0.55,
+  },
+  alertDot: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: tokens.sale,
+  },
+  location: { gap: tokens.space.sm, marginTop: tokens.space.md },
   locationRow: { justifyContent: 'space-between' },
   nearby: {
-    alignSelf: 'flex-start',
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderWidth: 1,
+    minHeight: 32,
+    paddingHorizontal: tokens.space.md,
+    borderWidth: 1.5,
     borderColor: tokens.border,
-    borderRadius: 999,
+    borderRadius: tokens.radius.control,
+    backgroundColor: tokens.white,
   },
   nearbySelected: {
     backgroundColor: tokens.greenLight,
     borderColor: tokens.green,
   },
-  nearbyLabel: { color: tokens.green, fontWeight: '700', fontSize: 12 },
-  filterScroller: { flexGrow: 0, minHeight: 34, maxHeight: 36 },
-  filters: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  list: { flex: 1 },
-  listContent: { gap: 14, paddingBottom: 90 },
-  loading: { padding: 32, alignItems: 'center', gap: 10 },
+  locationLabel: {
+    color: tokens.textSecondary,
+    fontFamily: tokens.fontSemibold,
+    fontSize: 13.5,
+  },
+  sortLabel: { color: tokens.textSecondary, fontSize: 14, fontWeight: '700' },
+  filterScroller: { flexGrow: 0, height: 38, marginVertical: tokens.space.md },
+  filters: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.sm },
+  chip: { height: 38, minHeight: 38, paddingHorizontal: 15 },
+  listContent: { gap: tokens.space.md, paddingBottom: 90 },
+  loading: { padding: 32, alignItems: 'center', gap: tokens.space.compact },
   news: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: tokens.greenLight,
+    minHeight: 71,
+    gap: tokens.space.md,
+    padding: tokens.space.card,
+    borderRadius: tokens.radius.tile,
+  },
+  newsIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: tokens.onDarkLine,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   newsTitle: {
-    color: tokens.green,
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 20,
+    color: tokens.white,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+    lineHeight: 21.75,
   },
   newsSubtitle: {
-    color: tokens.green,
-    opacity: 0.8,
-    fontSize: 12,
-    lineHeight: 17,
+    color: tokens.v2.onBoardSubtle,
+    fontSize: 13,
+    lineHeight: 18.85,
+    marginTop: 2,
   },
   review: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 10,
-    borderRadius: 16,
+    padding: tokens.space.card,
+    borderRadius: tokens.radius.card,
+    gap: tokens.space.md,
+    borderWidth: 0,
   },
-  reviewContent: { gap: 10 },
+  reviewContent: { gap: tokens.space.md },
+  author: { flexWrap: 'wrap', gap: tokens.space.xs },
+  authorName: {
+    color: tokens.text,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+    lineHeight: 21.75,
+  },
   cafe: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: tokens.card,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: tokens.space.sm,
+    backgroundColor: tokens.bg,
+    borderRadius: tokens.space.md,
+    minHeight: 44,
+    paddingHorizontal: tokens.space.md,
   },
   cafeName: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 14,
+    lineHeight: 20.3,
     color: tokens.text,
-    fontWeight: '500',
+    fontWeight: '700',
   },
   stars: { flexDirection: 'row', gap: 1 },
-  socialActions: { gap: 14 },
-  liked: { color: tokens.green, fontWeight: '700' },
-  meetup: { padding: 16, gap: 10, borderRadius: 16 },
-  meetupText: { gap: 10 },
-  meetupTitle: {
+  reviewText: {
     fontSize: 15,
-    fontWeight: '700',
-    lineHeight: 22,
+    lineHeight: 24,
     color: tokens.text,
+    letterSpacing: -0.18,
   },
-  status: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: '700',
-    color: tokens.green,
+  socialActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.card,
   },
-  lastSeat: { color: '#f34a42' },
-  members: { flexDirection: 'row', alignItems: 'center', paddingLeft: 2 },
-  member: {
-    marginLeft: -2,
-    borderWidth: 2,
-    borderColor: tokens.white,
-    borderRadius: 15,
+  metric: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
+  metricText: {
+    color: tokens.textSecondary,
+    fontFamily: tokens.fontSemibold,
+    fontSize: 14,
   },
-  memberPlus: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: tokens.card,
+  liked: { color: tokens.green },
+  meetup: {
+    flexDirection: 'row',
+    padding: tokens.space.card,
+    gap: 14,
+    borderRadius: tokens.radius.card,
+    borderWidth: 0,
+  },
+  meetupDate: {
+    width: 58,
+    minHeight: 63,
+    borderRadius: 14,
+    alignSelf: 'flex-start',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: -2,
+    backgroundColor: tokens.bg,
   },
-  memberCount: {
+  meetupToday: { backgroundColor: tokens.board },
+  meetupDay: { fontSize: 12, fontWeight: '700', color: tokens.text },
+  meetupDayToday: { color: tokens.white },
+  meetupTime: {
     color: tokens.text,
-    fontSize: 12,
+    fontFamily: tokens.fontNumbersStrong,
+    fontSize: 24,
+    lineHeight: 24,
+    includeFontPadding: false,
+  },
+  meetupTimeToday: { color: tokens.deal },
+  meetupDetails: { gap: tokens.space.compact },
+  meetupText: { gap: tokens.space.xs },
+  meetupTitle: {
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 16,
+    lineHeight: 22.4,
+    color: tokens.text,
+    letterSpacing: -0.18,
+  },
+  meetupPlace: { fontSize: 13, lineHeight: 18.85, color: tokens.muted },
+  meetupActions: { flexWrap: 'wrap' },
+  members: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
+  memberCount: {
+    color: tokens.textSecondary,
+    fontFamily: tokens.fontNumbers,
+    fontSize: 16,
+    lineHeight: 18.85,
+  },
+  memberUnit: {
+    color: tokens.textSecondary,
+    fontFamily: tokens.font,
     fontWeight: '700',
-    lineHeight: 17,
+    fontSize: 13,
   },
   smallButton: {
     minHeight: 32,
     borderRadius: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
+    paddingVertical: 0,
+    paddingHorizontal: 11,
   },
-  smallButtonText: { fontSize: 12, lineHeight: 17 },
+  smallButtonText: { fontSize: 13, lineHeight: 18.85, letterSpacing: -0.26 },
   fab: {
     position: 'absolute',
-    bottom: 18,
-    right: 0,
-    backgroundColor: tokens.green,
+    bottom: tokens.space.card,
+    right: tokens.space.page,
+    minHeight: tokens.size.action,
+    borderRadius: tokens.size.action / 2,
+    backgroundColor: tokens.text,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    paddingHorizontal: tokens.space.card,
+    gap: tokens.space.sm,
     elevation: 5,
     shadowColor: tokens.text,
     shadowOpacity: 0.12,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 4 },
   },
-  roundFab: { width: 56, height: 56, borderRadius: 28 },
-  wideFab: { paddingHorizontal: 18, minHeight: 44, borderRadius: 999 },
-  fabText: { fontSize: 14, fontWeight: '700', color: tokens.white },
+  fabText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: tokens.white,
+    letterSpacing: -0.18,
+  },
 });

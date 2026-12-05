@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StatusBar,
@@ -10,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Camera, ChartColumn, Pencil, Store } from 'lucide-react-native';
+import { Camera, ChartColumn, MessageCircle, Pencil, Store } from 'lucide-react-native';
 import { Button, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useOwnerInviteStore } from '../../../store/ownerInviteStore';
@@ -70,91 +71,103 @@ export default function OwnerLoginScreen({
     });
   };
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      <ScrollView contentContainerStyle={styles.main} showsVerticalScrollIndicator={false}>
-        <View style={styles.brand}>
-          <View style={styles.logo}>
-            <Store size={22} color={tokens.ink} strokeWidth={2.5} />
-          </View>
-          <Text style={styles.brandName}>커피 주유소</Text>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>점주 센터</Text>
-          </View>
-        </View>
-        <Text style={styles.headline}>메뉴판 한 장으로{'\n'}우리 매장 가격을 관리해요</Text>
-        <Text style={styles.subtitle}>
-          카카오로 로그인하고 초대 코드를 넣으면{'\n'}커피 주유소 팀이 확인한 매장에 연결돼요.
-        </Text>
-        <View style={styles.board}>
-          <Text style={styles.boardTitle}>점주 연결은 이렇게 해요</Text>
-          {STEPS.map((step, index) => (
-            <View key={step.title} style={styles.step}>
-              <View style={styles.stepNumber}>
-                <Text style={styles.stepNumberText}>{index + 1}</Text>
-              </View>
-              <Text style={styles.stepTitle}>{step.title}</Text>
-              <Text style={styles.stepNote}>{step.note}</Text>
+    // 개발용 코드 칸에 키보드가 올라와도 아래 버튼이 가려지지 않게 화면을 줄입니다.
+    <KeyboardAvoidingView style={styles.keyboard} behavior="padding">
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" />
+        <ScrollView contentContainerStyle={styles.main} showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled">
+          <View style={styles.brand}>
+            <View style={styles.logo}>
+              <Store size={22} color={tokens.ink} strokeWidth={2.5} />
             </View>
-          ))}
-        </View>
-        <View style={styles.features}>
-          {FEATURES.map(({ title, note, Icon }) => (
-            <View key={title} style={styles.feature}>
-              <View style={styles.featureIcon}>
-                <Icon size={20} color={tokens.deal} strokeWidth={2.5} />
-              </View>
-              <View style={styles.grow}>
-                <Text style={styles.featureTitle}>{title}</Text>
-                <Text style={styles.featureNote}>{note}</Text>
-              </View>
+            <Text style={styles.brandName}>커피 주유소</Text>
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>점주 센터</Text>
             </View>
-          ))}
-        </View>
-      </ScrollView>
-      <View style={styles.footer}>
-        {canUseDevelopmentOwner() && <View style={styles.fullWidth}>
-          <Text style={styles.notice}>개발용 점주 코드 · 사진 인증 없이 테스트 매장 연결</Text>
-          <TextInput testID="owner-dev-code" accessibilityLabel="개발용 점주 코드"
-            value={developerCode} onChangeText={value => setDeveloperCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-            autoCapitalize="characters" autoCorrect={false} maxLength={6} secureTextEntry
-            placeholder="개발용 6자리 코드" placeholderTextColor={tokens.onDarkFaint} style={styles.devInput} />
-          <Button testID="owner-dev-login" label="개발용 점주로 시작" variant="soft" disabled={developerCode.length !== 6}
-            loading={busy} onPress={developmentLogin} />
-        </View>}
-        <Button
-          testID="owner-login-kakao"
-          label="카카오로 시작하기"
-          variant="kakao"
-          onPress={startKakao}
-          style={styles.kakao}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="사용자로 로그인"
-          testID="owner-login-user"
-          hitSlop={8}
-          onPress={() =>
-            navigation.canGoBack() ? navigation.goBack() : navigation.replace('Login')
-          }
-        >
-          <Text style={styles.userLogin}>
-            일반 사용자이신가요?{'  '}
-            <Text style={styles.userLoginLink}>사용자로 로그인</Text>
+          </View>
+          <Text style={styles.headline}>메뉴판 한 장으로{'\n'}우리 매장 가격을 관리해요</Text>
+          <Text style={styles.subtitle}>
+            카카오로 로그인하고 초대 코드를 넣으면{'\n'}커피 주유소 팀이 확인한 매장에 연결돼요.
           </Text>
-        </Pressable>
-        <Text style={styles.notice}>
-          점주 계정은 커피 주유소 팀이 확인한 매장에만 연결돼요
-        </Text>
-      </View>
-    </SafeAreaView>
+          <View style={styles.board}>
+            <Text style={styles.boardTitle}>점주 연결은 이렇게 해요</Text>
+            {STEPS.map((step, index) => (
+              <View key={step.title} style={styles.step}>
+                <View style={styles.stepNumber}>
+                  <Text style={styles.stepNumberText}>{index + 1}</Text>
+                </View>
+                <Text style={styles.stepTitle}>{step.title}</Text>
+                <Text style={styles.stepNote}>{step.note}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={styles.features}>
+            {FEATURES.map(({ title, note, Icon }) => (
+              <View key={title} style={styles.feature}>
+                <View style={styles.featureIcon}>
+                  <Icon size={20} color={tokens.deal} strokeWidth={2.5} />
+                </View>
+                <View style={styles.grow}>
+                  <Text style={styles.featureTitle}>{title}</Text>
+                  <Text style={styles.featureNote}>{note}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+        <View style={styles.footer}>
+          {/* 로컬 개발 전용: 기능 목록을 가리지 않게 한 줄로 줄여 카카오 버튼 위에 둡니다. */}
+          {canUseDevelopmentOwner() && <View style={styles.devRow}>
+            <TextInput testID="owner-dev-code" accessibilityLabel="개발용 점주 코드"
+              accessibilityHint="사진 인증 없이 테스트 매장에 연결해요"
+              value={developerCode} onChangeText={value => setDeveloperCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+              autoCapitalize="characters" autoCorrect={false} maxLength={6} secureTextEntry
+              placeholder="개발용 6자리 코드" placeholderTextColor={tokens.onDarkFaint} style={styles.devInput} />
+            <Button testID="owner-dev-login" label="개발용 점주로 시작" variant="soft" disabled={developerCode.length !== 6}
+              loading={busy} onPress={developmentLogin} style={styles.devButton} textStyle={styles.devButtonLabel} />
+          </View>}
+          <Pressable
+            testID="owner-login-kakao"
+            accessibilityRole="button"
+            accessibilityLabel="카카오로 시작하기"
+            onPress={startKakao}
+            style={({ pressed }) => [styles.kakao, pressed && styles.pressed]}
+          >
+            <MessageCircle size={22} color={tokens.kakaoInk} />
+            <Text style={styles.kakaoLabel}>카카오로 시작하기</Text>
+          </Pressable>
+          <View style={styles.links}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="사용자로 로그인"
+              testID="owner-login-user"
+              hitSlop={8}
+              onPress={() =>
+                navigation.canGoBack() ? navigation.goBack() : navigation.replace('Login')
+              }
+            >
+              <Text style={styles.userLogin}>
+                일반 사용자이신가요?{'  '}
+                <Text style={styles.userLoginLink}>사용자로 로그인</Text>
+              </Text>
+            </Pressable>
+            <Text style={styles.notice}>
+              점주 계정은 커피 주유소 팀이 확인한 매장에만 연결돼요
+            </Text>
+          </View>
+        </View>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
-const font = { fontFamily: tokens.font };
+const text = { fontFamily: tokens.font, letterSpacing: -0.18 };
+// 14-0-1 치수: 위 여백 24, 판 위 18·아래 12, 기능 목록은 판 아래 23에서 16 간격.
 const styles = StyleSheet.create({
+  keyboard: { flex: 1, backgroundColor: tokens.ink },
   container: { flex: 1, backgroundColor: tokens.ink },
-  main: { paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 },
+  main: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 },
   grow: { flex: 1 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logo: {
@@ -165,35 +178,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brandName: { ...font, fontSize: 20, fontWeight: '800', color: tokens.white, letterSpacing: -0.6 },
+  brandName: { fontFamily: tokens.fontExtrabold, fontSize: 20, lineHeight: 29, color: tokens.white, letterSpacing: -0.6 },
   badge: {
+    minWidth: 66,
+    alignItems: 'center',
     borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    backgroundColor: tokens.onDarkLine,
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
+    backgroundColor: tokens.v2.whiteAlpha,
   },
-  badgeText: { ...font, fontSize: 12, fontWeight: '700', color: tokens.deal },
+  badgeText: { fontFamily: tokens.font, fontSize: 12, lineHeight: 17, fontWeight: '700', letterSpacing: -0.12, color: tokens.deal },
   headline: {
-    ...font,
+    fontFamily: tokens.fontExtrabold,
     marginTop: 28,
-    fontSize: 30,
-    lineHeight: 40,
-    fontWeight: '800',
+    fontSize: 32,
+    lineHeight: 41,
     color: tokens.white,
-    letterSpacing: -0.9,
+    letterSpacing: -0.96,
   },
-  subtitle: { ...font, marginTop: 14, fontSize: 15, lineHeight: 22, color: tokens.onDarkMuted },
+  subtitle: { ...text, marginTop: 9, fontSize: 15, lineHeight: 21.75, color: tokens.onDarkBody },
   board: {
-    marginTop: 24,
-    padding: 18,
+    marginTop: 28,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 12,
     gap: 10,
     borderRadius: 22,
     borderWidth: 1,
     borderColor: tokens.onDarkLine,
-    backgroundColor: tokens.onDarkFill,
+    backgroundColor: tokens.onDarkPanel,
   },
-  boardTitle: { ...font, fontSize: 13, fontWeight: '600', color: tokens.onDarkMuted, marginBottom: 2 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  boardTitle: { ...text, fontFamily: tokens.fontSemibold, fontSize: 13, lineHeight: 19, color: tokens.onDarkMuted, marginBottom: 1 },
+  step: { minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 12 },
   stepNumber: {
     width: 24,
     height: 24,
@@ -202,10 +218,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepNumberText: { ...font, fontSize: 13, fontWeight: '800', color: tokens.ink },
-  stepTitle: { ...font, flex: 1, fontSize: 15, fontWeight: '700', color: tokens.white },
-  stepNote: { ...font, fontSize: 12, color: tokens.onDarkFaint },
-  features: { marginTop: 22, gap: 16 },
+  stepNumberText: { fontFamily: tokens.fontExtrabold, fontSize: 13, lineHeight: 19, color: tokens.ink },
+  stepTitle: { ...text, flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '700', color: tokens.white },
+  stepNote: { ...text, fontSize: 12, lineHeight: 17, color: tokens.onDarkHint, textAlign: 'right' },
+  features: { marginTop: 23, gap: 16 },
   feature: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   featureIcon: {
     width: 36,
@@ -215,21 +231,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  featureTitle: { ...font, fontSize: 15, fontWeight: '700', color: tokens.white },
-  featureNote: { ...font, marginTop: 2, fontSize: 13, color: tokens.onDarkMuted },
-  footer: { alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
-  fullWidth: { alignSelf: 'stretch' },
+  featureTitle: { ...text, fontSize: 15, lineHeight: 22, fontWeight: '700', color: tokens.white },
+  featureNote: { ...text, fontSize: 13, lineHeight: 19, color: tokens.onDarkMuted },
+  footer: { gap: 14, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12 },
+  devRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   devInput: {
-    ...font,
+    flex: 1,
+    height: 48,
+    fontFamily: tokens.font,
+    fontSize: 15,
     borderWidth: 1,
     borderColor: tokens.onDarkLine,
     borderRadius: 12,
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 0,
     color: tokens.white,
-    marginVertical: 8,
   },
-  kakao: { alignSelf: 'stretch', height: 56, borderRadius: 16 },
-  userLogin: { ...font, fontSize: 14, color: tokens.onDarkMuted },
+  devButton: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 0, borderRadius: 12 },
+  devButtonLabel: { fontSize: 15 },
+  kakao: {
+    minHeight: tokens.size.action,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: tokens.radius.control,
+    backgroundColor: tokens.kakao,
+  },
+  kakaoLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.34, color: tokens.kakaoInk },
+  pressed: { opacity: 0.8 },
+  links: { alignItems: 'center', gap: 8 },
+  userLogin: { ...text, fontSize: 14, lineHeight: 20, color: tokens.onDarkStrong },
   userLoginLink: { fontWeight: '700', color: tokens.white, textDecorationLine: 'underline' },
-  notice: { ...font, fontSize: 11, lineHeight: 16, color: tokens.onDarkFaint, textAlign: 'center' },
+  notice: { ...text, fontSize: 11, lineHeight: 16, color: tokens.onDarkFaint, textAlign: 'center' },
 });

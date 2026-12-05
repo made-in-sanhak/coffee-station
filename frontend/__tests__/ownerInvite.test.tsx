@@ -63,6 +63,11 @@ const digitInputs = (tree: Renderer.ReactTestRenderer) =>
   );
 const hasText = (tree: Renderer.ReactTestRenderer, text: string) =>
   tree.root.findAllByType(Text).some(node => node.props.children === text);
+// 숫자만 다른 글꼴로 감싼 문장(예: '남은 시도 4회')은 안쪽 글자를 이어 붙여 확인합니다.
+const textOf = (node: Renderer.ReactTestInstance): string =>
+  node.children.map(child => (typeof child === 'string' ? child : textOf(child))).join('');
+const hasJoinedText = (tree: Renderer.ReactTestRenderer, text: string) =>
+  tree.root.findAllByType(Text).some(node => textOf(node) === text);
 
 beforeEach(() => {
   mockVerify.mockReset();
@@ -128,7 +133,7 @@ test('confirm stays disabled until six characters, a wrong code shows the error 
   });
   expect(mockVerify).toHaveBeenCalledWith('K72MQ9');
   expect(hasText(tree, '코드가 맞지 않아요. 다시 확인해 주세요')).toBe(true);
-  expect(hasText(tree, '남은 시도 4회')).toBe(true);
+  expect(hasJoinedText(tree, '남은 시도 4회')).toBe(true);
   expect(pressable(tree, 'owner-invite-submit').props.label).toBe('다시 입력하기');
   expect(digitInputs(tree)[0].props.style).toEqual(expect.arrayContaining([expect.objectContaining({ borderWidth: 2 })]));
 

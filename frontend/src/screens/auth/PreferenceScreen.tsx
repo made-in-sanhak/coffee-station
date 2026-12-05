@@ -67,7 +67,7 @@ export default function PreferenceScreen({
           onPress={() => editing || step === 1 ? onSkip() : setStep(step - 1)}>
           <ChevronLeft size={24} color={tokens.ink} />
         </Pressable>
-        {editing && <Text style={s.sectionHeading}>커피 취향 수정</Text>}
+        {editing && <Text style={s.headerTitle}>커피 취향 수정</Text>}
         <Pressable accessibilityRole="button" hitSlop={8} disabled={saving} onPress={onSkip}>
           <Text style={s.skip}>{editing ? '취소' : '건너뛰기'}</Text>
         </Pressable>
@@ -92,9 +92,10 @@ export default function PreferenceScreen({
                     accessibilityLabel={label} disabled={saving} onPress={() => setBrands(toggle(brands, item))}
                     style={[s.tile, active && s.tileActive]}>
                     <View style={s.tileTop}>
-                      <Icon size={24} color={active ? tokens.white : tokens.ink} />
-                      {first && <Text style={s.first}>지도 기본</Text>}
-                      <View style={s.grow} />
+                      <View style={s.tileLead}>
+                        <Icon size={24} color={active ? tokens.white : tokens.ink} />
+                        {first && <Text style={s.first}>지도 기본</Text>}
+                      </View>
                       <View style={[s.check, active && s.checkActive]}>{active && <Check size={16} color={tokens.ink} />}</View>
                     </View>
                     <Text numberOfLines={1} adjustsFontSizeToFit style={[s.menu, active && s.menuActive]}>{label}</Text>
@@ -125,10 +126,20 @@ export default function PreferenceScreen({
       </ScrollView>
       <View style={s.footer}>
         {saveError && <Text accessibilityRole="alert" style={s.error}>{saveError}</Text>}
-        <Button
-          label={editing ? '저장하기' : step === 3 ? '시작하기' : step === 1 ? `다음  ·  ${brands.length}개 선택` : '다음'}
-          onPress={next} loading={saving} style={s.button}
-        />
+        {!editing && step === 1 ? (
+          // 01-B: '다음' 옆에 고른 개수를 작은 알약으로 붙입니다.
+          <Pressable accessibilityRole="button" accessibilityLabel={`다음, ${brands.length}개 선택`}
+            accessibilityState={{ disabled: saving }} disabled={saving} onPress={next}
+            style={({ pressed }) => [s.next, (pressed || saving) && s.pressed]}>
+            <Text style={s.nextLabel}>다음</Text>
+            <View style={s.countPill}><Text style={s.countLabel}>{brands.length}개 선택</Text></View>
+          </Pressable>
+        ) : (
+          <Button
+            label={editing ? '저장하기' : step === 3 ? '시작하기' : '다음'}
+            onPress={next} loading={saving} style={s.button}
+          />
+        )}
         {!editing && step === 1 && <Text style={s.footerNote}>사이즈·이용 방식·취향은 다음 단계에서 골라요</Text>}
       </View>
     </SafeAreaView>
@@ -138,22 +149,24 @@ export default function PreferenceScreen({
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: tokens.bg },
   header: { height: tokens.size.header, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.card },
-  skip: { fontFamily: tokens.font, fontWeight: '700', color: tokens.muted, fontSize: 15, paddingRight: space.card },
+  headerTitle: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.18, color: tokens.ink },
+  skip: { fontFamily: tokens.font, fontWeight: '700', color: tokens.muted, fontSize: 15, letterSpacing: -0.18, paddingRight: space.xs },
   body: { paddingHorizontal: space.page, paddingBottom: space.wide },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.card },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 18 },
   step: { height: 4, flex: 1, borderRadius: 2, backgroundColor: tokens.line },
   stepActive: { backgroundColor: tokens.ink },
-  stepLabel: { fontFamily: tokens.fontNumbers, fontSize: 16, color: tokens.muted, marginLeft: space.compact },
-  title: { fontFamily: tokens.fontExtrabold, fontSize: 28, lineHeight: 36, letterSpacing: -0.84, color: tokens.ink, marginBottom: space.compact },
-  subtitle: { fontFamily: tokens.font, color: tokens.textSecondary, fontSize: 15, lineHeight: 23, marginBottom: space.wide },
+  stepLabel: { fontFamily: tokens.fontNumbers, fontSize: 16, lineHeight: 16, color: tokens.muted, marginLeft: space.xs },
+  title: { fontFamily: tokens.fontExtrabold, fontSize: 28, lineHeight: 36, letterSpacing: -0.84, color: tokens.ink, marginBottom: 9 },
+  subtitle: { fontFamily: tokens.font, color: tokens.textSecondary, fontSize: 15, lineHeight: 22.5, letterSpacing: -0.18, marginBottom: space.wide },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.compact },
-  tile: { flexBasis: '48.5%', minHeight: 84, backgroundColor: tokens.white, borderWidth: 1.5, borderColor: tokens.line, borderRadius: radius.tile, padding: space.md, gap: space.sm, justifyContent: 'space-between' },
+  // 01-B 타일: 아이콘은 왼쪽 14·위 14, 체크는 오른쪽 12·위 12, 메뉴 이름은 아래 15에 둡니다.
+  tile: { flexBasis: '48.5%', minHeight: 84, backgroundColor: tokens.white, borderWidth: 1.5, borderColor: tokens.line, borderRadius: radius.tile, paddingTop: space.md, paddingRight: space.md, paddingBottom: 15, paddingLeft: 14, gap: space.sm, justifyContent: 'space-between' },
   tileActive: { backgroundColor: tokens.ink, borderColor: tokens.ink },
-  tileTop: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  menu: { fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 15 },
+  tileTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  tileLead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexShrink: 1 },
+  menu: { fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 15, lineHeight: 22, letterSpacing: -0.18 },
   menuActive: { color: tokens.white },
-  first: { fontFamily: tokens.font, fontWeight: '700', fontSize: 12, color: tokens.ink, backgroundColor: tokens.deal, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3 },
-  grow: { flex: 1 },
+  first: { fontFamily: tokens.font, fontWeight: '700', fontSize: 12, lineHeight: 16, letterSpacing: -0.12, color: tokens.ink, backgroundColor: tokens.deal, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, overflow: 'hidden' },
   check: { width: 24, height: 24, borderRadius: 8, borderWidth: 1.8, borderColor: tokens.textFaint, alignItems: 'center', justifyContent: 'center' },
   checkActive: { backgroundColor: tokens.deal, borderColor: tokens.deal },
   section: { gap: space.compact, marginTop: space.page },
@@ -161,6 +174,11 @@ const s = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   footer: { paddingHorizontal: space.page, paddingTop: space.md, paddingBottom: space.card, gap: space.compact },
   button: { backgroundColor: tokens.ink },
-  footerNote: { fontFamily: tokens.font, fontSize: 13, color: tokens.muted, textAlign: 'center' },
+  next: { minHeight: tokens.size.action, borderRadius: radius.control, backgroundColor: tokens.ink, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  nextLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.34, color: tokens.white },
+  countPill: { minHeight: 25, borderRadius: 12.5, paddingHorizontal: 9, justifyContent: 'center', backgroundColor: tokens.onDarkCard },
+  countLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 13, lineHeight: 19, letterSpacing: -0.34, color: tokens.white },
+  pressed: { opacity: 0.8 },
+  footerNote: { fontFamily: tokens.font, fontSize: 13, lineHeight: 19, letterSpacing: -0.18, color: tokens.muted, textAlign: 'center' },
   error: { fontFamily: tokens.font, fontSize: 13, color: tokens.errorInk, textAlign: 'center' },
 });

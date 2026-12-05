@@ -52,6 +52,7 @@ export const tokens = {
   fontExtrabold: 'Pretendard-ExtraBold',
   fontNumbers: 'BarlowCondensed-Bold',
   fontNumbersStrong: 'BarlowCondensed-ExtraBold',
+  fontNumbersSemibold: 'BarlowCondensed-SemiBold',
   // 가격판과 점주 센터
   board: '#0A2C21',
   boardDark: '#1B1714',
@@ -75,6 +76,10 @@ export const tokens = {
   onDarkFill: 'rgba(255,255,255,0.08)',
   onDarkStrong: 'rgba(255,255,255,0.72)',
   onDarkCard: 'rgba(255,255,255,0.16)',
+  // 시작하기·점주 로그인 (01 · 14-0-1)
+  onDarkBody: 'rgba(255,255,255,0.68)',
+  onDarkHint: 'rgba(255,255,255,0.5)',
+  onDarkPanel: 'rgba(255,255,255,0.06)',
   v2: {
     muted: palette.muted,
     faint: palette.textFaint,
@@ -91,6 +96,62 @@ export const tokens = {
     communityCafe: '#A05F3C',
     onBoardSubtle: 'rgba(255,255,255,0.65)',
     whiteAlpha: 'rgba(255,255,255,0.12)',
+  },
+  // 영수증 찍기·인식 결과·쿠폰함·구매 캘린더 (07·08·09·10·22)
+  reward: {
+    camera: '#3A332C',
+    cameraEdge: '#0D0B09',
+    onCamera: 'rgba(255,255,255,0.14)',
+    cameraHint: 'rgba(0,0,0,0.5)',
+    stampEmpty: 'rgba(255,255,255,0.3)',
+    paper: '#FBFAF6',
+    paperInk: '#2A2622',
+    paperMuted: '#7A736B',
+    paperRule: '#BBBBBB',
+    noteInk: '#6B4500',
+    overDays: '#FF8A78',
+    perforation: 'rgba(255,255,255,0.35)',
+    sheetScrim: 'rgba(10,8,6,0.52)',
+  },
+  // 홈 타임딜 팝업·AI 추천 (15-A·05·06·21-8)
+  recommend: {
+    highlight: 'rgba(255,178,30,0.14)',
+    highlightLine: 'rgba(255,178,30,0.5)',
+    reasonInk: '#0D3B2D',
+    onDarkClose: 'rgba(255,255,255,0.14)',
+    dialogScrim: 'rgba(10,8,6,0.52)',
+  },
+  // 점주 센터·메뉴판 등록과 갱신·주문 접수 (13·14·14-1~14-8·20)
+  owner: {
+    noticeInk: '#0D3B2D',
+    warnFill: '#FFF7E6',
+    warnLine: '#E89400',
+    requestInk: '#6B4500',
+    camera: '#3A332C',
+    cameraEdge: '#0D0B09',
+    onCamera: 'rgba(255,255,255,0.14)',
+    cameraHint: 'rgba(0,0,0,0.5)',
+    cameraTip: 'rgba(255,255,255,0.55)',
+    boardFill: '#2B2723',
+    boardFrame: '#4A3F35',
+    boardInk: '#F3EEE6',
+    illustTop: '#E9E1D4',
+    illustBottom: '#D8CCB9',
+    shadow: '#000000',
+  },
+  // 주문서·결제 대기·결제 실패·주문 완료·주문에서 마신 양 기록 (16~19·21-6·21-7)
+  order: {
+    storeMark: '#A05F3C',
+    noticeInk: '#0D3B2D',
+  },
+  // 오늘 카페인·마신 음료 기록·카페인 코치 (21-1~21-5·22-3~22-6)
+  caffeine: {
+    dealTint: 'rgba(255,178,30,0.15)',
+    micHalo: 'rgba(255,178,30,0.2)',
+    wave: '#E89400',
+    lockGlow: '#1E5A45',
+    noticeInk: '#0D3B2D',
+    shadow: '#000000',
   },
   radius: { chip: 999, control: 16, tile: 18, card: 20, board: 22 },
   space: { xs: 4, sm: 8, compact: 10, md: 12, card: 16, board: 18, page: 20, wide: 24 },

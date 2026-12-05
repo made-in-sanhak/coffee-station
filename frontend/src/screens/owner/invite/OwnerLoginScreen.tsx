@@ -15,7 +15,12 @@ import { Button, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useOwnerInviteStore } from '../../../store/ownerInviteStore';
 import { env } from '../../../utils/env';
-import { canUseDevelopmentOwner, loginDevelopmentOwner } from '../../../api/endpoints/developmentOwner';
+import {
+  DEVELOPMENT_OWNER_CODE,
+  canUseDevelopmentOwner,
+  loginDevelopmentOwner,
+  usesMockDevelopmentOwner,
+} from '../../../api/endpoints/developmentOwner';
 import { useAuthStore } from '../../../store/authStore';
 
 const STEPS = [
@@ -35,7 +40,9 @@ export default function OwnerLoginScreen({
   navigation,
 }: RootStackScreenProps<'OwnerLogin'>) {
   const pendingCode = useOwnerInviteStore(state => state.pendingCode);
-  const [developerCode, setDeveloperCode] = useState('');
+  // 모의 모드에서는 서버 없이 바로 시작할 수 있게 코드를 미리 채웁니다.
+  const [developerCode, setDeveloperCode] = useState(() =>
+    usesMockDevelopmentOwner() ? DEVELOPMENT_OWNER_CODE : '');
   const [busy, setBusy] = useState(false);
   const developmentLogin = async () => {
     if (busy || developerCode.length !== 6) return;
@@ -43,7 +50,9 @@ export default function OwnerLoginScreen({
     try {
       const code = developerCode.trim().toUpperCase();
       const session = await loginDevelopmentOwner(code);
-      useAuthStore.getState().setSession(session, { name: 'OwnerInvite', params: { code } });
+      useAuthStore.getState().setSession(session, usesMockDevelopmentOwner()
+        ? { name: 'Owner', params: undefined }
+        : { name: 'OwnerInvite', params: { code } });
     } catch (error) {
       Alert.alert('개발용 점주 로그인', error instanceof Error ? error.message : '로그인하지 못했습니다.');
     } finally { setBusy(false); }

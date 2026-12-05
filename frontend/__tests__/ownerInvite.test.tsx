@@ -26,6 +26,9 @@ const mockAccept = jest.fn();
 const mockStatus = jest.fn();
 const mockDevelopmentLogin = jest.fn();
 jest.mock('../src/api/endpoints/developmentOwner', () => ({
+  DEVELOPMENT_OWNER_CODE: 'DEVOWN',
+  // 서버 세션 경로를 봅니다. 모의 점주 경로는 mockOwnerTimeDeal.test.tsx에서 봅니다.
+  usesMockDevelopmentOwner: () => false,
   canUseDevelopmentOwner: () => true,
   loginDevelopmentOwner: (code: string) => mockDevelopmentLogin(code),
 }));

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { setTokenGetter } from '../api/client';
-import { classifyParkSession } from '../integration/parkSession';
+import { classifyParkSession, isParkMockToken } from '../integration/parkSession';
+import { env } from '../utils/env';
 import type { LoginReturnTarget } from '../navigation/types';
 import type { LoginResponse, User } from '../types/auth';
 
@@ -29,7 +30,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       refreshToken,
       user,
       sessionRevision: state.sessionRevision + 1,
-      loginReturn: returnTo && classifyParkSession(session) ? returnTo : null,
+      loginReturn: returnTo && (classifyParkSession(session) ||
+        (env.useMockApi && returnTo.name === 'Owner' && isParkMockToken(accessToken))) ? returnTo : null,
     }));
   },
   takeLoginReturn: () => {

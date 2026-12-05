@@ -9,7 +9,9 @@ export type LoginReturnTarget =
   | { name: 'ReviewDetail'; params: { reviewId: string } }
   | { name: 'MeetupCreate'; params: undefined }
   | { name: 'Caffeine'; params: undefined }
-  | { name: 'MeetupDetail'; params: { meetupId: string } };
+  | { name: 'MeetupDetail'; params: { meetupId: string } }
+  // 모의 모드의 개발용 점주 세션만 씁니다. (authStore 참고)
+  | { name: 'Owner'; params: undefined };
 
 export type RootStackParamList = {
   MidtermTest: undefined;

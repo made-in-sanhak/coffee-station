@@ -3,6 +3,6 @@
     "apiBaseUrl": "http://10.0.2.2:8080"
   },
   "production": {
-    "apiBaseUrl": ""
+    "apiBaseUrl": "https://api.coffeejuyuso.xyz"
   }
 }

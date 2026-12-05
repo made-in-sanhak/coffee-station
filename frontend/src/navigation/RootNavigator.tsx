@@ -40,6 +40,7 @@ import EventsScreen from '../screens/events/EventsScreen';
 import OwnerLoginScreen from '../screens/owner/invite/OwnerLoginScreen';
 import OwnerInviteScreen from '../screens/owner/invite/OwnerInviteScreen';
 import OwnerStoreConfirmScreen from '../screens/owner/invite/OwnerStoreConfirmScreen';
+import OwnerVerificationScreen from '../screens/owner/invite/OwnerVerificationScreen';
 import OwnerMenuOnboardingScreen from '../screens/owner/menuBoard/OwnerMenuOnboardingScreen';
 import MenuBoardCaptureScreen from '../screens/owner/menuBoard/MenuBoardCaptureScreen';
 import MenuBoardProcessingScreen from '../screens/owner/menuBoard/MenuBoardProcessingScreen';
@@ -107,6 +108,7 @@ export default function RootNavigator() {
       <Stack.Screen name="Owner" component={OwnerScreen} />
       <Stack.Screen name="OwnerInvite" component={OwnerInviteScreen} />
       <Stack.Screen name="OwnerStoreConfirm" component={OwnerStoreConfirmScreen} />
+      <Stack.Screen name="OwnerVerification" component={OwnerVerificationScreen} />
       <Stack.Screen
         name="OwnerMenuOnboarding"
         component={OwnerMenuOnboardingScreen}

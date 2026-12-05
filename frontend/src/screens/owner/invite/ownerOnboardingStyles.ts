@@ -45,14 +45,6 @@ export const ownerOnboardingStyles = StyleSheet.create({
   brownBadgeText: { color: tokens.brown },
   redBadge: { backgroundColor: tokens.card },
   redBadgeText: { color: tokens.red },
-  storePhoto: {
-    width: 56,
-    height: 56,
-    borderRadius: 12,
-    backgroundColor: tokens.brownLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   storeName: {
     fontFamily: tokens.font,
     fontSize: 16,
@@ -90,7 +82,10 @@ export const ownerOnboardingStyles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     fontWeight: '700',
-    color: tokens.red,
+    color: tokens.sale,
   },
+  darkButton: { minHeight: 56, borderRadius: 16, backgroundColor: tokens.ink },
+  whiteButton: { minHeight: 50, borderRadius: 14, backgroundColor: tokens.white, borderColor: tokens.line },
+  darkLabel: { color: tokens.ink },
   pressed: { opacity: 0.75 },
 });

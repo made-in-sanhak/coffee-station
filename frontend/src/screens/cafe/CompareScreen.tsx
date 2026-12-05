@@ -2,8 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronDown, Flame, Info, SlidersHorizontal, Snowflake } from 'lucide-react-native';
-import { useResource } from '../../app/api';
-import type { Comparison, ComparisonItem } from '../../app/domain';
+import type { ComparisonItem } from '../../app/domain';
 import { Empty, Notice, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { ChoiceSegment, RankedPriceRow, StatsBoard, fonts } from '../../components/map/ExploreParts';
 import { storeBrand } from '../../components/map/storeBrand';
@@ -14,6 +13,7 @@ import {
   type CafeSort,
 } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
+import { useNearbyMenuComparison } from './useNearbyMenuComparison';
 
 const SORTS: { value: CafeSort; label: string }[] = [
   { value: 'price', label: '가격순' },
@@ -69,7 +69,6 @@ function PriceRange({ items, min, max, average, onOpen }: {
 
 export default function CompareScreen({ navigation, route }: RootStackScreenProps<'Compare'>) {
   const preferences = usePersonalStore(state => state.preferences);
-  const center = useExploreSession(state => state.center);
   const cafes = useExploreSession(state => state.cafes);
   const [menu, setMenu] = useState(route.params?.menu ?? preferences.menus[0] ?? '아이스 아메리카노');
   const [size, setSize] = useState(route.params?.size ?? (preferences.sizes[0] === 'Large' ? 'Large' : 'Regular'));
@@ -77,7 +76,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
   const [chooser, setChooser] = useState<'menu' | 'sort' | null>(null);
   const [selectedTemperature, setSelectedTemperature] = useState<string | undefined>(route.params?.temperature);
   const temperature = selectedTemperature ?? (menu.trim().startsWith('아이스 ') ? 'ICE' : preferences.temperatures[0] ?? 'ICE');
-  const result = useResource<Comparison>('/api/menus/compare', { menu, size, temperature, ...center, radius: 1000, sort });
+  const result = useNearbyMenuComparison(menu, size, temperature, sort);
   const items = useMemo<ComparisonItem[]>(() => {
     const actual = result.data?.items ?? cafes.flatMap(cafe => {
       const option = cheapestMenu(cafe, menu, size, temperature);
@@ -95,10 +94,16 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
     );
   }, [result.data, cafes, menu, size, temperature, sort]);
   const prices = items.map(item => item.price).sort((a, b) => a - b);
-  const summary = priceSummary(prices);
+  const summary = result.summary ?? priceSummary(prices);
   const unknown = cafes.filter(cafe => !items.some(item => item.cafeId === cafe.id));
   const sizes = [...new Set(['Regular', 'Large', size, ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size))])];
-  const openCafe = (id: string) => navigation.navigate('CafeDetail', { cafeId: id, cafe: cafes.find(cafe => cafe.id === id) });
+  const openCafe = (id: string, hasPrice = true) => navigation.navigate('CafeDetail', {
+    cafeId: id,
+    cafe: cafes.find(cafe => cafe.id === id),
+    ...(hasPrice && (temperature === 'HOT' || temperature === 'ICE')
+      ? { comparedOption: { menu, size, temperature } }
+      : {}),
+  });
   const hasDemo = items.some(item => isDemoSource(item.source));
   // 디자인 문구는 확인된 출처(점주 등록·영수증)만 있을 때 씁니다. 시연 가격을 확인된 가격처럼 말하지 않습니다.
   const sourceNote = hasDemo ? '시연 가격이 섞여 있어요. 확인된 가격만 점주 등록·영수증 인증을 기준으로 해요'
@@ -152,7 +157,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
         {unknown.map((cafe, index) => (
           <RankedPriceRow key={cafe.id} name={cafe.name} price={null} divider={items.length + index > 0}
             meta={[distanceLabel(cafe.distance), walkLabel(cafe.distance)].filter(Boolean).join(' · ')}
-            accessibilityLabel={cafe.name + ' 가격 미등록 상세'} onPress={() => openCafe(cafe.id)} />
+            accessibilityLabel={cafe.name + ' 가격 미등록 상세'} onPress={() => openCafe(cafe.id, false)} />
         ))}
         {!items.length && !unknown.length && (
           <Empty message={result.loading ? '메뉴 가격을 불러오는 중입니다.' : '아직 비교할 메뉴 가격이 없습니다.'} onRetry={result.reload} />

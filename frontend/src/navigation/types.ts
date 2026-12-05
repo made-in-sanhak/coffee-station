@@ -3,6 +3,8 @@ import type { Cafe, ReceiptDraft, RecommendationRequest } from '../app/domain';
 import type { OwnerInviteCafe } from '../types/owner';
 import type { MenuBoardCategory, MenuBoardMode } from '../types/menuBoard';
 
+export type ComparedMenuOption = { menu: string; size: string; temperature: 'HOT' | 'ICE' };
+
 export type LoginReturnTarget =
   | { name: 'OwnerInvite'; params: { code?: string } | undefined }
   | { name: 'ReviewWrite'; params: { cafeId?: string } | undefined }
@@ -36,7 +38,7 @@ export type RootStackParamList = {
   Preferences: undefined;
   LocationPermission: undefined;
   PlaceSearch: undefined;
-  CafeDetail: { cafeId: string; cafe?: Cafe; orderMenuId?: string };
+  CafeDetail: { cafeId: string; cafe?: Cafe; orderMenuId?: string; comparedOption?: ComparedMenuOption };
   MenuOrderPreview: {
     cafeName: string;
     menuName: string;

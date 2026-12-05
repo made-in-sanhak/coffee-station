@@ -15,29 +15,74 @@ jest.mock('../../app/api', () => ({
 }));
 
 test('confirmed server deletion removes totals without writing unreadable device storage', async () => {
-  const record = { id: 'server-delete', cafeName: '삭제할 카페', menuName: '커피', quantity: 1,
-    unitPrice: 3000, total: 3000, purchasedAt: new Date().toISOString(), source: 'manual', verified: false, caffeineMg: null };
-  useSessionStore.setState({ user: { id: 'delete-user', nickname: '회원', role: 'USER', profileImageUrl: null } });
-  const remove = jest.spyOn(usePersonalStore.getState(), 'removePurchase').mockRejectedValue(new Error('unreadable'));
+  const record = {
+    id: 'server-delete',
+    cafeName: '삭제할 카페',
+    menuName: '커피',
+    quantity: 1,
+    unitPrice: 3000,
+    total: 3000,
+    purchasedAt: new Date().toISOString(),
+    source: 'manual',
+    verified: false,
+    caffeineMg: null,
+  };
+  useSessionStore.setState({
+    user: {
+      id: 'delete-user',
+      nickname: '회원',
+      role: 'USER',
+      profileImageUrl: null,
+    },
+  });
+  const remove = jest
+    .spyOn(usePersonalStore.getState(), 'removePurchase')
+    .mockRejectedValue(new Error('unreadable'));
   const alert = jest.spyOn(Alert, 'alert');
   const reload = jest.fn();
   jest.mocked(api.delete).mockResolvedValue(null);
-  mockUseResource.mockImplementation((path: string) => ({ data: path === '/api/purchases' ? [record] : undefined, reload }));
+  mockUseResource.mockImplementation((path: string) => ({
+    data: path === '/api/purchases' ? [record] : undefined,
+    reload,
+  }));
   let tree!: Renderer.ReactTestRenderer;
   try {
-    await act(() => { tree = Renderer.create(<CalendarScreen navigation={{ navigate: jest.fn() } as any} route={{} as any} />); });
-    const row = tree.root.findAll(node => typeof node.props.onPress === 'function' && JSON.stringify(node.props.accessibilityLabel ?? '').includes('삭제할 카페'))[0];
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as any}
+          route={{} as any}
+        />,
+      );
+    });
+    const row = tree.root.findAll(
+      node =>
+        typeof node.props.onPress === 'function' &&
+        JSON.stringify(node.props.accessibilityLabel ?? '').includes(
+          '삭제할 카페',
+        ),
+    )[0];
     if (row) await act(() => row.props.onPress());
     else {
-      const pressable = tree.root.findAll(node => typeof node.props.onPress === 'function' && node.props.testID === 'purchase-server-delete')[0];
+      const pressable = tree.root.findAll(
+        node =>
+          typeof node.props.onPress === 'function' &&
+          node.props.testID === 'purchase-server-delete',
+      )[0];
       await act(() => pressable.props.onPress());
     }
     const actions = alert.mock.calls.at(-1)![2]!;
-    await act(async () => { await actions.find(action => action.text === '기록 삭제')!.onPress!(); });
+    await act(async () => {
+      await actions.find(action => action.text === '기록 삭제')!.onPress!();
+    });
     expect(remove).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalled();
     expect(JSON.stringify(tree.toJSON())).not.toContain('삭제할 카페');
-  } finally { remove.mockRestore(); alert.mockRestore(); await act(() => tree.unmount()); }
+  } finally {
+    remove.mockRestore();
+    alert.mockRestore();
+    await act(() => tree.unmount());
+  }
 });
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
@@ -103,7 +148,9 @@ test.each(['local', 'server'])(
     expect(rendered).toContain('기록 카페');
     expect(rendered).not.toContain('mg');
     const caffeine = tree.root.findAll(
-      node => node.props.label === '카페인 관리' && typeof node.props.onPress === 'function',
+      node =>
+        node.props.label === '카페인 관리' &&
+        typeof node.props.onPress === 'function',
     )[0];
     await act(() => caffeine.props.onPress());
     expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
@@ -138,7 +185,12 @@ const textOf = (value: unknown): string =>
     : '';
 
 function statValues(tree: Renderer.ReactTestRenderer) {
-  const labels = [['이번 달 지출', 'spend'], ['구매', 'cups'], ['리뷰', 'reviews'], ['한 잔 평균', 'average']];
+  const labels = [
+    ['이번 달 지출', 'spend'],
+    ['구매', 'cups'],
+    ['리뷰', 'reviews'],
+    ['한 잔 평균', 'average'],
+  ];
   return Object.fromEntries(
     labels.map(([label, id]) => {
       const node = tree.root.findAll(
@@ -187,31 +239,38 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
   const props = {
     navigation: { navigate, goBack: jest.fn() },
   } as unknown as React.ComponentProps<typeof CalendarScreen>;
+  // 쿠폰 모의 동작은 모의 모드에서만 켜지므로, 개인 .env의 USE_MOCK_API 값과 상관없이 고정한다.
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = true;
   let tree!: Renderer.ReactTestRenderer;
-  await act(() => {
-    tree = Renderer.create(<CalendarScreen {...props} />);
-  });
-  const rendered = JSON.stringify(tree.toJSON());
-  expect(rendered).toContain('사용 가능 쿠폰 ');
-  expect(rendered).toContain('영수증 한 장 더 인증하면 1장 더 받아요');
-  expect(statValues(tree)['리뷰']).toBe('7개');
-  expect(statValues(tree)['한 잔 평균']).toBe('—');
-  const shortcut = tree.root.findAll(
-    node =>
-      node.props.testID === 'calendar-coupon-shortcut' &&
-      node.props.accessibilityLabel,
-  )[0];
-  expect(shortcut.props.accessibilityLabel).toContain('사용 가능 쿠폰 2장');
-  await act(() => shortcut.props.onPress());
-  expect(navigate).toHaveBeenLastCalledWith('Coupons');
-  const fab = tree.root.findAll(
-    node =>
-      node.props.testID === 'calendar-receipt-fab' &&
-      typeof node.props.onPress === 'function',
-  )[0];
-  await act(() => fab.props.onPress());
-  expect(navigate).toHaveBeenLastCalledWith('Receipt');
-  await act(() => tree.unmount());
+  try {
+    await act(() => {
+      tree = Renderer.create(<CalendarScreen {...props} />);
+    });
+    const rendered = JSON.stringify(tree.toJSON());
+    expect(rendered).toContain('사용 가능 쿠폰 ');
+    expect(rendered).toContain('영수증 한 장 더 인증하면 1장 더 받아요');
+    expect(statValues(tree)['리뷰']).toBe('7개');
+    expect(statValues(tree)['한 잔 평균']).toBe('—');
+    const shortcut = tree.root.findAll(
+      node =>
+        node.props.testID === 'calendar-coupon-shortcut' &&
+        node.props.accessibilityLabel,
+    )[0];
+    expect(shortcut.props.accessibilityLabel).toContain('사용 가능 쿠폰 2장');
+    await act(() => shortcut.props.onPress());
+    expect(navigate).toHaveBeenLastCalledWith('Coupons');
+    const fab = tree.root.findAll(
+      node =>
+        node.props.testID === 'calendar-receipt-fab' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => fab.props.onPress());
+    expect(navigate).toHaveBeenLastCalledWith('Receipt');
+  } finally {
+    env.useMockApi = originalMockMode;
+    await act(() => tree?.unmount());
+  }
 });
 
 test('cached server purchases from the personal store cannot leak into an anonymous calendar', async () => {
@@ -263,14 +322,23 @@ test('real calendar shows coupons as unavailable and leaves the coupon query dis
   try {
     await act(() => {
       tree = Renderer.create(
-        <CalendarScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />,
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as never}
+          route={{} as never}
+        />,
       );
     });
-    expect(mockUseResource.mock.calls.some(([path, , enabled]) =>
-      path === '/api/coupons' && enabled !== false,
-    )).toBe(false);
-    expect(JSON.stringify(tree!.toJSON())).toContain('쿠폰 서비스는 준비 중이에요.');
-    const shortcut = tree!.root.findAllByProps({ testID: 'calendar-coupon-shortcut' })[0];
+    expect(
+      mockUseResource.mock.calls.some(
+        ([path, , enabled]) => path === '/api/coupons' && enabled !== false,
+      ),
+    ).toBe(false);
+    expect(JSON.stringify(tree!.toJSON())).toContain(
+      '쿠폰 서비스는 준비 중이에요.',
+    );
+    const shortcut = tree!.root.findAllByProps({
+      testID: 'calendar-coupon-shortcut',
+    })[0];
     expect(shortcut.props.disabled).toBe(true);
   } finally {
     env.useMockApi = originalMockMode;

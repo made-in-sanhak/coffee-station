@@ -1,24 +1,40 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { CircleAlert, Info, Moon, RefreshCw, Route, Sparkles } from 'lucide-react-native';
 import { api } from '../../app/api';
 import { mockExploreRecommendation } from '../../api/mocks/explore';
 import { mockConfirmRecommendation } from '../../api/mocks/recommendationChat';
 import { assessMenuCaffeine, type CaffeineAssessment } from '../../api/caffeine';
 import type { RecommendationItem, RecommendationResult } from '../../app/domain';
-import { Button, Card, Notice, Screen, V2Price, V2StoreLogo, tokens } from '../../app/ui';
+import { Notice, Screen, V2StoreLogo, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { isParkMockToken } from '../../integration/parkSession';
 import { useAuthStore } from '../../store/authStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { env } from '../../utils/env';
-import { SocialIcon, SocialText as Text } from '../community/SocialParts';
+import { SocialText as Text } from '../community/SocialParts';
 import { readableError } from '../community/socialModel';
 import { koreanLocalDateTime } from '../purchase/caffeineDraft';
 import { useKoreanDate } from '../purchase/useKoreanDate';
 import { recommendationHeading, requestLabels } from './recommendModel';
 import { toProductConditions } from './recommendContract';
-import { RecommendationEmptyDialog, RecommendationSummary } from './RecommendationUi';
+import {
+  ActionButton,
+  RecommendationEmptyDialog,
+  RecommendationStatusHeader,
+  RecommendationSummary,
+} from './RecommendationUi';
 import { distanceLabel } from '../map/exploreLogic';
+
+// 21-8: 함량을 모르는 매장은 회색 표로 따로 알린다.
+function UnknownCaffeine() {
+  return (
+    <View style={styles.unknownCaffeine}>
+      <Info size={16} color={tokens.textSecondary} />
+      <Text style={styles.unknownCaffeineText}>카페인 함량 미확인</Text>
+    </View>
+  );
+}
 
 function MenuCaffeine({ menuId, menuLabel, onDecaf }: { menuId: string; menuLabel: string; onDecaf?: () => void }) {
   const [assessment, setAssessment] = useState<CaffeineAssessment | null>(null);
@@ -41,36 +57,48 @@ function MenuCaffeine({ menuId, menuLabel, onDecaf }: { menuId: string; menuLabe
   const reference = assessment?.adultReferenceMg;
   const above = assessment?.status === 'ABOVE_REFERENCE';
   const graphMax = total != null && reference != null ? Math.max(reference * 1.1, total) : 1;
+  const width = (value: number) => (Math.max(0, value) / graphMax) * 100 + '%';
   return (
     <View style={styles.caffeine}>
       {assessment && total != null && reference != null ? (
         <View style={[styles.caffeineCard, above && styles.caffeineWarning]}>
-          <View style={styles.resultHeading}>
-            <Text style={[styles.warningTitle, above && styles.warningRed]}>이 메뉴를 마시면 오늘</Text>
+          <View style={styles.caffeineHeading}>
+            <Text style={[styles.warningTitle, above && styles.warningInk]}>이 메뉴를 마시면 오늘</Text>
             <Text style={[styles.mg, above && styles.warningRed]}>{total}<Text style={styles.mgUnit}> mg</Text></Text>
           </View>
+          {/* 오늘 기록은 검정, 이 메뉴는 노랑, 기준을 넘는 부분만 빨강으로 칠한다. */}
           <View style={styles.caffeineGraph} accessibilityLabel={'예상 ' + total + 'mg, 기준 ' + reference + 'mg'}>
             <View style={styles.caffeineTrack}>
-              <View style={[styles.caffeineKnown, { width: (Math.min(total, reference) / graphMax) * 100 + '%' }]} />
-              {above && <View style={[styles.caffeineOver, { width: ((total - reference) / graphMax) * 100 + '%' }]} />}
+              <View style={[styles.caffeineRecorded, { width: width(Math.min(assessment.knownCaffeineMg, reference)) }]} />
+              <View style={[styles.caffeineMenu, {
+                width: width(Math.min(total, reference) - Math.min(assessment.knownCaffeineMg, reference)),
+              }]} />
+              {total > reference && <View style={[styles.caffeineOver, { width: width(total - reference) }]} />}
             </View>
-            <View style={[styles.reference, { left: (reference / graphMax) * 100 + '%' }]}>
-              <Text style={[styles.referenceText, above && styles.warningRed]}>기준 {reference}</Text>
-            </View>
+            <Text style={[styles.referenceText, above && styles.warningInk, { left: width(reference) }]}>기준 {reference}</Text>
           </View>
-          <Text style={[styles.caffeineMeta, above && styles.warningRed]}>
+          <Text style={[styles.caffeineMeta, above && styles.warningInk]}>
             오늘 기록 {assessment.knownCaffeineMg}mg + {menuLabel} {Math.max(0, total - assessment.knownCaffeineMg)}mg
             {assessment.unknownCount > 0 ? ' · 함량 미확인 ' + assessment.unknownCount + '건 제외' : ''}
           </Text>
         </View>
       ) : (
-        <Button label="예상 카페인 확인" variant="outline" loading={loading} onPress={check} style={styles.smallButton} />
+        <ActionButton label="예상 카페인 확인" variant="line" compact loading={loading} onPress={check} />
       )}
-      {assessment && total === null && <Text style={styles.unknownCaffeine}>카페인 함량 미확인</Text>}
+      {assessment && total === null && <UnknownCaffeine />}
       {error && <Notice>{error}</Notice>}
       {assessment?.recommendationConditions?.tastes.includes('DECAF') && onDecaf &&
-        <Button label="디카페인으로 다시 찾기" variant="soft" onPress={onDecaf} />}
+        <ActionButton label="디카페인으로 다시 찾기" variant="line" compact Icon={Moon} onPress={onDecaf} />}
     </View>
+  );
+}
+
+function Price({ amount, lead }: { amount: number; lead?: boolean }) {
+  return (
+    <Text numberOfLines={1} style={[styles.price, lead && styles.leadPrice]}>
+      {Math.round(amount).toLocaleString('ko-KR')}
+      <Text style={[styles.priceUnit, lead && styles.leadPriceUnit]}>{' 원'}</Text>
+    </Text>
   );
 }
 
@@ -134,6 +162,7 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
     if (previousRoute === 'Recommendation') navigation.popTo('Recommendation', { emptyResult: true });
   }, [empty, previousRoute, navigation]);
 
+  const retry = () => setAttempt(previousAttempt => previousAttempt + 1);
   const directions = async (item: RecommendationItem) => {
     try {
       await Linking.openURL('https://map.kakao.com/link/to/' + encodeURIComponent(item.cafe.name) +
@@ -152,38 +181,47 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
       },
     });
 
+  // 05-L(찾는 중)과 05-E(서버 오류): 고른 조건은 위에 그대로 두고 아래 버튼만 바뀐다.
   if (loading || (!result && error)) {
     return (
-      <Screen title="AI 추천" navigation={navigation} scroll={false} contentStyle={styles.statusContent}
+      <Screen navigation={navigation} header={false} scroll={false} contentStyle={styles.statusContent}
         footer={<View style={styles.footer}>
-          {loading ? <Button label="취소" variant="outline" onPress={() => navigation.goBack()} /> : (
+          {loading ? <ActionButton label="취소" variant="line" onPress={() => navigation.goBack()} /> : (
             <>
-              <Button label="다시 시도" onPress={() => setAttempt(previousAttempt => previousAttempt + 1)} />
-              <Button label="조건 바꾸기" variant="quiet" onPress={() => navigation.goBack()} />
+              <ActionButton label="다시 시도" Icon={RefreshCw} onPress={retry} />
+              <ActionButton label="조건 바꾸기" variant="text" onPress={() => navigation.goBack()} />
             </>
           )}
         </View>}>
-        <RecommendationSummary input={request} compact />
-        {loading ? (
-          <>
-            <View style={styles.loadingRow} accessibilityLiveRegion="polite">
-              <ActivityIndicator color={tokens.green} />
-              <Text style={styles.loadingLabel}>조건에 맞는 카페를 고르고 있어요</Text>
-            </View>
-            {[0, 1, 2].map(index => (
-              <View key={index} style={[styles.skeleton, index === 0 && styles.skeletonLead]} accessible={false}>
-                <View style={styles.skeletonIcon} />
-                <View style={styles.skeletonLines}><View style={styles.skeletonTitle} /><View style={styles.skeletonSubtitle} /></View>
+        <RecommendationStatusHeader onClose={() => navigation.goBack()} />
+        <View style={styles.statusBody}>
+          <RecommendationSummary input={request} compact />
+          {loading ? (
+            <>
+              <View style={styles.loadingRow} accessibilityLiveRegion="polite">
+                <ActivityIndicator size={28} color={tokens.green} />
+                <Text style={styles.loadingLabel}>조건에 맞는 카페를 고르고 있어요</Text>
               </View>
-            ))}
-          </>
-        ) : (
-          <View style={styles.errorBody} accessibilityRole="alert">
-            <Text style={styles.title}>추천을 불러오지 못했어요</Text>
-            <Text style={styles.errorText}>잠시 뒤에 다시 시도해 주세요</Text>
-            <Text style={styles.detailError}>{error}</Text>
-          </View>
-        )}
+              {[136, 116, 97].map(width => (
+                <View key={width} style={styles.skeleton} accessible={false}>
+                  <View style={styles.skeletonIcon} />
+                  <View style={styles.skeletonLines}>
+                    <View style={[styles.skeletonTitle, { width }]} />
+                    <View style={styles.skeletonSubtitle} />
+                  </View>
+                  <View style={styles.skeletonPrice} />
+                </View>
+              ))}
+            </>
+          ) : (
+            <View style={styles.errorBody} accessibilityRole="alert">
+              <View style={styles.errorIcon}><CircleAlert size={32} color={tokens.sale} /></View>
+              <Text style={styles.errorTitle}>추천을 불러오지 못했어요</Text>
+              <Text style={styles.errorText}>잠시 뒤에 다시 시도해 주세요</Text>
+              <Text style={styles.detailError}>{error}</Text>
+            </View>
+          )}
+        </View>
       </Screen>
     );
   }
@@ -193,65 +231,74 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
   ];
 
   return (
-    <Screen title="추천 결과" navigation={navigation} tab="recommend" contentStyle={styles.content}>
-      <View style={styles.badges}>
-        {conditions.map((label, index) => (
-          <Text key={index + '-' + label} style={styles.condition}>{label}</Text>
-        ))}
+    <Screen title="추천 결과" navigation={navigation} tab="recommend" contentStyle={styles.content}
+      headerRight={
+        <Pressable accessibilityRole="button" accessibilityLabel="추천 다시 받기" hitSlop={12} onPress={retry} style={styles.headerAction}>
+          <RefreshCw size={20} color={tokens.ink} />
+        </Pressable>
+      }>
+      <View style={styles.conditionBlock}>
+        <View style={styles.badges}>
+          {conditions.map((label, index) => (
+            <Text key={index + '-' + label} style={styles.condition}>{label}</Text>
+          ))}
+        </View>
+        <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.edit}>
+          <Text style={styles.editText}>조건 바꾸기</Text>
+        </Pressable>
       </View>
-      <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.edit}>
-        <Text style={styles.editText}>조건 바꾸기 ›</Text>
-      </Pressable>
       {error && <Notice>{error}</Notice>}
       {result && !!result.items.length && (
         <>
           <Text style={styles.title}>조건에 맞는 카페 {result.items.length}곳</Text>
           {result.items.map((item, index) => (
-            <Card key={item.cafe.id} style={[styles.card, index === 0 && styles.firstCard]}>
+            <View key={item.cafe.id} style={[styles.card, index === 0 && styles.leadCard]}>
               <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '위 ' + item.cafe.name + ' 카페 보기'}
                 onPress={() => openCafe(item)} style={styles.resultHeading}>
-                <Text style={[styles.rank, index === 0 && styles.firstRank]}>{index + 1}</Text>
-                <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={index === 0 ? 48 : 40} />
+                <Text style={[styles.rank, index === 0 && styles.leadRank]}>{index + 1}</Text>
+                <View style={index === 0 && styles.leadLogo}>
+                  <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={index === 0 ? 48 : 40} />
+                </View>
                 <View style={styles.resultInfo}>
-                  <Text style={styles.cafeName}>{item.cafe.name}</Text>
+                  <Text style={[styles.cafeName, index === 0 && styles.leadCafeName]}>{item.cafe.name}</Text>
                   <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
                     {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
                     {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
                     {item.matchedMenu?.isDemo ? ' · 시연 가격' : ''}
                   </Text>
                 </View>
-                {item.matchedMenu && <V2Price amount={item.matchedMenu.price} size={index === 0 ? 28 : 24} />}
+                {item.matchedMenu && <Price amount={item.matchedMenu.price} lead={index === 0} />}
               </Pressable>
               {item.reasons.length > 0 && (
                 <View style={styles.reason}>
-                  <SocialIcon name="sparkles" />
+                  <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
                   <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
                 </View>
               )}
-              {(account || preview) && item.matchedMenu && (
+              {item.matchedMenu?.caffeineMg === null ? <UnknownCaffeine /> : (account || preview) && item.matchedMenu && (
                 <MenuCaffeine key={(account ?? 'preview') + ':' + item.matchedMenu.id + ':' + date}
                   menuId={item.matchedMenu.id} menuLabel={item.matchedMenu.name}
                   onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(true)} />
               )}
-              {item.matchedMenu?.caffeineMg === null && <Text style={styles.unknownCaffeine}>카페인 함량 미확인</Text>}
               {index === 0 && (
                 <>
                   {!!item.cafe.tags?.length && (
-                    <View style={styles.badges}>
-                      {item.cafe.tags.map(tag => <Text key={tag} style={styles.condition}>{tag}</Text>)}
+                    <View style={styles.tags}>
+                      {item.cafe.tags.map(tag => <Text key={tag} style={styles.tag}>{tag}</Text>)}
                     </View>
                   )}
                   <View style={styles.buttons}>
-                    <Button label="카페 보기" variant="outline" onPress={() => openCafe(item)} style={styles.cardAction} />
-                    <Button label="경유 길찾기" accessibilityLabel={item.cafe.name + ' 길찾기'}
+                    <ActionButton label="카페 보기" variant="line" compact onPress={() => openCafe(item)} style={styles.cardAction} />
+                    <ActionButton label="경유 길찾기" variant="green" compact Icon={Route}
+                      accessibilityLabel={item.cafe.name + ' 길찾기'}
                       onPress={() => directions(item)} style={styles.cardAction} />
                   </View>
                 </>
               )}
-            </Card>
+            </View>
           ))}
           {(account || preview) && (request.knownCaffeineOnly ? <Notice>함량이 확인된 메뉴만 표시하고 있어요.</Notice>
-            : <Button label="함량 확인된 메뉴 보기" variant="outline" onPress={() => openKnownCaffeineResults()} />)}
+            : <ActionButton label="함량 확인된 메뉴 보기" variant="line" compact onPress={() => openKnownCaffeineResults()} />)}
           {(request.latitude === undefined || request.longitude === undefined) && (
             <Notice>위치 정보가 없어 매장까지의 직선거리를 표시할 수 없습니다.</Notice>
           )}
@@ -259,8 +306,8 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
             <Notice>{recommendationHeading('rules')} · DB 시연 가격입니다. 실제 판매 가격과 확인일은 검증되지 않았습니다.</Notice>
           )}
           <View style={styles.explanation}>
-            <SocialIcon name="shield" />
-            <Text style={styles.resultMeta}>
+            <Info size={16} color={tokens.muted} />
+            <Text style={styles.explanationText}>
               {result.mode === 'ai' ? '순위는 DB 시연 가격으로 정하고, AI는 확인된 사실 문구만 선택했습니다.'
                 : '선택한 조건에 맞는 DB 시연 가격을 기준으로 정렬했습니다.'}
             </Text>
@@ -279,54 +326,147 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
   );
 }
 
+const font = { fontFamily: tokens.font };
 const styles = StyleSheet.create({
-  content: { gap: 12, paddingTop: 8, paddingBottom: 24 },
-  statusContent: { gap: 12 },
+  content: { gap: tokens.space.md, paddingTop: 0, paddingBottom: tokens.space.wide },
+  headerAction: { width: 24, alignItems: 'center', justifyContent: 'center' },
+  statusContent: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },
+  statusBody: { flex: 1, paddingHorizontal: tokens.space.page, gap: tokens.space.md },
+  conditionBlock: { gap: 6 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  condition: { color: tokens.v2.label, fontWeight: '600', fontSize: 13, paddingVertical: 4, paddingHorizontal: 10,
-    borderRadius: 14, backgroundColor: tokens.v2.pale, overflow: 'hidden' },
-  edit: { alignSelf: 'flex-start', paddingVertical: 4 },
-  editText: { color: tokens.v2.label, fontWeight: '700', fontSize: 14 },
-  title: { color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 27 },
-  loadingRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginVertical: 8 },
-  loadingLabel: { color: tokens.ink, fontWeight: '800', fontSize: 17 },
-  skeleton: { backgroundColor: tokens.white, borderRadius: 16, flexDirection: 'row', gap: 12, alignItems: 'flex-start', padding: 16, minHeight: 80 },
-  skeletonLead: { minHeight: 146 },
-  skeletonIcon: { width: 44, height: 44, borderRadius: 10, backgroundColor: tokens.v2.pale },
-  skeletonLines: { flex: 1, paddingTop: 4, gap: 8 },
-  skeletonTitle: { width: '62%', height: 14, borderRadius: 5, backgroundColor: tokens.v2.pale },
-  skeletonSubtitle: { width: '38%', height: 12, borderRadius: 5, backgroundColor: tokens.v2.pale },
-  errorBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  errorText: { color: tokens.v2.label, fontSize: 15, textAlign: 'center' },
-  detailError: { color: tokens.v2.muted, fontSize: 13, textAlign: 'center' },
-  footer: { gap: 6, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
-  card: { padding: 14, gap: 10, borderRadius: 18 },
-  firstCard: { borderWidth: 1.5, borderColor: tokens.green },
-  resultHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  condition: {
+    height: 32,
+    lineHeight: 29,
+    paddingHorizontal: 10.5,
+    borderWidth: 1.5,
+    borderColor: tokens.line,
+    borderRadius: 16,
+    backgroundColor: tokens.white,
+    overflow: 'hidden',
+    color: tokens.textSecondary,
+    fontWeight: '600',
+    fontSize: 13.5,
+    letterSpacing: -0.18,
+  },
+  edit: { alignSelf: 'flex-start', paddingHorizontal: 4, paddingVertical: 2 },
+  editText: {
+    color: tokens.textSecondary,
+    fontWeight: '700',
+    fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.18,
+    textDecorationLine: 'underline',
+  },
+  title: { marginTop: tokens.space.sm, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55 },
+  loadingRow: { marginTop: tokens.space.md, alignItems: 'center', flexDirection: 'row', gap: 10 },
+  loadingLabel: { color: tokens.ink, fontWeight: '800', fontSize: 17, lineHeight: 24.65, letterSpacing: -0.18 },
+  skeleton: {
+    height: 76,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    backgroundColor: tokens.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  skeletonIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: tokens.surfaceTint },
+  skeletonLines: { flex: 1, gap: 8 },
+  skeletonTitle: { height: 14, borderRadius: 7, backgroundColor: tokens.surfaceTint },
+  skeletonSubtitle: { width: 87, height: 12, borderRadius: 6, backgroundColor: tokens.surfaceTint },
+  skeletonPrice: { width: 56, height: 22, borderRadius: 10, backgroundColor: tokens.surfaceTint },
+  errorBody: { marginTop: 60, alignItems: 'center' },
+  errorIcon: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.errorBg },
+  errorTitle: { marginTop: 16, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55, textAlign: 'center' },
+  errorText: { marginTop: 8, color: tokens.textSecondary, fontSize: 15, lineHeight: 22.5, letterSpacing: -0.18, textAlign: 'center' },
+  detailError: { marginTop: 8, color: tokens.muted, fontSize: 13, lineHeight: 18.85, textAlign: 'center' },
+  footer: { gap: 7, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md },
+  card: { padding: 16, gap: 14, borderRadius: tokens.radius.card, backgroundColor: tokens.surface },
+  leadCard: {
+    padding: 18,
+    gap: 12,
+    elevation: 3,
+    shadowColor: tokens.ink,
+    shadowOpacity: 0.06,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  resultHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   resultInfo: { flex: 1 },
-  cafeName: { color: tokens.ink, fontWeight: '800', fontSize: 17, lineHeight: 23 },
-  resultMeta: { color: tokens.v2.muted, fontSize: 13, lineHeight: 18, flexShrink: 1 },
-  rank: { color: tokens.v2.faint, fontWeight: '800', fontSize: 32 },
-  firstRank: { color: tokens.green, fontSize: 44 },
-  reason: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: tokens.v2.greenTint, borderRadius: 12 },
-  reasonText: { flex: 1, color: tokens.board, fontSize: 14, lineHeight: 20 },
+  leadLogo: { borderRadius: 14, overflow: 'hidden' },
+  cafeName: { color: tokens.ink, fontWeight: '800', fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18 },
+  leadCafeName: { fontSize: 17, lineHeight: 24.65 },
+  resultMeta: { color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, flexShrink: 1 },
+  rank: { width: 20, fontFamily: tokens.fontNumbersStrong, color: tokens.textFaint, fontSize: 32, lineHeight: 32, includeFontPadding: false },
+  leadRank: { width: 26, color: tokens.green, fontSize: 44, lineHeight: 44 },
+  price: { fontFamily: tokens.fontNumbers, color: tokens.ink, fontSize: 24, lineHeight: 24, includeFontPadding: false },
+  leadPrice: { fontSize: 28, lineHeight: 28 },
+  priceUnit: { ...font, fontWeight: '700', fontSize: 12, letterSpacing: -0.24 },
+  leadPriceUnit: { fontSize: 14, letterSpacing: -0.28 },
+  reason: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: tokens.greenLight,
+    borderRadius: 14,
+  },
+  reasonIcon: { marginTop: 2 },
+  reasonText: { flex: 1, color: tokens.recommend.reasonInk, fontSize: 14, lineHeight: 21.7, letterSpacing: -0.18 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: {
+    height: 22,
+    lineHeight: 20,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: tokens.line,
+    borderRadius: 6,
+    overflow: 'hidden',
+    color: tokens.textSecondary,
+    fontWeight: '700',
+    fontSize: 12,
+    letterSpacing: -0.12,
+  },
   buttons: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  cardAction: { flex: 1, minHeight: 46, paddingHorizontal: 5 },
-  smallButton: { minHeight: 40, paddingVertical: 7 },
+  cardAction: { flex: 1, paddingHorizontal: 6 },
   explanation: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  caffeine: { gap: 8 },
-  caffeineCard: { backgroundColor: tokens.v2.greenTint, borderRadius: 12, padding: 12, gap: 8 },
-  caffeineWarning: { backgroundColor: tokens.saleSoft },
-  warningTitle: { flex: 1, color: tokens.green, fontWeight: '800', fontSize: 15 },
+  explanationText: { flex: 1, color: tokens.muted, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18 },
+  caffeine: { gap: tokens.space.md },
+  caffeineCard: { backgroundColor: tokens.greenLight, borderRadius: 14, padding: 14 },
+  caffeineWarning: { backgroundColor: tokens.errorBg },
+  caffeineHeading: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  warningTitle: { flex: 1, color: tokens.green, fontWeight: '800', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18 },
+  warningInk: { color: tokens.errorInk },
   warningRed: { color: tokens.sale },
-  mg: { color: tokens.green, fontWeight: '800', fontSize: 28 },
-  mgUnit: { fontSize: 13 },
-  caffeineGraph: { height: 34, paddingTop: 4 },
-  caffeineTrack: { flexDirection: 'row', height: 11, borderRadius: 7, overflow: 'hidden', backgroundColor: tokens.v2.stroke },
-  caffeineKnown: { backgroundColor: tokens.green },
+  mg: { fontFamily: tokens.fontNumbersStrong, color: tokens.green, fontSize: 28, lineHeight: 28, includeFontPadding: false },
+  mgUnit: { ...font, fontWeight: '700', fontSize: 13, letterSpacing: -0.18 },
+  caffeineGraph: { marginTop: 14, height: 33 },
+  caffeineTrack: { flexDirection: 'row', height: 14, borderRadius: 7, overflow: 'hidden', backgroundColor: tokens.white },
+  caffeineRecorded: { backgroundColor: tokens.ink },
+  caffeineMenu: { backgroundColor: tokens.deal },
   caffeineOver: { backgroundColor: tokens.sale },
-  reference: { position: 'absolute', width: 1, height: 19, top: 0, backgroundColor: tokens.v2.muted },
-  referenceText: { position: 'absolute', width: 68, right: 0, top: 19, textAlign: 'right', color: tokens.v2.label, fontSize: 12, fontWeight: '700' },
-  caffeineMeta: { color: tokens.v2.label, fontSize: 12, lineHeight: 17 },
-  unknownCaffeine: { color: tokens.v2.label, fontSize: 12, backgroundColor: tokens.v2.pale, padding: 6, borderRadius: 8 },
+  referenceText: {
+    position: 'absolute',
+    top: 15.6,
+    width: 60,
+    marginLeft: -30,
+    textAlign: 'center',
+    color: tokens.textSecondary,
+    fontSize: 12,
+    lineHeight: 16.8,
+    fontWeight: '700',
+    letterSpacing: -0.18,
+  },
+  caffeineMeta: { marginTop: 1, color: tokens.textSecondary, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18 },
+  unknownCaffeine: {
+    alignSelf: 'flex-start',
+    height: 22,
+    paddingHorizontal: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderRadius: 6,
+    backgroundColor: tokens.surfaceTint,
+  },
+  unknownCaffeineText: { color: tokens.textSecondary, fontWeight: '700', fontSize: 12, lineHeight: 17.4, letterSpacing: -0.12 },
 });

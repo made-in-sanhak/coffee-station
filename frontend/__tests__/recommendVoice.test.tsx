@@ -4,7 +4,7 @@ import RecommendScreen from '../src/screens/recommend/RecommendScreen';
 import { native } from '../src/app/native';
 import { api } from '../src/app/api';
 import { DEFAULT_PREFERENCES } from '../src/app/domain';
-import { Button, Chip } from '../src/app/ui';
+import { ActionButton, ChoiceChip } from '../src/screens/recommend/RecommendationUi';
 import { usePersonalStore } from '../src/store/personalStore';
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
@@ -102,7 +102,7 @@ test.each(['fresh', 'saved'])(
 
     const selectedChips = () =>
       tree.root
-        .findAllByType(Chip)
+        .findAllByType(ChoiceChip)
         .filter(chip => chip.props.selected)
         .map(chip => chip.props.label);
     expect(selectedChips()).toEqual([]);
@@ -239,11 +239,11 @@ test('natural-language preparation sends selected chips and confirms merged cond
   try {
     const { tree, input, navigation } = await render();
     await act(() => {
-      tree.root.findAllByType(Chip).find(node => node.props.label === '3,000원 이하')!.props.onPress();
-      tree.root.findAllByType(Chip).find(node => node.props.label === '우유 들어간')!.props.onPress();
+      tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '3,000원 이하')!.props.onPress();
+      tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '우유 들어간')!.props.onPress();
       input().props.onChangeText('5천 원 이하 디카페인 메뉴를 찾아줘');
     });
-    const button = () => tree.root.findByType(Button);
+    const button = () => tree.root.findByType(ActionButton);
     expect(button().props.label).toBe('검색 조건 확인하기');
     await act(async () => {
       await button().props.onPress();
@@ -265,7 +265,7 @@ test('natural-language preparation sends selected chips and confirms merged cond
       proposalId: 'signed-merged-proposal',
     });
     await act(() => {
-      tree.root.findAllByType(Chip).find(node => node.props.label === '도보 5분')!.props.onPress();
+      tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '도보 5분')!.props.onPress();
     });
     expect(button().props.label).toBe('검색 조건 확인하기');
     expect(JSON.stringify(tree.toJSON())).not.toContain('최종 검색 조건');
@@ -282,10 +282,10 @@ test('saved preferences preselect recommendation chips and later edits retain th
     travelMode: 'drive', travelMinutes: 10,
   } });
   const { tree, input } = await render();
-  const selected = () => tree.root.findAllByType(Chip).filter(node => node.props.selected).map(node => node.props.label);
+  const selected = () => tree.root.findAllByType(ChoiceChip).filter(node => node.props.selected).map(node => node.props.label);
   expect(selected()).toEqual(['5,000원 이하', '디카페인', '차로 10분']);
   await act(() => input().props.onChangeText('입력 중인 문장'));
-  await act(() => tree.root.findAllByType(Chip).find(node => node.props.label === '3,000원 이하')!.props.onPress());
+  await act(() => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '3,000원 이하')!.props.onPress());
   await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
   expect(selected()).toContain('3,000원 이하');
   await act(() => usePersonalStore.setState({ preferences: {
@@ -314,7 +314,7 @@ test('unsupported saved tastes do not block natural language preparation', async
   try {
     const { tree, input } = await render();
     await act(() => input().props.onChangeText('5천 원 이하로 찾아줘'));
-    const button = tree.root.findAllByType(Button).find(node => node.props.label === '검색 조건 확인하기')!;
+    const button = tree.root.findAllByType(ActionButton).find(node => node.props.label === '검색 조건 확인하기')!;
     await act(async () => button.props.onPress());
     expect(post).toHaveBeenCalledWith('/api/recommendations/chat/prepare', expect.objectContaining({
       selectedConditions: expect.objectContaining({ purpose: null, tastes: ['DECAF'] }),

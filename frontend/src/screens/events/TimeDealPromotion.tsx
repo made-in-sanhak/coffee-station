@@ -176,14 +176,11 @@ export default function TimeDealPromotion({
                         <Coffee size={18} color={tokens.ink} strokeWidth={2.5} />
                       </View>
                       <View style={styles.grow}>
-                        <Text style={styles.itemName}>{deal.menuName}</Text>
-                        {!!option && (
-                          <Text style={styles.itemOption}>{option}</Text>
-                        )}
+                        <Text style={styles.itemName} numberOfLines={1}>{deal.menuName}</Text>
+                        <Text style={styles.itemOption} numberOfLines={1}>
+                          {[option, formatMoney(deal.originalPrice)].filter(Boolean).join(' · ')}
+                        </Text>
                       </View>
-                      <Text style={styles.itemOption}>
-                        {formatMoney(deal.originalPrice)}
-                      </Text>
                     </View>
                     <View style={styles.timer}>
                       <Timer size={28} color={tokens.ink} strokeWidth={2.5} />
@@ -239,6 +236,7 @@ export default function TimeDealPromotion({
   );
 }
 const font = { fontFamily: tokens.font };
+// 15-A·15-B 좌표 그대로(띠 16,904 358x56 / 팝업 350폭, 머리 196)
 const styles = StyleSheet.create({
   grow: { flex: 1 },
   bar: {
@@ -253,25 +251,28 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.ink,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     elevation: 8,
   },
   barTime: {
-    ...font,
-    fontSize: 20,
-    fontWeight: '800',
+    fontFamily: tokens.fontNumbers,
+    fontSize: 22,
+    lineHeight: 22,
+    includeFontPadding: false,
     color: tokens.deal,
-    marginRight: 6,
+    marginLeft: 4,
+    marginRight: 10,
   },
-  barCafe: { ...font, fontSize: 12, color: tokens.onDarkMuted },
-  barTitle: { ...font, fontSize: 14, fontWeight: '700', color: tokens.white },
+  barCafe: { ...font, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18, color: tokens.onDarkMuted },
+  barTitle: { ...font, fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18, fontWeight: '700', color: tokens.white },
   barPill: {
+    height: 38,
+    marginLeft: 8,
+    justifyContent: 'center',
     backgroundColor: tokens.deal,
     paddingHorizontal: 14,
-    paddingVertical: 9,
     borderRadius: 10,
   },
-  barPillText: { ...font, fontSize: 13, fontWeight: '700', color: tokens.ink },
+  barPillText: { ...font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.26, fontWeight: '700', color: tokens.ink },
   dim: {
     flex: 1,
     backgroundColor: tokens.scrim,
@@ -315,28 +316,32 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 13,
   },
-  tagText: { ...font, fontSize: 12, fontWeight: '700', color: tokens.ink },
+  tagText: { ...font, fontSize: 12, lineHeight: 18, letterSpacing: -0.12, fontWeight: '700', color: tokens.ink },
   heroCafe: {
     ...font,
     marginTop: 16,
     marginRight: 40,
     fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.18,
     fontWeight: '600',
-    color: tokens.onDarkMuted,
+    color: tokens.onDarkStrong,
   },
-  heroRate: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  heroRate: { marginTop: 10, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   heroPercent: {
-    ...font,
-    fontSize: 64,
-    lineHeight: 76,
-    fontWeight: '900',
+    fontFamily: tokens.fontNumbersStrong,
+    fontSize: 72,
+    lineHeight: 80,
+    includeFontPadding: false,
     color: tokens.deal,
-    letterSpacing: -1,
+    letterSpacing: -0.5,
   },
   heroSale: {
     ...font,
+    marginBottom: 8,
     fontSize: 28,
-    lineHeight: 44,
+    lineHeight: 36,
+    letterSpacing: -0.6,
     fontWeight: '800',
     color: tokens.white,
   },
@@ -347,20 +352,21 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: tokens.onDarkLine,
+    backgroundColor: tokens.recommend.onDarkClose,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, gap: 12 },
-  titleBlock: { gap: 4 },
+  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 33, gap: 12 },
+  titleBlock: { gap: 4, marginBottom: 2 },
   title: {
     ...font,
     fontSize: 21,
+    lineHeight: 29,
     fontWeight: '800',
     color: tokens.ink,
     letterSpacing: -0.5,
   },
-  description: { ...font, fontSize: 13, lineHeight: 19, color: tokens.muted },
+  description: { ...font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -378,8 +384,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  itemName: { ...font, fontSize: 12, fontWeight: '700', color: tokens.ink },
-  itemOption: { ...font, fontSize: 11, color: tokens.muted },
+  itemName: { ...font, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18, fontWeight: '700', color: tokens.ink },
+  itemOption: { ...font, fontSize: 11, lineHeight: 16, letterSpacing: -0.18, color: tokens.muted },
   timer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -390,36 +396,39 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   timerTime: {
-    ...font,
-    fontSize: 30,
-    lineHeight: 38,
-    fontWeight: '800',
+    fontFamily: tokens.fontNumbersStrong,
+    fontSize: 32,
+    lineHeight: 40,
+    includeFontPadding: false,
     color: tokens.ink,
   },
-  timerLabel: { ...font, fontSize: 13, fontWeight: '600', color: tokens.muted },
+  timerLabel: { ...font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, fontWeight: '600', color: tokens.textSecondary },
   priceRow: {
+    marginTop: 1,
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   original: {
     ...font,
     fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.18,
     color: tokens.muted,
     textDecorationLine: 'line-through',
   },
-  price: { ...font, fontSize: 26, fontWeight: '800', color: tokens.sale },
+  price: { ...font, fontSize: 26, lineHeight: 34, letterSpacing: -0.6, fontWeight: '800', color: tokens.sale },
   save: {
     backgroundColor: tokens.saleSoft,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  saveText: { ...font, fontSize: 12, fontWeight: '700', color: tokens.sale },
-  order: { height: 56, borderRadius: 16 },
-  footer: { flexDirection: 'row', alignItems: 'center', paddingTop: 2 },
-  footerMuted: { ...font, fontSize: 13, color: tokens.muted },
-  footerClose: { ...font, fontSize: 13, fontWeight: '700', color: tokens.ink },
+  saveText: { ...font, fontSize: 12, lineHeight: 18, letterSpacing: -0.12, fontWeight: '700', color: tokens.sale },
+  order: { height: 56, borderRadius: 16, marginTop: 3 },
+  footer: { flexDirection: 'row', alignItems: 'center', marginTop: 10 },
+  footerMuted: { ...font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
+  footerClose: { ...font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, fontWeight: '700', color: tokens.ink },
   error: { ...font, fontSize: 12, color: tokens.sale },
 });

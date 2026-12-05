@@ -4,7 +4,7 @@ import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search,
 import { mockRewardsCoupons, mockVerifiedProgress } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
 import type { Cafe } from '../../app/domain';
-import { Board, BoardDigits, Screen, V2Price, V2StoreLogo, tokens } from '../../app/ui';
+import { Board, BoardDigits, Screen, V2StoreLogo, formatMoney, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 import { useSessionStore } from '../../store/sessionStore';
@@ -39,8 +39,10 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
-  // TODO(백엔드 협의) 홈 쿠폰 보유 수
-  const available = preview ? mockRewardsCoupons().filter(coupon => couponStatus(coupon) === 'available').length : undefined;
+  // TODO(백엔드 협의) 홈 쿠폰 보유 수와 영수증 쿠폰 금액은 아직 서버가 알려 주지 않아 모의 쿠폰에서만 보여 준다.
+  const previewCoupons = preview ? mockRewardsCoupons() : undefined;
+  const available = previewCoupons?.filter(coupon => couponStatus(coupon) === 'available').length;
+  const receiptCoupon = previewCoupons?.find(coupon => coupon.id === 'mock-coupon-receipt' && coupon.type === 'FIXED');
   const progress = preview ? mockVerifiedProgress : receiptCouponProgress(statistics.data);
   const showMap = () => navigation.navigate('Map');
   const search = () => navigation.navigate('PlaceSearch');
@@ -56,7 +58,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   return (
     <Screen navigation={navigation} header={false} tab="home" footer={<TimeDealPromotion navigation={navigation} />} contentStyle={s.body}>
       <View style={s.row}>
-        <Pressable accessibilityRole="button" onPress={search} style={s.inline}>
+        <Pressable accessibilityRole="button" onPress={search} style={s.areaRow}>
           <MapPin size={18} color={tokens.ink} />
           <Text style={s.area}>{place || (preview ? '행신동' : '우리 동네')}</Text>
           <ChevronDown size={18} color={tokens.ink} />
@@ -79,32 +81,38 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
       <Board style={s.board}>
         <View style={s.row}>
           <Text style={s.boardMeta}>오늘 우리 동네 아아 최저가</Text>
-          <Pressable accessibilityRole="button" onPress={showMap} style={s.inline}>
+          <Pressable accessibilityRole="button" onPress={showMap} style={s.boardLinkRow}>
             <Text style={s.boardLink}>지도에서 보기</Text>
             <ChevronRight size={16} color={tokens.deal} />
           </Pressable>
         </View>
         {best ? (
           <>
-            <View style={s.row}>
+            <View style={s.bestRow}>
               <BoardDigits value={best.menu.price} compact />
               <View style={s.best}>
-                <Text style={s.bestTag}>최저</Text>
-                <Text style={s.boardMeta} numberOfLines={1}>{best.cafe.brand || best.cafe.name}</Text>
-                <Text style={s.boardMeta}>{distanceLabel(best.cafe.distance)} · {best.menu.size}</Text>
+                <Text style={[s.tag, s.bestTag]}>최저</Text>
+                <Text style={s.bestMeta} numberOfLines={1}>{best.cafe.brand || best.cafe.name}</Text>
+                <Text style={s.bestMeta}>{distanceLabel(best.cafe.distance)} · {best.menu.size}</Text>
               </View>
             </View>
             <View style={s.boardStats}>
-              {comparable.slice(1, 3).map(({ cafe, menu }) => (
-                <View key={cafe.id} style={s.stat}>
-                  <Text style={s.boardMeta} numberOfLines={1}>{cafe.brand || cafe.name}</Text>
-                  <V2Price amount={menu.price} size={20} color={tokens.white} />
-                </View>
+              {[
+                ...comparable.slice(1, 3).map(({ cafe, menu }) => ({
+                  key: cafe.id,
+                  label: `${cafe.brand || cafe.name} · ${distanceLabel(cafe.distance)}`,
+                  price: menu.price as number | null,
+                })),
+                { key: 'average', label: '주변 평균', price: average },
+              ].map(({ key, label, price }, index) => (
+                <React.Fragment key={key}>
+                  {index > 0 && <View style={s.statDivider} />}
+                  <View style={s.stat}>
+                    <Text style={s.statLabel} numberOfLines={1}>{label}</Text>
+                    <Text style={s.statPrice} numberOfLines={1}>{price == null ? '–' : price.toLocaleString('ko-KR')}</Text>
+                  </View>
+                </React.Fragment>
               ))}
-              <View style={s.stat}>
-                <Text style={s.boardMeta}>주변 평균</Text>
-                <V2Price amount={average} size={20} color={tokens.white} />
-              </View>
             </View>
             {comparable.some(({ menu }) => menu.isDemo || menu.source === 'DEMO') &&
               <Text style={s.boardMeta}>시연용 가격이 포함돼요.</Text>}
@@ -126,11 +134,16 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
       <Pressable accessibilityRole="button" onPress={receipt} style={s.stamps}>
         <View style={s.grow}>
           <Text style={s.stampTitle}>{progress === 2 ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
-          <Text style={s.stampCaption}>{progress == null ? '영수증 찍기' : `벌써 ${progress}장 모았어요`}</Text>
+          <Text style={s.stampCaption}>
+            {progress == null ? '영수증 찍기' : `벌써 ${progress}장 모았어요`}
+            {progress != null && receiptCoupon ? ` · ${formatMoney(receiptCoupon.value)} 할인` : ''}
+          </Text>
         </View>
         {progress != null && [0, 1, 2].map(index => (
           <View key={index} style={[s.stamp, progress > index && s.stampDone]}>
-            {progress > index ? <Check size={16} color={tokens.ink} /> : <Plus size={16} color={tokens.amberInk} />}
+            {progress > index
+              ? <Check size={16} color={tokens.ink} strokeWidth={2.5} />
+              : <Plus size={16} color={tokens.amberInk} strokeWidth={2.5} />}
           </View>
         ))}
       </Pressable>
@@ -148,15 +161,17 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
             onPress={() => navigation.navigate('CafeDetail', { cafeId: cafe.id, cafe })}
             style={s.cafeCard}
           >
-            <View style={s.row}><V2StoreLogo name={cafe.name} />{index === 0 && <Text style={s.bestTag}>최저가</Text>}</View>
+            <View style={s.row}><V2StoreLogo name={cafe.name} />{index === 0 && <Text style={s.tag}>최저가</Text>}</View>
             <Text style={s.cafeName} numberOfLines={1}>{cafe.name}</Text>
-            <View style={s.inline}>
-              {cafe.rating != null && <Star size={16} color={tokens.deal} />}
-              <Text style={s.more}>{[cafe.rating, distanceLabel(cafe.distance)].filter(Boolean).join(' · ')}</Text>
+            <View style={s.rating}>
+              {cafe.rating != null && <Star size={16} color={tokens.deal} fill={tokens.deal} />}
+              <Text style={s.ratingText}>{[cafe.rating, distanceLabel(cafe.distance)].filter(Boolean).join(' · ')}</Text>
             </View>
-            <View style={s.row}>
+            <View style={s.cardPriceRow}>
               <Text numberOfLines={1} style={s.cafeMenu}>{menu.name}</Text>
-              <V2Price amount={menu.price} size={24} />
+              <Text numberOfLines={1} style={s.cardPrice}>
+                {menu.price.toLocaleString('ko-KR')}<Text style={s.cardUnit}>{' 원'}</Text>
+              </Text>
             </View>
           </Pressable>
         ))}
@@ -169,41 +184,62 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   );
 }
 
+// 15-B 간격은 디자인 좌표 그대로: 본문 기본 간격 12에 모자라는 만큼만 marginTop으로 더한다.
 const s = StyleSheet.create({
   body: { paddingTop: space.sm, gap: space.md },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  areaRow: { flexDirection: 'row', alignItems: 'center' },
   headerIcons: { flexDirection: 'row', gap: space.page, paddingRight: space.sm },
-  area: { fontFamily: tokens.fontExtrabold, fontSize: 18, color: tokens.ink },
-  count: { position: 'absolute', top: -5, right: -8, minWidth: 16, borderRadius: radius.chip, backgroundColor: tokens.sale, color: tokens.white, textAlign: 'center', fontFamily: tokens.fontNumbers, fontSize: 13 },
-  hero: { marginTop: space.xs, fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 26, lineHeight: 33, letterSpacing: -0.78 },
-  search: { height: tokens.size.action, paddingHorizontal: space.card, flexDirection: 'row', alignItems: 'center', gap: space.compact, borderRadius: radius.control, backgroundColor: tokens.surface },
-  placeholder: { fontFamily: tokens.fontMedium, fontSize: 16, color: tokens.textFaint },
-  board: { minHeight: 190 },
-  boardMeta: { fontFamily: tokens.fontSemibold, color: tokens.onDarkMuted, fontSize: 13, flexShrink: 1 },
-  boardLink: { fontFamily: tokens.font, fontWeight: '700', fontSize: 13, color: tokens.deal },
+  area: { marginLeft: 2, fontFamily: tokens.fontExtrabold, fontSize: 18, lineHeight: 26, letterSpacing: -0.18, color: tokens.ink },
+  count: {
+    position: 'absolute', top: -5, right: -7, minWidth: 16, height: 16, paddingHorizontal: 3,
+    borderRadius: 8, overflow: 'hidden', backgroundColor: tokens.sale, color: tokens.white,
+    textAlign: 'center', fontFamily: tokens.fontNumbers, fontSize: 13, lineHeight: 16,
+  },
+  hero: { marginTop: 1, fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 26, lineHeight: 33.28, letterSpacing: -0.78 },
+  search: { marginTop: space.xs, height: tokens.size.action, paddingHorizontal: space.card, flexDirection: 'row', alignItems: 'center', gap: space.compact, borderRadius: radius.control, backgroundColor: tokens.surface },
+  placeholder: { fontFamily: tokens.fontMedium, fontSize: 16, letterSpacing: -0.18, color: tokens.textFaint },
+  board: { minHeight: 190, paddingTop: 15, paddingBottom: 14 },
+  boardMeta: { fontFamily: tokens.fontSemibold, color: tokens.onDarkMuted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, flexShrink: 1 },
+  boardLinkRow: { flexDirection: 'row', alignItems: 'center' },
+  boardLink: { fontFamily: tokens.font, fontWeight: '700', fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.deal },
   boardEmpty: { marginVertical: space.wide, fontFamily: tokens.font, color: tokens.white, fontSize: 16 },
-  best: { flex: 1, alignItems: 'flex-end', marginLeft: space.sm, gap: space.xs },
-  bestTag: { backgroundColor: tokens.deal, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 12 },
-  boardStats: { flexDirection: 'row', paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.onDarkLine },
+  bestRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  best: { flex: 1, alignItems: 'flex-end', marginLeft: space.sm },
+  tag: {
+    height: 22, lineHeight: 22, paddingHorizontal: 7, borderRadius: 6, overflow: 'hidden',
+    backgroundColor: tokens.deal, fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 12, letterSpacing: -0.12,
+  },
+  bestTag: { marginBottom: 5 },
+  bestMeta: { fontFamily: tokens.font, color: tokens.onDarkStrong, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, textAlign: 'right' },
+  boardStats: { flexDirection: 'row', marginTop: 2, paddingTop: 9, borderTopWidth: 1, borderTopColor: tokens.v2.whiteAlpha },
   stat: { flex: 1, gap: space.xs },
+  statDivider: { width: 1, marginRight: 11, alignSelf: 'stretch', backgroundColor: tokens.v2.whiteAlpha },
+  statLabel: { fontFamily: tokens.font, color: tokens.onDarkMuted, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18 },
+  statPrice: { fontFamily: tokens.fontNumbersStrong, color: tokens.white, fontSize: 20, lineHeight: 20, letterSpacing: 0.2, includeFontPadding: false },
   shortcuts: { flexDirection: 'row', gap: space.sm },
-  shortcut: { flex: 1, minHeight: 88, paddingVertical: space.md, paddingHorizontal: space.xs, alignItems: 'center', justifyContent: 'center', gap: space.sm, borderRadius: radius.tile, backgroundColor: tokens.surface },
+  shortcut: { flex: 1, minHeight: 88, paddingTop: 14, paddingBottom: space.md, paddingHorizontal: space.xs, alignItems: 'center', gap: 7, borderRadius: radius.tile, backgroundColor: tokens.surface },
   shortcutIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  shortcutLabel: { fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 13 },
-  stamps: { minHeight: 68, padding: space.card, backgroundColor: tokens.dealSoft, borderRadius: radius.card, flexDirection: 'row', gap: space.xs, alignItems: 'center' },
+  shortcutLabel: { fontFamily: tokens.font, fontWeight: '700', color: tokens.ink, fontSize: 13, lineHeight: 15.6, letterSpacing: -0.18 },
+  stamps: { minHeight: 68, paddingHorizontal: space.card, paddingTop: 13, paddingBottom: 15, backgroundColor: tokens.dealSoft, borderRadius: radius.card, flexDirection: 'row', gap: space.xs, alignItems: 'center' },
   grow: { flex: 1 },
-  stampTitle: { fontFamily: tokens.fontExtrabold, fontSize: 15, color: tokens.ink },
-  stampCaption: { fontFamily: tokens.fontSemibold, fontSize: 13, color: tokens.amberInk, marginTop: space.xs },
+  stampTitle: { fontFamily: tokens.fontExtrabold, fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.ink },
+  stampCaption: { fontFamily: tokens.fontSemibold, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.amberInk },
   stamp: { width: 30, height: 30, borderRadius: radius.chip, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: tokens.deal },
   stampDone: { backgroundColor: tokens.deal },
-  cafesHeader: { marginTop: space.card },
-  heading: { fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 19, letterSpacing: -0.38 },
-  more: { fontFamily: tokens.fontSemibold, color: tokens.muted, fontSize: 14 },
+  cafesHeader: { marginTop: 18 },
+  heading: { fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 19, lineHeight: 25.65, letterSpacing: -0.38 },
+  more: { fontFamily: tokens.fontSemibold, color: tokens.muted, fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18 },
   carousel: { marginHorizontal: -space.page },
   cards: { gap: space.compact, paddingHorizontal: space.page },
-  cafeCard: { width: 212, minHeight: 161, padding: 14, borderRadius: radius.card, backgroundColor: tokens.surface, gap: space.sm },
-  cafeName: { fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 16 },
-  cafeMenu: { flexShrink: 1, fontFamily: tokens.fontSemibold, color: tokens.textSecondary, fontSize: 13 },
+  cafeCard: { width: 212, minHeight: 161, padding: 14, borderRadius: radius.card, backgroundColor: tokens.surface },
+  cafeName: { marginTop: space.md, fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18 },
+  rating: { marginTop: 1, flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  ratingText: { fontFamily: tokens.font, color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
+  cardPriceRow: { marginTop: space.compact, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: space.sm },
+  cafeMenu: { flexShrink: 1, fontFamily: tokens.fontSemibold, color: tokens.textSecondary, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
+  cardPrice: { fontFamily: tokens.fontNumbers, color: tokens.ink, fontSize: 24, lineHeight: 24, includeFontPadding: false },
+  cardUnit: { fontFamily: tokens.font, fontWeight: '700', fontSize: 12, letterSpacing: -0.24 },
   settings: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-end' },
 });

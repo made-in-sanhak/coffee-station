@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Button } from '../src/app/ui';
+import { ActionButton } from '../src/screens/recommend/RecommendationUi';
 import RecommendationResultScreen from '../src/screens/recommend/RecommendationResultScreen';
 import type { RecommendationRequest, RecommendationResult } from '../src/app/domain';
 import { mockConfirmRecommendation, mockPrepareRecommendation } from '../src/api/mocks/recommendationChat';
@@ -41,7 +41,7 @@ async function render(params: Props['route']['params'] = { request }) {
   return navigation;
 }
 const action = (label: string) =>
-  tree!.root.findAllByType(Button).find(button => button.props.label === label)!.props.onPress;
+  tree!.root.findAllByType(ActionButton).find(button => button.props.label === label)!.props.onPress;
 beforeEach(() => mockPost.mockReset());
 afterEach(async () => {
   await act(() => tree?.unmount());
@@ -53,7 +53,7 @@ test('AI 추천을 기다리는 동안 조건을 표시하고 취소로 돌아�
   mockPost.mockReturnValue(new Promise<RecommendationResult>(() => {}));
   const navigation = await render();
   expect(JSON.stringify(tree!.toJSON())).toContain('조건에 맞는 카페를 고르고 있어요');
-  expect(JSON.stringify(tree!.toJSON())).toContain('5,000원 이하로');
+  expect(JSON.stringify(tree!.toJSON())).toContain('5천 원 이하');
   await act(() => action('취소')());
   expect(navigation.goBack).toHaveBeenCalledTimes(1);
   expect(mockPost).toHaveBeenCalledWith('/api/recommendations/search', {

@@ -5,6 +5,7 @@ import {
   Image,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -288,6 +289,8 @@ export function Screen({
       style={[styles.screen, headerTone === 'dark' && styles.darkScreen]}
       edges={['top', 'left', 'right', 'bottom']}
     >
+      {/* 머리가 검은 화면은 상태 표시줄 글씨를 흰색으로 둔다. 화면마다 두어 뒤로 가면 원래 색으로 돌아간다. */}
+      <StatusBar barStyle={headerTone === 'dark' ? 'light-content' : 'dark-content'} />
       {header ? (
         title !== undefined ? (
           <View style={[styles.header, headerTone === 'dark' && styles.darkHeader]}>

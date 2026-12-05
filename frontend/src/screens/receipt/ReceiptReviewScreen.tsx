@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Check, Pencil, Ticket } from 'lucide-react-native';
 import { api } from '../../app/api';
 import { ApiError } from '../../api/client';
 import type { Purchase, PurchaseInput } from '../../app/domain';
@@ -25,7 +26,7 @@ import {
   validateReceiptForm,
   type ReceiptFormItem,
 } from './receiptForm';
-import { RewardAsset, ReceiptThumbnail } from './RewardVisuals';
+import { ReceiptThumbnail } from './RewardVisuals';
 import ReceiptIntakeSheet from './ReceiptIntakeSheet';
 import { useRewardPreview } from './useRewardPreview';
 import { rewardColors as c, rewardStyles as s } from './RewardStyles';
@@ -188,10 +189,12 @@ export default function ReceiptReviewScreen({
   };
   const selected = typeof editing === 'number' ? form.items[editing] : null;
   const retake = () => navigation.goBack();
+  const locked = saving || !!idempotencyKey.current;
   return (
     <Screen
       navigation={navigation}
       title={localPurchaseId ? '구매 기록 수정' : '읽은 내용 확인'}
+      contentStyle={st.screenContent}
       footer={
         <View style={st.footer}>
           {draft.sample && !mockScan ? (
@@ -202,8 +205,9 @@ export default function ReceiptReviewScreen({
                 label="다시 찍기"
                 variant="outline"
                 onPress={retake}
-                disabled={saving || !!idempotencyKey.current}
+                disabled={locked}
                 style={st.retake}
+                textStyle={st.retakeLabel}
               />
               <Button
                 testID="receipt-save"
@@ -216,13 +220,14 @@ export default function ReceiptReviewScreen({
                 loading={saving}
                 onPress={() => save(localOnly || !user)}
                 style={s.flex}
+                textStyle={st.saveLabel}
               />
             </>
           )}
         </View>
       }
     >
-      <View style={s.content}>
+      <View style={st.body}>
         <View style={st.summary}>
           <ReceiptThumbnail imageUri={draft.imageUri} />
           <View style={s.flex}>
@@ -243,13 +248,11 @@ export default function ReceiptReviewScreen({
             accessibilityRole="button"
             accessibilityLabel="매장명 수정"
             testID="receipt-edit-store"
-            disabled={saving || !!idempotencyKey.current}
+            disabled={locked}
             onPress={() => setEditing('store')}
             style={st.fieldRow}
           >
-            <View style={st.check}>
-              <RewardAsset name={form.storeName ? 'check' : 'editSmall'} />
-            </View>
+            <FieldMark done={!!form.storeName} />
             <View style={s.flex}>
               <Text style={st.label}>매장</Text>
               <Text style={st.value}>
@@ -261,40 +264,35 @@ export default function ReceiptReviewScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="결제 일시 수정"
-            disabled={saving || !!idempotencyKey.current}
+            disabled={locked}
             onPress={() => setEditing('date')}
-            style={st.fieldRow}
+            style={[st.fieldRow, st.fieldDivider]}
           >
-            <View style={st.check}>
-              <RewardAsset name={form.purchasedAt ? 'check' : 'editSmall'} />
-            </View>
+            <FieldMark done={!!form.purchasedAt} />
             <View style={s.flex}>
               <Text style={st.label}>결제 일시</Text>
               <Text style={st.value}>
-                {form.purchasedAt || '결제 일시를 입력해 주세요'}
+                {form.purchasedAt
+                  ? displayPurchasedAt(form.purchasedAt)
+                  : '결제 일시를 입력해 주세요'}
               </Text>
             </View>
             <Text style={st.editText}>수정</Text>
           </Pressable>
-          <View style={st.fieldRow}>
-            <View style={st.check}>
-              <RewardAsset
-                name={
-                  form.items.every(item => item.name) ? 'check' : 'editSmall'
-                }
-              />
-            </View>
+          <View style={[st.fieldRow, st.fieldDivider]}>
+            <FieldMark done={form.items.every(item => item.name)} />
             <View style={s.flex}>
               <Text style={st.label}>구매 메뉴</Text>
+              {/* 메뉴마다 눌러서 고쳐요. '수정'은 디자인처럼 첫 줄 오른쪽에만 적어요. */}
               {form.items.map((item, index) => (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${index + 1}번째 메뉴 수정`}
                   key={index}
                   testID={`receipt-edit-item-${index}`}
-                  disabled={saving || !!idempotencyKey.current}
+                  disabled={locked}
                   onPress={() => setEditing(index)}
-                  style={s.between}
+                  style={st.menuLine}
                 >
                   <View style={s.flex}>
                     <Text style={st.value}>
@@ -311,26 +309,28 @@ export default function ReceiptReviewScreen({
                         <Text style={s.muted}>{item.standardMenuName}</Text>
                       )}
                   </View>
-                  <Text style={st.editText}>수정</Text>
+                  {index === 0 && <Text style={st.editText}>수정</Text>}
                 </Pressable>
               ))}
-              <Pressable
-                accessibilityRole="button"
-                disabled={saving || !!idempotencyKey.current}
-                onPress={addItem}
-                style={st.addMenu}
-              >
-                <Text style={[s.heading, s.green]}>+ 메뉴 추가</Text>
-              </Pressable>
+              {!mockScan && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={locked}
+                  onPress={addItem}
+                  style={st.addMenu}
+                >
+                  <Text style={[s.heading, s.green]}>+ 메뉴 추가</Text>
+                </Pressable>
+              )}
             </View>
           </View>
         </View>
         <View style={st.amount}>
-          <Text style={[s.heading, s.font15]}>결제 금액</Text>
-          <Text style={st.total}>
-            {amount.toLocaleString('ko-KR')}
+          <Text style={st.amountLabel}>결제 금액</Text>
+          <View style={st.amountValue}>
+            <Text style={st.total}>{amount.toLocaleString('ko-KR')}</Text>
             <Text style={st.unit}>원</Text>
-          </Text>
+          </View>
         </View>
         {totalMismatch && (
           <Text style={s.muted}>
@@ -349,9 +349,11 @@ export default function ReceiptReviewScreen({
         )}
         {mockScan && (
           <View style={st.rewardNote}>
-            <RewardAsset name="ticket" />
+            <Ticket size={18} color={tokens.reward.noteInk} />
             <Text style={[st.rewardText, s.flex]}>
-              저장하면 이번 달 세 번째 인증이에요. 1,000원 쿠폰이 나와요.
+              저장하면 이번 달{' '}
+              <Text style={st.rewardStrong}>세 번째 인증</Text>이에요. 1,000원
+              쿠폰이 나와요.
             </Text>
           </View>
         )}
@@ -502,12 +504,39 @@ export default function ReceiptReviewScreen({
   );
 }
 
+// 'YYYY-MM-DD HH:mm' → '2026.10.13 (화) 08:42'. 형식이 다르면 입력한 그대로 보여요.
+const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+function displayPurchasedAt(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(value.trim());
+  if (!match) return value;
+  const [, year, month, day, time] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (date.getUTCDate() !== Number(day)) return value;
+  return `${year}.${month}.${day} (${weekdays[date.getUTCDay()]}) ${time}`;
+}
+
+// 읽어 낸 칸은 초록 체크, 비어 있는 칸은 연필 표시
+function FieldMark({ done }: { done: boolean }) {
+  return (
+    <View style={st.check}>
+      {done ? (
+        <Check size={16} color={tokens.green} />
+      ) : (
+        <Pencil size={14} color={tokens.green} />
+      )}
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  screenContent: { paddingTop: 2 },
+  body: { gap: 10 },
   summary: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: tokens.space.md,
-    minHeight: 104,
+    gap: 14,
+    minHeight: 96,
+    marginBottom: 10,
   },
   heading: {
     fontFamily: tokens.fontExtrabold,
@@ -527,20 +556,23 @@ const st = StyleSheet.create({
     borderRadius: tokens.radius.card,
     backgroundColor: tokens.white,
     paddingHorizontal: tokens.space.card,
+    paddingVertical: tokens.space.xs,
   },
   fieldRow: {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 68,
-    gap: tokens.space.compact,
+    gap: tokens.space.md,
     paddingVertical: tokens.space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: tokens.border,
+  },
+  fieldDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.border,
   },
   check: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 8,
     backgroundColor: tokens.greenLight,
     alignItems: 'center',
     justifyContent: 'center',
@@ -550,6 +582,7 @@ const st = StyleSheet.create({
     fontFamily: tokens.font,
     fontSize: 13,
     lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
   value: {
     color: tokens.text,
@@ -557,6 +590,12 @@ const st = StyleSheet.create({
     fontWeight: '700',
     fontSize: 16,
     lineHeight: 23.2,
+    letterSpacing: -0.18,
+  },
+  menuLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.sm,
   },
   editText: {
     color: tokens.muted,
@@ -564,54 +603,78 @@ const st = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
     lineHeight: 20.3,
+    letterSpacing: -0.18,
   },
   addMenu: { alignSelf: 'flex-start', paddingVertical: tokens.space.xs },
   amount: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 62,
+    minHeight: 68,
+    marginBottom: 2,
     paddingHorizontal: tokens.space.card,
-    borderRadius: tokens.radius.control,
+    borderRadius: tokens.radius.card,
     backgroundColor: tokens.white,
   },
+  amountLabel: {
+    color: tokens.text,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  amountValue: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   total: {
     color: tokens.text,
     fontFamily: tokens.fontNumbers,
     fontSize: 32,
-    lineHeight: 42,
+    lineHeight: 36,
+    includeFontPadding: false,
   },
   unit: {
     color: tokens.text,
     fontFamily: tokens.font,
     fontWeight: '700',
     fontSize: 16,
+    lineHeight: 23.2,
+    letterSpacing: -0.32,
   },
   rewardNote: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: tokens.space.compact,
-    padding: tokens.space.card,
+    minHeight: 70,
+    paddingVertical: 15,
+    paddingHorizontal: tokens.space.card,
     borderRadius: tokens.radius.control,
     backgroundColor: tokens.dealSoft,
   },
   rewardText: {
-    color: tokens.amberInk,
+    color: tokens.reward.noteInk,
     fontFamily: tokens.font,
     fontSize: 14,
     lineHeight: 21,
+    letterSpacing: -0.18,
+    marginTop: -1.5,
   },
+  rewardStrong: { fontWeight: '700' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.compact,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: tokens.border,
-    backgroundColor: tokens.white,
+    backgroundColor: tokens.bg,
     paddingHorizontal: tokens.space.page,
-    paddingVertical: tokens.space.md,
+    paddingTop: tokens.space.md,
+    paddingBottom: tokens.space.md,
   },
-  retake: { minWidth: 110 },
+  retake: {
+    width: 118,
+    paddingHorizontal: 0,
+    borderWidth: 1.5,
+    borderColor: tokens.border,
+  },
+  retakeLabel: { color: tokens.text, letterSpacing: -0.34 },
+  saveLabel: { letterSpacing: -0.34 },
   scrim: { flex: 1, backgroundColor: tokens.scrim, justifyContent: 'flex-end' },
   editor: {
     maxHeight: '88%',

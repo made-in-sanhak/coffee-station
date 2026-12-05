@@ -6,24 +6,39 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Images, Pencil, Ticket } from 'lucide-react-native';
+import { Images, Pencil, Ticket, X } from 'lucide-react-native';
 import { api } from '../../app/api';
 import type { ReceiptDraft } from '../../app/domain';
 import { native } from '../../app/native';
 import { Screen, tokens } from '../../app/ui';
-import { mockReceiptDraft } from '../../api/mocks/rewards';
+import {
+  mockReceiptDraft,
+  mockVerifiedProgress,
+  useMockRewards,
+} from '../../api/mocks/rewards';
 import type { RootStackScreenProps } from '../../navigation/types';
+import { RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
 
 import { createManualDraft } from './receiptForm';
 import { clovaReceiptDraft } from './clovaReceipt';
-import { ReceiptViewfinder } from './RewardVisuals';
+import { CameraBackdrop, ReceiptViewfinder } from './RewardVisuals';
 import { useRewardPreview } from './useRewardPreview';
 import { rewardStyles as s } from './RewardStyles';
 
+// 07 영수증 찍기
 export default function ReceiptScreen({
   navigation,
 }: RootStackScreenProps<'Receipt'>) {
   const preview = useRewardPreview();
+  const previewReceiptSaved = useMockRewards(
+    state => state.purchased.length > 0,
+  );
+  // 쿠폰 진행 도장은 미리보기(모의 세션)에서만 보여요. 실제 진행도는 쿠폰함에서 확인해요.
+  const progress = preview
+    ? previewReceiptSaved
+      ? 0
+      : mockVerifiedProgress
+    : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string>();
@@ -79,27 +94,40 @@ export default function ReceiptScreen({
       },
     });
   };
+  const close = () =>
+    navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('Home');
   return (
     <Screen
-      title="영수증 찍기"
       navigation={navigation}
+      header={false}
       headerTone="dark"
       scroll={false}
       contentStyle={st.body}
     >
+      <CameraBackdrop />
+      <View style={st.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="닫기"
+          hitSlop={12}
+          onPress={close}
+          style={st.headerSide}
+        >
+          <X size={24} color={tokens.white} />
+        </Pressable>
+        <Text accessibilityRole="header" numberOfLines={1} style={st.title}>
+          영수증 찍기
+        </Text>
+        <View style={st.headerSide} />
+      </View>
       <ReceiptViewfinder
         imageUri={imageUri}
         full
         overlay={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="영수증 한 장이면 쿠폰이 나와요"
+          <CouponPill
+            progress={progress}
             onPress={() => navigation.navigate('Coupons')}
-            style={st.couponStrip}
-          >
-            <Ticket size={16} color={tokens.white} />
-            <Text style={st.stripLabel}>영수증 한 장이면 쿠폰이 나와요</Text>
-          </Pressable>
+          />
         }
       />
       {busy && (
@@ -157,27 +185,97 @@ export default function ReceiptScreen({
   );
 }
 
+// 카메라 위 쿠폰 알약. 진행 도장(노랑=모은 영수증)은 progress 가 있을 때만 그려요.
+function CouponPill({
+  progress,
+  onPress,
+}: {
+  progress?: number;
+  onPress: () => void;
+}) {
+  const stamps = Array.from(
+    { length: RECEIPTS_PER_COUPON },
+    (_, index) => progress !== undefined && index < progress,
+  );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        progress === undefined
+          ? '영수증 한 장이면 쿠폰이 나와요'
+          : `영수증 한 장이면 쿠폰이 나와요, 도장 ${progress}/${RECEIPTS_PER_COUPON}`
+      }
+      onPress={onPress}
+      style={st.couponStrip}
+    >
+      <Ticket size={16} color={tokens.white} />
+      <Text style={st.stripLabel}>영수증 한 장이면 쿠폰이 나와요</Text>
+      {progress !== undefined && (
+        <View style={st.stamps}>
+          {stamps.map((done, index) => (
+            <View key={index} style={[st.stamp, done && st.stampDone]} />
+          ))}
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 const st = StyleSheet.create({
-  body: { flex: 1, backgroundColor: tokens.ink, padding: 0, gap: 0 },
-  couponStrip: {
-    position: 'absolute',
-    top: tokens.space.xs,
-    alignSelf: 'center',
+  body: {
+    flex: 1,
+    backgroundColor: tokens.reward.cameraEdge,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    gap: 0,
+  },
+  header: {
+    height: tokens.size.header,
+    paddingHorizontal: tokens.space.card,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+  },
+  headerSide: { width: 24, alignItems: 'center', justifyContent: 'center' },
+  title: {
+    flex: 1,
+    color: tokens.white,
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 17,
+    lineHeight: 24.65,
+    letterSpacing: -0.18,
+    textAlign: 'center',
+  },
+  couponStrip: {
+    position: 'absolute',
+    top: 6,
+    alignSelf: 'center',
+    zIndex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: tokens.space.sm,
-    backgroundColor: tokens.onDarkCard,
-    minHeight: 34,
-    borderRadius: tokens.radius.chip,
-    paddingHorizontal: tokens.space.card,
+    height: 36,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    backgroundColor: tokens.reward.onCamera,
   },
   stripLabel: {
     color: tokens.white,
     fontFamily: tokens.font,
     fontWeight: '700',
     fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
+  stamps: { flexDirection: 'row', gap: 2 },
+  stamp: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: tokens.reward.stampEmpty,
+  },
+  stampDone: { backgroundColor: tokens.deal },
   status: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -189,19 +287,21 @@ const st = StyleSheet.create({
     color: tokens.chartRed,
     textAlign: 'center',
   },
+  // 앨범·직접 입력 아이콘 가운데가 양옆에서 66, 셔터 아래 36 여백 (디자인 좌표)
   controls: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    minHeight: 130,
-    paddingHorizontal: tokens.space.page,
+    paddingHorizontal: 34,
+    paddingTop: tokens.space.wide,
+    paddingBottom: 36,
   },
-  option: { alignItems: 'center', gap: tokens.space.xs, width: 64 },
+  option: { alignItems: 'center', gap: 5, width: 64 },
   optionIcon: {
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: tokens.onDarkCard,
+    backgroundColor: tokens.reward.onCamera,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -210,20 +310,21 @@ const st = StyleSheet.create({
     fontFamily: tokens.fontSemibold,
     fontSize: 12,
     lineHeight: 17.4,
+    letterSpacing: -0.18,
   },
   shutter: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     borderColor: tokens.white,
     borderWidth: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   shutterCore: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 62,
+    height: 62,
+    borderRadius: 31,
     backgroundColor: tokens.white,
   },
 });

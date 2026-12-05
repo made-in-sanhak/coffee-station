@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Check, Plus, Sun } from 'lucide-react-native';
+import { Check, Plus, ScanLine, Sun } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import type { Coupon } from '../../app/domain';
-import { tokens, Button, Empty, Screen, formatMoney } from '../../app/ui';
+import {
+  tokens,
+  Board,
+  Button,
+  Empty,
+  Screen,
+  formatMoney,
+} from '../../app/ui';
 import { native } from '../../app/native';
 import {
   mockRewardsCoupons,
@@ -22,14 +29,15 @@ import {
 } from '../purchase/purchaseMath';
 
 import { rewardColors as c, rewardStyles as s } from '../receipt/RewardStyles';
+import { DashedLine } from '../receipt/RewardVisuals';
 import { code128Bars } from './barcode';
 
+// 280x56 바코드. 양옆 흰 여백(35)은 쿠폰 표의 흰 바탕이 맡아요.
 function CouponBarcode({ code }: { code: string }) {
   try {
     const bars = code128Bars(code);
     return (
       <View accessibilityLabel={`쿠폰 코드 ${code}`} style={st.barcode}>
-        <View style={st.quietZone} />
         {bars.map((bar, index) => (
           <View
             key={index}
@@ -42,12 +50,41 @@ function CouponBarcode({ code }: { code: string }) {
             ]}
           />
         ))}
-        <View style={st.quietZone} />
       </View>
     );
   } catch {
     return null;
   }
+}
+
+// 숫자 코드만 네 자리씩 띄어 읽기 쉽게 보여 줘요. (바코드는 원래 코드 그대로)
+const spacedCode = (code: string) =>
+  /^\d+$/.test(code) ? code.replace(/(\d{4})(?=\d)/g, '$1 ') : code;
+
+// 진행 카드 오른쪽 '찍기' 버튼 (73.6x40, 검정)
+function ScanButton({
+  label,
+  onPress,
+  testID,
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress}
+      style={({ pressed }) => [st.scanButton, pressed && s.pressed]}
+    >
+      <ScanLine size={16} color={tokens.white} />
+      <Text style={st.scanLabel}>{label}</Text>
+    </Pressable>
+  );
 }
 
 export default function CouponsScreen({
@@ -173,8 +210,12 @@ export default function CouponsScreen({
   const unavailable = !preview && resource.errorStatus === 404;
 
   return (
-    <Screen navigation={navigation} title="쿠폰함">
-      <View style={s.content}>
+    <Screen
+      navigation={navigation}
+      title="쿠폰함"
+      contentStyle={st.screenContent}
+    >
+      <View style={st.body}>
         <View style={st.tabs}>
           {(
             [
@@ -211,40 +252,37 @@ export default function CouponsScreen({
           onPress={goReceipt}
           style={st.progressCard}
         >
-          <View style={[s.between, s.gap10]}>
-            <View style={s.flex}>
-              <Text style={st.progressTitle}>{startingTitle}</Text>
-              <Text style={st.description}>
-                3장 인증할 때마다 1,000원 할인 쿠폰을 드려요
-              </Text>
+          <View style={s.flex}>
+            <Text style={st.progressTitle}>{startingTitle}</Text>
+            <Text style={st.description}>
+              3장 인증할 때마다 1,000원 할인 쿠폰을 드려요
+            </Text>
+            <View style={st.stamps}>
+              {Array.from({ length: RECEIPTS_PER_COUPON }, (_, index) => (
+                <View
+                  key={index}
+                  style={[
+                    st.stamp,
+                    progress !== undefined &&
+                      index < progress &&
+                      st.completedStamp,
+                  ]}
+                >
+                  {progress !== undefined && index < progress ? (
+                    <Check size={16} color={tokens.text} />
+                  ) : (
+                    <Plus size={16} color={tokens.amberInk} />
+                  )}
+                </View>
+              ))}
             </View>
-            <Button
-              testID="coupon-go-receipt"
-              accessibilityLabel="영수증 찍기"
-              label="찍기"
-              style={st.receiptButton}
-              onPress={goReceipt}
-            />
           </View>
-          <View style={s.row}>
-            {Array.from({ length: RECEIPTS_PER_COUPON }, (_, index) => (
-              <View
-                key={index}
-                style={[
-                  st.stamp,
-                  progress !== undefined &&
-                    index < progress &&
-                    st.completedStamp,
-                ]}
-              >
-                {progress !== undefined && index < progress ? (
-                  <Check size={16} color={tokens.text} />
-                ) : (
-                  <Plus size={16} color={tokens.amberInk} />
-                )}
-              </View>
-            ))}
-          </View>
+          <ScanButton
+            testID="coupon-go-receipt"
+            accessibilityLabel="영수증 찍기"
+            label="찍기"
+            onPress={goReceipt}
+          />
         </Pressable>
         {unavailable ? (
           // TODO(백엔드 협의): 실제 쿠폰 발급, 조회 및 사용 API.
@@ -265,125 +303,164 @@ export default function CouponsScreen({
             onRetry={resource.error ? resource.reload : undefined}
           />
         ) : (
-          visible.map((coupon, index) => {
-            const open =
-              expanded === coupon.id || (expanded === null && index === 0);
-            const active = couponStatus(coupon) === 'available';
-            const percent = coupon.type === 'PERCENT';
-            const discount = percent
-              ? `${coupon.value}%`
-              : coupon.type === 'FREE_ITEM'
-              ? '무료'
-              : coupon.value.toLocaleString('ko-KR');
-            const expires = coupon.expiresAt.slice(5, 10).replace(/-/g, '.');
-            const expiring = Math.ceil(
-              (Date.parse(coupon.expiresAt) - Date.now()) / 86400000,
-            );
-            return (
-              <View key={coupon.id} style={[st.coupon, !active && st.inactive]}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${coupon.title} 상세`}
-                  accessibilityState={{ expanded: open }}
-                  testID={`coupon-${coupon.id}`}
-                  onPress={() => {
-                    resetBrightness();
-                    setBright(false);
-                    setExpanded(open ? '' : coupon.id);
-                  }}
-                  style={st.couponHeader}
+          <View style={st.tickets}>
+            {visible.map((coupon, index) => {
+              const open =
+                expanded === coupon.id || (expanded === null && index === 0);
+              const active = couponStatus(coupon) === 'available';
+              const percent = coupon.type === 'PERCENT';
+              const discount = percent
+                ? `${coupon.value}%`
+                : coupon.type === 'FREE_ITEM'
+                ? '무료'
+                : coupon.value.toLocaleString('ko-KR');
+              const expires = coupon.expiresAt.slice(5, 10).replace(/-/g, '.');
+              const expiring = Math.ceil(
+                (Date.parse(coupon.expiresAt) - Date.now()) / 86400000,
+              );
+              const stub = (
+                <>
+                  <Text
+                    style={[
+                      st.discountAmount,
+                      percent && st.discountPercentAmount,
+                    ]}
+                  >
+                    {discount}
+                  </Text>
+                  <Text
+                    style={percent ? st.discountPercentLabel : st.discountLabel}
+                  >
+                    {coupon.type === 'FREE_ITEM'
+                      ? '음료'
+                      : percent
+                      ? '할인'
+                      : '원 할인'}
+                  </Text>
+                </>
+              );
+              return (
+                <View
+                  key={coupon.id}
+                  style={[st.coupon, !active && st.inactive]}
                 >
-                  <View style={[st.discount, percent && st.discountPercent]}>
-                    <Text style={[st.discountAmount, percent && st.darkLabel]}>
-                      {discount}
-                    </Text>
-                    <Text style={[st.discountLabel, percent && st.darkLabel]}>
-                      {coupon.type === 'FREE_ITEM'
-                        ? '음료'
-                        : percent
-                        ? '할인'
-                        : '원 할인'}
-                    </Text>
-                  </View>
-                  <View style={st.details}>
-                    <Text style={st.couponTitle}>{coupon.title}</Text>
-                    <Text style={st.description}>
-                      {coupon.cafeName || '커피 주유소 제휴 매장'}
-                      {coupon.minSpend > 0
-                        ? ` · ${formatMoney(coupon.minSpend)} 이상`
-                        : percent
-                        ? ' · 점주 이벤트'
-                        : ' · 음료 1잔'}
-                    </Text>
-                    <View style={s.row}>
-                      <Text style={st.expiry}>{expires}까지</Text>
-                      {active && percent && expiring >= 0 && (
-                        <Text style={[st.expiry, st.ending]}>D-{expiring}</Text>
-                      )}
-                    </View>
-                  </View>
-                </Pressable>
-                {open && (
-                  <View style={st.codePanel}>
-                    <View
-                      pointerEvents="none"
-                      style={[st.notch, st.notchLeft]}
-                    />
-                    <View
-                      pointerEvents="none"
-                      style={[st.notch, st.notchRight]}
-                    />
-                    {coupon.code ? (
-                      <>
-                        <CouponBarcode code={coupon.code} />
-                        <Text selectable style={st.codeText}>
-                          {coupon.code}
-                        </Text>
-                      </>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${coupon.title} 상세`}
+                    accessibilityState={{ expanded: open }}
+                    testID={`coupon-${coupon.id}`}
+                    onPress={() => {
+                      resetBrightness();
+                      setBright(false);
+                      setExpanded(open ? '' : coupon.id);
+                    }}
+                    style={[st.couponHeader, open && st.couponHeaderOpen]}
+                  >
+                    {percent ? (
+                      <View style={[st.discount, st.discountPercent]}>
+                        {stub}
+                      </View>
                     ) : (
-                      <Text style={s.muted}>
-                        발급된 쿠폰 코드가 없어요. 다시 불러와 주세요.
-                      </Text>
+                      <Board style={st.discount}>{stub}</Board>
                     )}
-                    <View style={st.codeFooter}>
+                    <DashedLine
+                      vertical
+                      thickness={2}
+                      color={tokens.reward.perforation}
+                      style={st.perforation}
+                    />
+                    <View style={st.details}>
+                      <Text style={st.couponTitle}>{coupon.title}</Text>
                       <Text style={st.description}>
-                        {preview
-                          ? '미리보기용 쿠폰이에요'
-                          : active
-                          ? '직원에게 보여 주세요'
-                          : coupon.usedAt
-                          ? `${coupon.usedAt.slice(0, 10)} 사용 완료`
-                          : '사용할 수 없는 쿠폰이에요'}
+                        {coupon.cafeName || '커피 주유소 제휴 매장'}
+                        {coupon.minSpend > 0
+                          ? ` · ${formatMoney(coupon.minSpend)} 이상`
+                          : percent
+                          ? ' · 점주 이벤트'
+                          : ' · 음료 1잔'}
                       </Text>
-                      {active && !!coupon.code && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="밝게"
-                          accessibilityState={{ selected: bright }}
-                          onPress={toggleBrightness}
-                          style={st.brightness}
-                        >
-                          <Sun size={16} color={tokens.textSecondary} />
-                          <Text style={st.brightnessLabel}>
-                            {bright ? '원래 밝기' : '밝게'}
+                      <View style={st.badges}>
+                        <View style={st.badge}>
+                          <Text style={st.badgeText}>{expires}까지</Text>
+                        </View>
+                        {active && percent && expiring >= 0 && (
+                          <View style={[st.badge, st.endingBadge]}>
+                            <Text style={[st.badgeText, st.endingText]}>
+                              D-{expiring}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </Pressable>
+                  {!open && (
+                    <>
+                      <View
+                        pointerEvents="none"
+                        style={[st.notch, st.notchTop]}
+                      />
+                      <View
+                        pointerEvents="none"
+                        style={[st.notch, st.notchBottom]}
+                      />
+                    </>
+                  )}
+                  {open && (
+                    <View style={st.codePanel}>
+                      <DashedLine color={tokens.border} style={st.codeRule} />
+                      {coupon.code ? (
+                        <>
+                          <CouponBarcode code={coupon.code} />
+                          <Text selectable style={st.codeText}>
+                            {spacedCode(coupon.code)}
                           </Text>
-                        </Pressable>
+                        </>
+                      ) : (
+                        <Text style={s.muted}>
+                          발급된 쿠폰 코드가 없어요. 다시 불러와 주세요.
+                        </Text>
+                      )}
+                      <View style={st.codeFooter}>
+                        <Text style={st.description}>
+                          {preview
+                            ? '미리보기용 쿠폰이에요'
+                            : active
+                            ? '직원에게 보여 주세요'
+                            : coupon.usedAt
+                            ? `${coupon.usedAt.slice(0, 10)} 사용 완료`
+                            : '사용할 수 없는 쿠폰이에요'}
+                        </Text>
+                        {active && !!coupon.code && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="밝게"
+                            accessibilityState={{ selected: bright }}
+                            onPress={toggleBrightness}
+                            style={st.brightness}
+                          >
+                            <Sun size={16} color={tokens.textSecondary} />
+                            <Text style={st.brightnessLabel}>
+                              {bright ? '원래 밝기' : '밝게'}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
+                      {!preview && active && coupon.code && (
+                        <Button
+                          testID={`coupon-redeem-${coupon.id}`}
+                          label="직원 확인 후 사용하기"
+                          disabled={!!using}
+                          loading={using === coupon.id}
+                          onPress={() => confirmUse(coupon)}
+                          style={st.redeem}
+                        />
                       )}
                     </View>
-                    {!preview && active && coupon.code && (
-                      <Button
-                        testID={`coupon-redeem-${coupon.id}`}
-                        label="직원 확인 후 사용하기"
-                        disabled={!!using}
-                        loading={using === coupon.id}
-                        onPress={() => confirmUse(coupon)}
-                      />
-                    )}
-                  </View>
-                )}
-              </View>
-            );
-          })
+                  )}
+                </View>
+              );
+            })}
+          </View>
         )}
         {(error || (!unavailable && resource.error)) && (
           <Text accessibilityRole="alert" style={s.error}>
@@ -403,10 +480,15 @@ export default function CouponsScreen({
 }
 
 const st = StyleSheet.create({
+  screenContent: { paddingTop: 2 },
+  body: { gap: tokens.space.card },
+  // 밑줄은 화면 끝에서 끝까지 (디자인 390 폭)
   tabs: {
     flexDirection: 'row',
     gap: 22,
     height: 46,
+    marginHorizontal: -tokens.space.page,
+    paddingHorizontal: tokens.space.page,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: tokens.border,
   },
@@ -419,36 +501,57 @@ const st = StyleSheet.create({
   tabLabel: {
     fontFamily: tokens.font,
     fontSize: 16,
+    lineHeight: 23.2,
+    letterSpacing: -0.18,
     fontWeight: '700',
     color: tokens.textFaint,
   },
   tabLabelActive: { color: tokens.text },
+  // 왼쪽 글·도장, 오른쪽 가운데 '찍기' (350x158)
   progressCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.compact,
     minHeight: 158,
     padding: tokens.space.card,
     borderRadius: tokens.radius.card,
     backgroundColor: tokens.white,
-    justifyContent: 'space-between',
-    gap: tokens.space.md,
   },
   progressTitle: {
     fontFamily: tokens.fontExtrabold,
     fontSize: 16,
     lineHeight: 23.2,
+    letterSpacing: -0.18,
     color: tokens.text,
   },
   description: {
     fontFamily: tokens.font,
     fontSize: 13,
     lineHeight: 18.85,
+    letterSpacing: -0.18,
     color: tokens.muted,
   },
-  receiptButton: {
-    alignSelf: 'flex-end',
-    minHeight: 40,
-    paddingHorizontal: tokens.space.compact,
-    paddingVertical: 0,
-    borderRadius: tokens.space.compact,
+  stamps: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 11,
+  },
+  scanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: tokens.ink,
+  },
+  scanLabel: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.28,
+    color: tokens.white,
   },
   stamp: {
     width: 30,
@@ -460,108 +563,147 @@ const st = StyleSheet.create({
     justifyContent: 'center',
   },
   completedStamp: { backgroundColor: tokens.deal },
+  tickets: { gap: tokens.space.md },
   coupon: {
     borderRadius: tokens.radius.tile,
     backgroundColor: tokens.white,
     overflow: 'hidden',
   },
   inactive: { opacity: 0.65 },
+  // 접힌 표 104, 펼친 표 머리 112 (왼쪽 104 폭 금액 칸)
   couponHeader: { flexDirection: 'row', minHeight: 104 },
+  couponHeaderOpen: { minHeight: 112 },
   discount: {
-    width: 108,
-    padding: tokens.space.sm,
+    width: 104,
+    padding: 0,
+    gap: 1,
+    borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: tokens.space.xs,
-    backgroundColor: tokens.board,
   },
   discountPercent: { backgroundColor: tokens.deal },
   discountAmount: {
     fontFamily: tokens.fontNumbersStrong,
     fontSize: 34,
-    lineHeight: 36,
+    lineHeight: 34,
+    letterSpacing: 0.34,
     color: tokens.deal,
+    includeFontPadding: false,
+  },
+  discountPercentAmount: {
+    fontSize: 36,
+    lineHeight: 36,
+    letterSpacing: 0,
+    color: tokens.text,
   },
   discountLabel: {
     fontFamily: tokens.font,
     fontSize: 12,
     fontWeight: '700',
     lineHeight: 17.4,
+    letterSpacing: -0.18,
     color: tokens.deal,
   },
-  darkLabel: { color: tokens.text },
-  details: { flex: 1, padding: tokens.space.card, gap: tokens.space.xs },
+  discountPercentLabel: {
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.18,
+    color: tokens.text,
+  },
+  perforation: { position: 'absolute', left: 103, top: 10, bottom: 10 },
+  details: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: tokens.space.page,
+    paddingVertical: tokens.space.md,
+    gap: 1,
+  },
   couponTitle: {
     fontFamily: tokens.fontExtrabold,
     fontSize: 16,
     lineHeight: 23.2,
+    letterSpacing: -0.18,
     color: tokens.text,
   },
-  expiry: {
-    alignSelf: 'flex-start',
+  badges: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  badge: {
+    height: 22,
+    justifyContent: 'center',
     paddingHorizontal: 7,
-    paddingVertical: 2,
     borderRadius: 6,
     backgroundColor: tokens.card,
+  },
+  badgeText: {
     color: tokens.textSecondary,
     fontFamily: tokens.font,
     fontWeight: '700',
     fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.12,
   },
-  ending: { backgroundColor: tokens.errorBg, color: tokens.sale },
-  codePanel: {
-    padding: tokens.space.card,
-    alignItems: 'center',
-    gap: tokens.space.sm,
-    borderTopWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: tokens.border,
-  },
+  endingBadge: { backgroundColor: tokens.errorBg },
+  endingText: { color: tokens.sale },
+  // 접힌 표의 절취선 위아래 반원 홈
   notch: {
     position: 'absolute',
-    top: -7,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    left: 96,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
     backgroundColor: tokens.bg,
   },
-  notchLeft: { left: -7 },
-  notchRight: { right: -7 },
+  notchTop: { top: -8 },
+  notchBottom: { bottom: -8 },
+  codePanel: {
+    alignItems: 'center',
+    paddingTop: 17,
+    paddingBottom: 14,
+    paddingHorizontal: tokens.space.card,
+  },
+  codeRule: { position: 'absolute', top: 0, left: 0, right: 0 },
   barcode: {
     flexDirection: 'row',
-    width: '86%',
-    height: 52,
+    width: 280,
+    maxWidth: '100%',
+    height: 56,
     alignSelf: 'center',
     backgroundColor: tokens.white,
   },
-  bar: { height: 52 },
-  quietZone: { flex: 10 },
+  bar: { height: 56 },
   codeText: {
+    marginTop: 6,
     fontFamily: tokens.fontNumbers,
     fontSize: 18,
-    lineHeight: 21,
+    lineHeight: 18,
     letterSpacing: 2.16,
     color: tokens.text,
+    includeFontPadding: false,
   },
   codeFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: tokens.space.md,
+    gap: tokens.space.sm,
+    marginTop: tokens.space.compact,
   },
   brightness: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 28,
-    gap: tokens.space.xs,
-    borderRadius: tokens.radius.chip,
-    backgroundColor: tokens.card,
-    paddingHorizontal: tokens.space.sm,
+    height: 22,
+    gap: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: tokens.border,
+    paddingHorizontal: 7,
   },
   brightnessLabel: {
     fontFamily: tokens.font,
     fontSize: 12,
     fontWeight: '700',
+    lineHeight: 17.4,
+    letterSpacing: -0.12,
     color: tokens.textSecondary,
   },
+  redeem: { alignSelf: 'stretch', marginTop: tokens.space.md },
 });

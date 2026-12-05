@@ -7,7 +7,17 @@ import {
   Text,
   View,
 } from 'react-native';
-import { ScanLine, Sparkles, Zap } from 'lucide-react-native';
+import {
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Receipt,
+  ScanLine,
+  Ticket,
+  Zap,
+} from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import type { Coupon, Purchase } from '../../app/domain';
 import {
@@ -16,7 +26,6 @@ import {
   Button,
   Empty,
   Screen,
-  V2Segment,
   V2StoreLogo,
   formatMoney,
 } from '../../app/ui';
@@ -28,11 +37,11 @@ import {
   useMockRewards,
 } from '../../api/mocks/rewards';
 import { useMockCaffeine } from '../../api/mocks/caffeine';
+import { coachDay, coachReport } from '../../api/mocks/caffeineCoach';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
-import { RewardAsset } from '../receipt/RewardVisuals';
 import { rewardStyles as s } from '../receipt/RewardStyles';
 import {
   averagePerCup,
@@ -51,6 +60,14 @@ import {
 } from './purchaseMath';
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+const recordTabs = [
+  { value: 'purchase', label: '구매', Icon: Receipt },
+  { value: 'caffeine', label: '카페인', Icon: Zap },
+] as const;
+// 코치 리포트(모의)는 지난달 것이라, 알림 카드도 리포트의 달과 같은 달을 말해요.
+const coachOverDays = coachReport.amounts.filter(
+  value => value > coachDay.reference,
+).length;
 type PurchaseStatistics = ReceiptRewardStatistics & { reviewCount?: number };
 const time = (value: string) => {
   const date = new Date(Date.parse(value) + 9 * 3600_000);
@@ -121,20 +138,27 @@ export default function CalendarScreen({
   const total = selected.reduce((sum, item) => sum + item.total, 0);
   const cups = selected.reduce((sum, item) => sum + item.quantity, 0);
   const perCup = averagePerCup(stats.totalAmount, stats.totalCups);
-  const monthStats = [
-    { id: 'spend', label: '이번 달 지출', value: formatMoney(stats.totalAmount) },
-    { id: 'cups', label: '구매', value: `${stats.totalCups}잔` },
+  const reviewCount =
+    statistics.data?.reviewCount === undefined
+      ? preview
+        ? 7
+        : null
+      : statistics.data.reviewCount;
+  // 가격판 오른쪽 줄 (디자인 순서: 구매 → 한 잔 평균 → 리뷰). 숫자만 숫자판 글꼴로 크게 써요.
+  const sideStats = [
+    { id: 'cups', label: '구매', value: String(stats.totalCups), unit: '잔' },
+    {
+      id: 'average',
+      label: '한 잔 평균',
+      value: perCup === null ? '—' : perCup.toLocaleString('ko-KR'),
+      unit: perCup === null ? '' : '원',
+    },
     {
       id: 'reviews',
       label: '리뷰',
-      value:
-        statistics.data?.reviewCount === undefined
-          ? preview
-            ? '7개'
-            : '—'
-          : `${statistics.data.reviewCount}개`,
+      value: reviewCount === null ? '—' : String(reviewCount),
+      unit: reviewCount === null ? '' : '개',
     },
-    { id: 'average', label: '한 잔 평균', value: perCup === null ? '—' : formatMoney(perCup) },
   ];
   const availableCoupons = (
     preview ? mockRewardsCoupons() : user ? coupons.data ?? [] : []
@@ -143,6 +167,10 @@ export default function CalendarScreen({
     user && (coupons.error || coupons.loading)
       ? '확인 필요'
       : `${availableCoupons}장`;
+  const couponTitle =
+    couponCountLabel === '확인 필요'
+      ? '사용 가능 쿠폰 확인 필요'
+      : `쿠폰 ${couponCountLabel} 사용 가능`;
   const progress = preview
     ? mockPurchased.length
       ? 0
@@ -319,7 +347,7 @@ export default function CalendarScreen({
           {tab === 'purchase' ? (
             <ScanLine size={20} color={tokens.white} />
           ) : (
-            <Zap size={20} color={tokens.white} />
+            <Plus size={20} color={tokens.white} />
           )}
           <Text style={st.fabLabel}>
             {tab === 'purchase' ? '영수증 찍기' : '마신 음료 기록'}
@@ -330,7 +358,7 @@ export default function CalendarScreen({
       <View style={s.content}>
         <View style={[s.between, st.header]}>
           <Text style={st.title}>구매 캘린더</Text>
-          <View style={s.row}>
+          <View style={st.monthNav}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="이전 달"
@@ -338,7 +366,7 @@ export default function CalendarScreen({
               onPress={() => changeMonth(-1)}
               hitSlop={10}
             >
-              <RewardAsset name="left" />
+              <ChevronLeft size={20} color={tokens.ink} />
             </Pressable>
             <Text style={st.month}>
               {year}.{String(month + 1).padStart(2, '0')}
@@ -350,18 +378,32 @@ export default function CalendarScreen({
               onPress={() => changeMonth(1)}
               hitSlop={10}
             >
-              <RewardAsset name="right" />
+              <ChevronRight size={20} color={tokens.ink} />
             </Pressable>
           </View>
         </View>
-        <V2Segment
-          items={[
-            { value: 'purchase', label: '구매' },
-            { value: 'caffeine', label: '카페인' },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
+        <View style={st.segment}>
+          {recordTabs.map(({ value, label, Icon }) => {
+            const active = tab === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: active }}
+                onPress={() => setTab(value)}
+                style={[st.segmentItem, active && st.segmentActive]}
+              >
+                <Icon size={16} color={active ? tokens.ink : tokens.muted} />
+                <Text
+                  style={[st.segmentText, active && st.segmentTextActive]}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         {personalError && (
           <View style={s.card}>
             <Text accessibilityRole="alert" style={s.error}>
@@ -376,40 +418,64 @@ export default function CalendarScreen({
         )}
         {tab === 'purchase' ? (
           <Board style={st.board}>
-            <View style={s.flex}>
-              <Text style={st.boardLabel}>{monthStats[0].label}</Text>
-              <Text testID="calendar-summary-spend" style={st.bigAmount} numberOfLines={1} adjustsFontSizeToFit>
-                {monthStats[0].value}
-              </Text>
+            <View style={st.boardMain}>
+              <Text style={st.boardLabel}>이번 달 지출</Text>
+              <View
+                testID="calendar-summary-spend"
+                accessible
+                accessibilityLabel={`이번 달 지출 ${formatMoney(
+                  stats.totalAmount,
+                )}`}
+                style={st.bigRow}
+              >
+                <Text
+                  style={st.bigAmount}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {Math.round(stats.totalAmount).toLocaleString('ko-KR')}
+                </Text>
+                <Text style={st.bigUnit}>원</Text>
+              </View>
             </View>
-            <View style={st.boardDetails}>
-              {monthStats.slice(1).map(({ id, label, value }) => (
-                <View key={id} style={st.boardLine}>
-                  <Text style={st.boardLabel}>{label}</Text>
-                  <Text testID={`calendar-summary-${id}`} style={st.boardValue}>{value}</Text>
-                </View>
+            <View style={st.boardSide}>
+              {sideStats.map(({ id, label, value, unit }) => (
+                <Text key={id} style={st.sideLine}>
+                  {label}{' '}
+                  <Text testID={`calendar-summary-${id}`}>
+                    <Text style={st.sideNumber}>{value}</Text>
+                    {unit}
+                  </Text>
+                </Text>
               ))}
             </View>
           </Board>
         ) : preview ? (
           <Board style={st.board}>
-            <View style={s.flex}>
+            <View style={st.boardMain}>
               <Text style={st.boardLabel}>
                 {amounts.length}일 기록 · 하루 평균
               </Text>
-              <Text style={st.bigAmount}>
-                {mean}
-                <Text style={st.unit}>mg</Text>
-              </Text>
-            </View>
-            <View style={st.boardDetails}>
-              <Text style={st.boardLabel}>
-                많이 마신 시간 {amounts.length ? '오후 2시' : '–'}
-              </Text>
-              <View style={st.boardLine}>
-                <Text style={st.boardLabel}>기준 넘긴 날</Text>
-                <Text style={[st.boardValue, st.overValue]}>{over}일</Text>
+              <View
+                accessible
+                accessibilityLabel={`하루 평균 ${mean}mg`}
+                style={st.bigRow}
+              >
+                <Text style={st.bigAmount}>{mean}</Text>
+                <Text style={st.bigUnit}>mg</Text>
               </View>
+            </View>
+            <View style={st.boardSide}>
+              <Text style={st.sideLine}>
+                많이 마신 시간{' '}
+                <Text style={st.sideStrong}>
+                  {amounts.length ? '오후 2시' : '–'}
+                </Text>
+              </Text>
+              <Text style={st.sideLine}>
+                기준 넘긴 날{' '}
+                <Text style={[st.sideNumber, st.overNumber]}>{over}</Text>일
+              </Text>
             </View>
           </Board>
         ) : (
@@ -448,6 +514,7 @@ export default function CalendarScreen({
                   const heat =
                     totalMg === undefined ? undefined : caffeineHeat(totalMg);
                   const cuff = tab === 'caffeine';
+                  const bought = dayRecords.length > 0;
                   return (
                     <Pressable
                       key={day}
@@ -464,6 +531,7 @@ export default function CalendarScreen({
                       onPress={() => setSelectedKey(key)}
                       style={[
                         st.day,
+                        !cuff && bought && st.dayFilled,
                         isSelected &&
                           (cuff ? st.caffeineSelected : st.selected),
                       ]}
@@ -484,9 +552,7 @@ export default function CalendarScreen({
                         >
                           {day}
                         </Text>
-                        {(cuff
-                          ? totalMg !== undefined
-                          : dayRecords.length > 0) && (
+                        {(cuff ? totalMg !== undefined : bought) && (
                           <Text
                             style={[
                               st.dayTotal,
@@ -506,37 +572,51 @@ export default function CalendarScreen({
           </View>
         )}
         {tab === 'purchase' ? (
-          <>
+          <View>
             <View style={st.recordHeader}>
               <Text style={st.dayHeading}>{selectedLabel}</Text>
-              <Text style={s.subtitle}>
+              <Text style={st.daySummary}>
                 {cups}잔 · {formatMoney(total)}
               </Text>
             </View>
             {selected.length === 0 ? (
               <Empty message="이날의 구매 기록이 없어요." />
             ) : (
-              selected.map(record => (
-                <View key={record.id} style={st.dayRecord}>
+              selected.map((record, index) => (
+                <View
+                  key={record.id}
+                  style={[st.dayRecord, index > 0 && st.rowDivider]}
+                >
                   <Pressable
                     accessibilityRole="button"
                     testID={`purchase-${record.id}`}
                     onPress={() => openRecord(record)}
-                    style={[s.row, s.flex]}
+                    style={st.recordMain}
                   >
-                    <V2StoreLogo name={record.cafeName} size={42} />
+                    <V2StoreLogo name={record.cafeName} size={40} />
                     <View style={s.flex}>
-                      <Text style={st.recordName}>{record.cafeName}</Text>
-                      <Text style={s.subtitle}>
+                      <Text numberOfLines={1} style={st.recordName}>
+                        {record.cafeName}
+                      </Text>
+                      <Text numberOfLines={1} style={st.recordMeta}>
                         {time(record.purchasedAt)} · {record.menuName}
                         {record.quantity > 1 ? ` · ${record.quantity}잔` : ''}
                       </Text>
                     </View>
                   </Pressable>
                   <View style={st.recordEnd}>
-                    <Text style={st.recordPrice}>
-                      {formatMoney(record.total)}
-                    </Text>
+                    {Number.isFinite(record.total) ? (
+                      <View style={st.priceRow}>
+                        <Text style={st.recordPrice}>
+                          {Math.round(record.total).toLocaleString('ko-KR')}
+                        </Text>
+                        <Text style={st.priceUnit}>원</Text>
+                      </View>
+                    ) : (
+                      <Text style={st.recordMeta}>
+                        {formatMoney(record.total)}
+                      </Text>
+                    )}
                     {record.cafeId && (
                       <Pressable
                         accessibilityRole="button"
@@ -548,6 +628,7 @@ export default function CalendarScreen({
                         }
                         style={st.reviewButton}
                       >
+                        <Pencil size={16} color={tokens.amberInk} />
                         <Text style={st.reviewText}>리뷰 쓰기</Text>
                       </Pressable>
                     )}
@@ -565,16 +646,14 @@ export default function CalendarScreen({
                 pressed && st.pressed,
               ]}
             >
-              <RewardAsset name="ticket" />
-              <View style={[s.flex, s.gap2]}>
-                <Text style={st.recordName}>
-                  사용 가능 쿠폰 {couponCountLabel}
-                </Text>
-                <Text style={s.subtitle}>{couponSummary}</Text>
+              <Ticket size={20} color={tokens.ink} />
+              <View style={s.flex}>
+                <Text style={st.recordName}>{couponTitle}</Text>
+                <Text style={st.recordMeta}>{couponSummary}</Text>
               </View>
-              <RewardAsset name="right" />
+              <ChevronRight size={18} color={tokens.ink} />
             </Pressable>
-          </>
+          </View>
         ) : preview ? (
           <>
             <View style={st.legend}>
@@ -586,62 +665,70 @@ export default function CalendarScreen({
                   ['400 초과', 401],
                 ] as const
               ).map(([label, value]) => (
-                <View key={label} style={s.row}>
+                <View key={label} style={st.legendItem}>
                   <View
                     style={[
                       st.sample,
                       { backgroundColor: caffeineHeat(value).background },
                     ]}
                   />
-                  <Text style={s.small}>{label}</Text>
+                  <Text style={st.legendText}>{label}</Text>
                 </View>
               ))}
             </View>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`${coachReport.month} 카페인 리포트 보기`}
               onPress={() =>
                 navigation.navigate('CaffeineCoach', { view: 'report' })
               }
+              style={({ pressed }) => [st.coach, pressed && st.pressed]}
             >
-              <Board style={st.coach}>
-                <View style={st.coachIcon}>
-                  <Sparkles size={20} color={tokens.deal} />
-                </View>
-                <View style={s.flex}>
-                  <Text style={st.coachTitle}>
-                    {month + 1}월 카페인 리포트가 나왔어요
-                  </Text>
-                  <Text style={st.boardLabel}>
-                    기준을 넘긴 날이 {over}일이에요
-                  </Text>
-                </View>
-              </Board>
+              <View style={st.coachIcon}>
+                <Bot size={20} color={tokens.deal} />
+              </View>
+              <View style={s.flex}>
+                <Text style={st.coachTitle}>
+                  {`${coachReport.month} 카페인 리포트가 나왔어요`}
+                </Text>
+                <Text style={st.coachNote}>
+                  {`기준을 넘은 ${coachOverDays}일이 모두 월요일이었어요`}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={tokens.white} />
             </Pressable>
-            <View style={st.recordHeader}>
-              <Text style={st.dayHeading}>
-                {selectedLabel}
-                {selectedKey === today ? ' · 오늘' : ''}
-              </Text>
-              <Text style={s.subtitle}>
-                {intakeCups}잔 · {selectedMg}mg
-                {unknown ? ` · 미확인 ${unknown}건` : ''}
-              </Text>
+            <View>
+              <View style={st.recordHeader}>
+                <Text style={st.dayHeading}>
+                  {selectedLabel}
+                  {selectedKey === today ? ' · 오늘' : ''}
+                </Text>
+                <Text style={st.daySummary}>
+                  {intakeCups}잔 · {selectedMg}mg
+                  {unknown ? ` · 미확인 ${unknown}건` : ''}
+                </Text>
+              </View>
+              {dayIntakes.length === 0 ? (
+                <Empty message="이날의 카페인 기록이 없어요." />
+              ) : (
+                dayIntakes.map((item, index) => (
+                  <View
+                    key={item.id}
+                    style={[st.intakeRecord, index > 0 && st.rowDivider]}
+                  >
+                    <Text style={st.intakeTime}>{time(item.consumedAt)}</Text>
+                    <Text numberOfLines={1} style={[st.recordName, s.flex]}>
+                      {item.menuName}
+                    </Text>
+                    <Text style={st.intakeMg}>
+                      {item.totalCaffeineMg === null
+                        ? '미확인'
+                        : `${item.totalCaffeineMg}mg`}
+                    </Text>
+                  </View>
+                ))
+              )}
             </View>
-            {dayIntakes.length === 0 ? (
-              <Empty message="이날의 카페인 기록이 없어요." />
-            ) : (
-              dayIntakes.map(item => (
-                <View key={item.id} style={st.intakeRecord}>
-                  <Text style={st.intakeTime}>{time(item.consumedAt)}</Text>
-                  <Text style={[st.recordName, s.flex]}>{item.menuName}</Text>
-                  <Text style={st.recordPrice}>
-                    {item.totalCaffeineMg === null
-                      ? '미확인'
-                      : `${item.totalCaffeineMg}mg`}
-                  </Text>
-                </View>
-              ))
-            )}
           </>
         ) : null}
         {tab === 'purchase' && (
@@ -681,6 +768,7 @@ export default function CalendarScreen({
   );
 }
 
+// 150 미만 흰색, 150부터 연한 노랑, 300부터 진한 노랑, 400을 넘으면 빨강
 function caffeineHeat(milligrams: number) {
   if (milligrams > 400) return { background: tokens.sale, color: tokens.white };
   if (milligrams >= 300) return { background: tokens.deal, color: tokens.text };
@@ -690,8 +778,8 @@ function caffeineHeat(milligrams: number) {
 }
 
 const st = StyleSheet.create({
-  fabClearance: { paddingTop: 0, paddingBottom: 88 },
-  header: { minHeight: tokens.size.header },
+  fabClearance: { paddingTop: tokens.space.card, paddingBottom: 88 },
+  header: { minHeight: 28.6 },
   title: {
     fontFamily: tokens.fontExtrabold,
     fontSize: 22,
@@ -699,46 +787,92 @@ const st = StyleSheet.create({
     color: tokens.text,
     letterSpacing: -0.55,
   },
+  monthNav: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   month: {
     color: tokens.text,
     fontFamily: tokens.fontNumbers,
     fontSize: 20,
-    lineHeight: 23,
+    lineHeight: 20,
+    includeFontPadding: false,
   },
-  board: {
+  // 구매/카페인 전환 (350x48, 안쪽 170x40 흰 칸)
+  segment: {
+    flexDirection: 'row',
+    gap: 2,
+    padding: tokens.space.xs,
+    borderRadius: 14,
+    backgroundColor: tokens.card,
+  },
+  segmentItem: {
+    flex: 1,
+    height: 40,
+    borderRadius: 11,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: tokens.space.md,
-    justifyContent: 'space-between',
-    minHeight: 102,
+    justifyContent: 'center',
+    gap: 6,
   },
-  boardDetails: { gap: tokens.space.xs },
-  boardLabel: {
+  segmentActive: { backgroundColor: tokens.white },
+  segmentText: {
     fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  segmentTextActive: { color: tokens.ink },
+  board: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: tokens.space.md,
+    minHeight: 101,
+    paddingTop: tokens.space.card,
+  },
+  boardMain: { flexShrink: 1, gap: tokens.space.xs },
+  boardLabel: {
+    fontFamily: tokens.fontSemibold,
     fontSize: 13,
     lineHeight: 18.85,
-    color: tokens.v2.onBoardSubtle,
+    letterSpacing: -0.18,
+    color: tokens.onDarkMuted,
   },
-  boardLine: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: tokens.space.sm,
-  },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   bigAmount: {
+    flexShrink: 1,
     fontFamily: tokens.fontNumbersStrong,
     fontSize: 44,
-    lineHeight: 49,
+    lineHeight: 44,
+    letterSpacing: 0.44,
+    color: tokens.deal,
+    includeFontPadding: false,
+  },
+  bigUnit: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
     color: tokens.deal,
   },
-  unit: { fontFamily: tokens.font, fontWeight: '700', fontSize: 15 },
-  boardValue: {
+  boardSide: { alignItems: 'flex-end' },
+  sideLine: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 22.1,
+    letterSpacing: -0.18,
+    color: tokens.onDarkStrong,
+    textAlign: 'right',
+  },
+  sideNumber: {
     fontFamily: tokens.fontNumbers,
     fontSize: 18,
-    lineHeight: 20,
+    letterSpacing: 0,
     color: tokens.white,
   },
-  overValue: { color: tokens.chartRed },
+  sideStrong: { fontWeight: '700', color: tokens.white },
+  overNumber: { color: tokens.reward.overDays },
   fab: {
     position: 'absolute',
     right: tokens.space.page,
@@ -760,6 +894,7 @@ const st = StyleSheet.create({
     fontFamily: tokens.font,
     fontSize: 16,
     lineHeight: 23.2,
+    letterSpacing: -0.18,
     fontWeight: '700',
     color: tokens.white,
   },
@@ -767,11 +902,13 @@ const st = StyleSheet.create({
   couponShortcut: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: tokens.space.compact,
-    padding: tokens.space.card,
+    gap: tokens.space.md,
+    marginTop: tokens.space.sm,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: tokens.space.md,
     backgroundColor: tokens.white,
     borderRadius: tokens.radius.card,
-    minHeight: 69,
+    minHeight: 68.59,
   },
   calendar: { gap: tokens.space.xs },
   week: { flexDirection: 'row', gap: tokens.space.xs },
@@ -785,20 +922,24 @@ const st = StyleSheet.create({
     color: tokens.muted,
     fontFamily: tokens.font,
     fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.18,
     fontWeight: '700',
   },
   day: { flex: 1, height: 50, borderRadius: 12, overflow: 'hidden' },
+  dayFilled: { backgroundColor: tokens.white },
   dayCell: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'flex-start',
-    paddingTop: tokens.space.xs,
-    gap: tokens.space.xs,
+    paddingTop: 5,
+    gap: 3,
   },
   dayText: {
     fontFamily: tokens.font,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
     color: tokens.textSecondary,
     fontWeight: '700',
   },
@@ -806,11 +947,11 @@ const st = StyleSheet.create({
     color: tokens.green,
     fontFamily: tokens.fontNumbers,
     fontSize: 12,
-    lineHeight: 15,
+    lineHeight: 17.4,
   },
   future: { color: tokens.textFaint },
-  selected: { backgroundColor: tokens.board },
-  caffeineSelected: { borderColor: tokens.green, borderWidth: 1 },
+  selected: { backgroundColor: tokens.ink },
+  caffeineSelected: { borderColor: tokens.ink, borderWidth: 2 },
   selectedText: { color: tokens.white },
   selectedTotal: { color: tokens.deal },
   recordHeader: {
@@ -823,32 +964,73 @@ const st = StyleSheet.create({
     fontFamily: tokens.fontExtrabold,
     fontSize: 18,
     lineHeight: 24.3,
+    letterSpacing: -0.36,
     color: tokens.text,
   },
+  daySummary: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  // 구매 한 줄 79.5 (로고 40 · 위아래 여백 약 20), 줄 사이 구분선
   dayRecord: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: tokens.space.sm,
-    minHeight: 64,
+    minHeight: 79.5,
+    paddingVertical: tokens.space.md,
+  },
+  rowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.border,
+  },
+  recordMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
   },
   recordName: {
     fontFamily: tokens.font,
     fontSize: 15,
     fontWeight: '700',
     lineHeight: 21.75,
+    letterSpacing: -0.18,
     color: tokens.text,
   },
-  recordEnd: { alignItems: 'flex-end', gap: tokens.space.xs },
+  recordMeta: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  recordEnd: { alignItems: 'flex-end', gap: 8 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 3 },
   recordPrice: {
     fontFamily: tokens.fontNumbers,
     fontSize: 20,
-    lineHeight: 24,
+    lineHeight: 22,
+    color: tokens.text,
+    includeFontPadding: false,
+  },
+  priceUnit: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 10,
+    lineHeight: 14.5,
+    letterSpacing: -0.2,
     color: tokens.text,
   },
   reviewButton: {
-    paddingHorizontal: tokens.space.sm,
-    paddingVertical: tokens.space.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 22,
+    paddingHorizontal: 7,
     backgroundColor: tokens.dealSoft,
     borderRadius: 6,
   },
@@ -857,8 +1039,23 @@ const st = StyleSheet.create({
     fontFamily: tokens.font,
     fontWeight: '700',
     fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.12,
   },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space.compact },
+  legend: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.space.md,
+    marginTop: -tokens.space.xs,
+  },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendText: {
+    fontFamily: tokens.font,
+    fontSize: 12,
+    lineHeight: 16.8,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
   sample: {
     width: 12,
     height: 12,
@@ -866,11 +1063,16 @@ const st = StyleSheet.create({
     borderColor: tokens.border,
     borderWidth: 1,
   },
+  // 코치 리포트 알림 (350x68.6, 가격판 초록 · 모서리 20)
   coach: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.md,
-    minHeight: 69,
+    minHeight: 68.59,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: tokens.space.md,
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.board,
   },
   coachTitle: {
     color: tokens.white,
@@ -878,6 +1080,14 @@ const st = StyleSheet.create({
     fontWeight: '700',
     fontSize: 15,
     lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  coachNote: {
+    color: tokens.v2.onBoardSubtle,
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
   coachIcon: {
     width: 36,
@@ -891,12 +1101,17 @@ const st = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.sm,
-    minHeight: 38,
+    minHeight: 49.75,
   },
   intakeTime: {
     color: tokens.muted,
     fontFamily: tokens.fontNumbers,
     fontSize: 16,
     minWidth: 44,
+  },
+  intakeMg: {
+    fontFamily: tokens.fontNumbers,
+    fontSize: 18,
+    color: tokens.text,
   },
 });

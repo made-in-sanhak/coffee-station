@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert } from 'react-native';
 import { api } from '../../app/api';
 import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
@@ -126,14 +126,24 @@ test.each(['local', 'server'])(
   },
 );
 
+// 가격판 숫자와 단위는 글꼴이 달라 따로 그려요. 안쪽 글자까지 이어 붙여 읽습니다.
+const textOf = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : Array.isArray(value)
+    ? value.map(textOf).join('')
+    : React.isValidElement(value)
+    ? textOf((value.props as { children?: unknown }).children)
+    : '';
+
 function statValues(tree: Renderer.ReactTestRenderer) {
   const labels = [['이번 달 지출', 'spend'], ['구매', 'cups'], ['리뷰', 'reviews'], ['한 잔 평균', 'average']];
   return Object.fromEntries(
     labels.map(([label, id]) => {
-      const value = tree.root
-        .findAllByType(Text)
-        .find(text => text.props.testID === `calendar-summary-${id}`)!.props.children;
-      return [label, Array.isArray(value) ? value.join('') : value];
+      const node = tree.root.findAll(
+        item => item.props.testID === `calendar-summary-${id}`,
+      )[0];
+      return [label, textOf(node.props.children)];
     }),
   );
 }

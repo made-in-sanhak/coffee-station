@@ -43,10 +43,10 @@ beforeEach(() => {
   usePreferenceStore.setState({ hasHydrated: true, isCompleted: false, preferences: null });
 });
 
-test('a fresh development launch has login and isolated MVP test, no Map bypass', async () => {
+test('a fresh development launch has login, settings and isolated MVP test', async () => {
   let tree: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<RootNavigator />); });
-  expect(routes(tree!)).toEqual(['Login', 'OwnerLogin', 'KakaoLogin', 'MidtermTest']);
+  expect(routes(tree!)).toEqual(['Login', 'OwnerLogin', 'KakaoLogin', 'Settings', 'MidtermTest']);
   await act(() => tree!.unmount());
 });
 
@@ -81,13 +81,14 @@ test('Park preference skip retains flow and preview private-action login routes 
   await act(() => form.unmount());
   for (const name of ['Home','Map','Login','KakaoLogin','LocationPermission','Recommend','Community','Calendar','CaffeineCoach','Receipt','CafeDetail','MenuOrderPreview','Order','OwnerInvite','OwnerStoreConfirm','OwnerVerification'])
     expect(routes(tree!)).toContain(name);
+  expect(routes(tree!).filter(name => name === 'Settings')).toHaveLength(1);
   expect(routes(tree!)).not.toContain('Garage');
   await act(() => useAuthStore.getState().logout());
-  expect(routes(tree!)).toEqual(['Login', 'OwnerLogin', 'KakaoLogin', 'MidtermTest']);
+  expect(routes(tree!)).toEqual(['Login', 'OwnerLogin', 'KakaoLogin', 'Settings', 'MidtermTest']);
   await act(() => tree!.unmount());
 });
 
-test('release launch exposes no development MVP route', async () => {
+test('fresh release launch exposes neither Settings nor the development MVP route', async () => {
   const previous = __DEV__;
   let tree: Renderer.ReactTestRenderer | undefined;
   try {

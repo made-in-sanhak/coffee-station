@@ -14,4 +14,6 @@
 
 이름, 수량 또는 금액 중 읽은 정보가 있는 품목은 확인 화면에 표시합니다. 누락된 값은 직접 입력해야 저장할 수 있습니다.
 
+매장명으로 하나의 매장을 찾지 못하면, 영수증 주소의 도로명과 건물번호를 등록 주소와 대조합니다. 주소가 한 매장에만 일치하면 해당 매장명을 제안합니다(`storeMatch: address`). 매장명과 주소가 서로 다른 매장을 가리키거나 후보가 여러 곳이면 자동 연결을 보류합니다(`storeMatch: conflict` 또는 `ambiguous`). 이러한 경우에는 앱에서 매장명을 확인한 후 저장합니다.
+
 [CLOVA Document OCR 영수증 API](https://api.ncloud-docs.com/docs/ai-application-service-ocr-ocrdocumentocr-receipt)

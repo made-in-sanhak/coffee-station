@@ -37,6 +37,7 @@ export default function ReceiptReviewScreen({
   const updateLocalPurchase = usePersonalStore(state => state.updateLocalPurchase);
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptDraftToForm(draft));
+  const [confirmedStore, setConfirmedStore] = useState<string | null>(null);
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [editing, setEditing] = useState<'store' | 'date' | number | null>(
     null,
@@ -58,6 +59,7 @@ export default function ReceiptReviewScreen({
     draft.total !== amount;
   const needsAmountConfirmation =
     totalMismatch && confirmedAmount !== amount;
+  const needsStoreConfirmation = !!draft.storeMatch && !draft.sample && confirmedStore !== form.storeName;
   const updateItem = (key: keyof ReceiptFormItem, value: string) => {
     if (typeof editing !== 'number') return;
     const index = editing;
@@ -76,7 +78,7 @@ export default function ReceiptReviewScreen({
     setError(null);
   };
   const save = async (local: boolean) => {
-    if (draft.sample || busyRef.current || needsAmountConfirmation) return;
+    if (draft.sample || busyRef.current || needsAmountConfirmation || needsStoreConfirmation) return;
     if (localPurchaseId && form.items.length !== 1) { setError('기록 수정은 한 개 메뉴만 저장할 수 있어요.'); return; }
     const validation = validateReceiptForm(form);
     if (validation) {
@@ -179,6 +181,24 @@ export default function ReceiptReviewScreen({
             </Text>
             <RewardAsset name="editSmall" />
           </Pressable>
+          {draft.storeMatch === 'address' && form.storeName === draft.storeName && (
+            <Text style={s.muted}>주소로 찾은 매장이에요.</Text>
+          )}
+          {draft.storeMatch === 'conflict' && needsStoreConfirmation && (
+            <Text style={s.muted}>영수증의 매장명과 주소가 달라요. 실제 매장명을 확인해 주세요.</Text>
+          )}
+          {draft.storeMatch === 'ambiguous' && needsStoreConfirmation && (
+            <Text style={s.muted}>일치하는 매장이 여러 곳이에요. 실제 매장명을 확인해 주세요.</Text>
+          )}
+          {needsStoreConfirmation && (
+            <Button
+              testID="receipt-confirm-store"
+              label="매장 확인했어요"
+              variant="outline"
+              disabled={!form.storeName.trim()}
+              onPress={() => setConfirmedStore(form.storeName)}
+            />
+          )}
           <View style={s.divider} />
           <Pressable
             accessibilityRole="button"
@@ -210,16 +230,16 @@ export default function ReceiptReviewScreen({
                   <Text style={[s.heading, s.shrink]}>
                     {item.name || '메뉴를 입력해 주세요'}
                   </Text>
-                  <View style={[s.badge, !item.matched && s.warningBadge]}>
+                  <View style={[s.badge, (!item.matched || needsStoreConfirmation) && s.warningBadge]}>
                     <Text
-                      style={[s.badgeText, !item.matched && s.warningBadgeText]}
+                      style={[s.badgeText, (!item.matched || needsStoreConfirmation) && s.warningBadgeText]}
                     >
-                      {item.matched ? '메뉴 매칭됨' : '확인 필요'}
+                      {item.matched && !needsStoreConfirmation ? '메뉴 매칭됨' : '확인 필요'}
                     </Text>
                   </View>
                 </View>
                 <Text style={[s.muted, s.mt2]}>
-                  {item.standardMenuName && item.standardMenuName !== item.name
+                  {!needsStoreConfirmation && item.standardMenuName && item.standardMenuName !== item.name
                     ? `${item.standardMenuName} · `
                     : ''}
                   {item.size ? `${item.size} · ` : ''}
@@ -293,7 +313,7 @@ export default function ReceiptReviewScreen({
                   ? '기록 저장하기'
                   : '기기에 기록 저장하기'
               }
-              disabled={saving || !hydrated || needsAmountConfirmation}
+              disabled={saving || !hydrated || needsAmountConfirmation || needsStoreConfirmation}
               loading={saving}
               onPress={() => save(localOnly || !user)}
             />
@@ -302,7 +322,7 @@ export default function ReceiptReviewScreen({
                 testID="receipt-save-local"
                 label="기기에 수동 기록으로 저장"
                 variant="outline"
-                disabled={saving || needsAmountConfirmation}
+                disabled={saving || needsAmountConfirmation || needsStoreConfirmation}
                 onPress={() => save(true)}
               />
             )}

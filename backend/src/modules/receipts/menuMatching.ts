@@ -5,7 +5,7 @@ import type { parseReceipt } from './model';
 
 const normalize = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 
-interface CafeRow extends RowDataPacket { id: string; name: string }
+interface CafeRow extends RowDataPacket { id: string; name: string; address: string }
 interface MenuRow extends RowDataPacket { id: string; name: string; size: string }
 
 function matchNames(menus: MenuRow[], cafeName: string) {
@@ -58,17 +58,62 @@ function optionVariants(text: string, options: Set<string>) {
 }
 
 type ReceiptDraft = ReturnType<typeof parseReceipt>;
+type MatchedReceiptDraft = Omit<ReceiptDraft, 'items'> & {
+  matchedCafeId?: string;
+  storeMatch?: 'address' | 'conflict' | 'ambiguous';
+  items: (ReceiptDraft['items'][number] & {
+    matchedMenuId?: string;
+    standardMenuName?: string;
+  })[];
+};
 
-export async function matchReceiptMenus(draft: ReceiptDraft, signal?: AbortSignal) {
+function roadAddress(value: string) {
+  const match = /(?:^|[\s,:(])([가-힣0-9·.]+(?:대로|로|길))\s*(\d+(?:\s*-\s*\d+)?)(?!\s*-)(?=$|[\s,()])/u
+    .exec(value.normalize('NFKC'));
+  if (!match) return undefined;
+  const [, road, building] = match;
+  return {
+    key: `${normalize(road)} ${building.replace(/\s/g, '')}`,
+    region: normalize(match.input.slice(0, match.index)),
+  };
+}
+
+function sameRoadAddress(left: NonNullable<ReturnType<typeof roadAddress>>, right: NonNullable<ReturnType<typeof roadAddress>>) {
+  return left.key === right.key &&
+    (left.region.endsWith(right.region) || right.region.endsWith(left.region));
+}
+
+export async function matchReceiptMenus(draft: ReceiptDraft, signal?: AbortSignal): Promise<MatchedReceiptDraft> {
   const storeKey = normalize(draft.storeName);
-  if (!storeKey || !draft.items.some(item => normalize(item.menuName))) return draft;
+  const addresses = (draft.storeAddresses ?? []).map(roadAddress).filter(address => address !== undefined);
+  if (!storeKey && !addresses.length) return draft;
 
-  const [cafes] = await pool.execute<CafeRow[]>('SELECT CAST(cafe_id AS CHAR) AS id, name FROM cafes');
+  const [cafes] = await pool.execute<CafeRow[]>('SELECT CAST(cafe_id AS CHAR) AS id, name, address FROM cafes');
   signal?.throwIfAborted();
-  const stores = cafes.filter(cafe => normalize(cafe.name) === storeKey);
-  if (stores.length !== 1) return draft;
+  const names = storeKey ? cafes.filter(cafe => normalize(cafe.name) === storeKey) : [];
+  const addressMatches = addresses.length ? cafes.filter(cafe => {
+    const registered = roadAddress(cafe.address ?? '');
+    return registered && addresses.some(address => sameRoadAddress(address, registered));
+  }) : [];
+  if (names.length && addressMatches.length &&
+      !addressMatches.some(cafe => names.some(named => named.id === cafe.id))) {
+    return { ...draft, storeMatch: 'conflict' };
+  }
+  const byName = names.length === 1 ? names[0] : undefined;
+  const cafe = byName ?? (addressMatches.length === 1 ? addressMatches[0] : undefined);
+  if (!cafe) {
+    return names.length > 1 || addressMatches.length > 1
+      ? { ...draft, storeMatch: 'ambiguous' }
+      : draft;
+  }
 
-  const [cafe] = stores;
+  const matched = {
+    ...draft,
+    matchedCafeId: cafe.id,
+    ...(!byName ? { storeName: cafe.name, storeMatch: 'address' as const } : {}),
+  };
+  if (!draft.items.some(item => normalize(item.menuName))) return matched;
+
   const [menus] = await pool.execute<MenuRow[]>(`SELECT DISTINCT CAST(m.menu_id AS CHAR) AS id, m.standard_name AS name, p.size
     FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
     WHERE p.cafe_id=? AND p.sale_status='ON_SALE'`, [cafe.id]);
@@ -81,7 +126,7 @@ export async function matchReceiptMenus(draft: ReceiptDraft, signal?: AbortSigna
   }
 
   return {
-    ...draft,
+    ...matched,
     items: draft.items.map(item => {
       const name = item.menuName.normalize('NFKC').replace(/^\s*\[(?:포장|매장)\]\s*/, '');
       let matches = candidates.get(normalize(name));
@@ -103,7 +148,7 @@ export async function matchReceiptMenus(draft: ReceiptDraft, signal?: AbortSigna
 export async function matchReceiptMenusWithinDeadline(draft: ReceiptDraft, timeoutMs = 1500) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const fallback = new Promise<ReceiptDraft>(resolve => {
+  const fallback = new Promise<MatchedReceiptDraft>(resolve => {
     timer = setTimeout(() => {
       resolve(draft);
       controller.abort();

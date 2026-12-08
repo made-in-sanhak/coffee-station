@@ -29,14 +29,12 @@ test.each([
       type: 'image/jpeg',
     });
     (api.post as jest.Mock).mockResolvedValue({
-      images: [
-        {
-          fields: [
-            { inferText: '테스트 커피 매장', lineBreak: true },
-            { inferText: '합계: 2,600', lineBreak: true },
-          ],
-        },
-      ],
+      scanned: true,
+      storeName: '테스트 커피 매장',
+      storeMatch: 'address',
+      purchasedAt: '',
+      total: 2600,
+      items: [],
     });
     let tree!: Renderer.ReactTestRenderer;
     await act(() => {
@@ -56,6 +54,7 @@ test.each([
     expect(navigate).toHaveBeenCalledWith('ReceiptReview', {
       draft: expect.objectContaining({
         storeName: '테스트 커피 매장',
+        storeMatch: 'address',
         total: 2600,
         scanned: true,
         verified: false,

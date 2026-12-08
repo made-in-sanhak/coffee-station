@@ -112,6 +112,7 @@ export interface ReceiptDraft {
   id?: Id;
   imageUri?: string;
   storeName: string;
+  storeMatch?: 'address' | 'conflict' | 'ambiguous';
   purchasedAt: string;
   total: number | null;
   items: ReceiptItem[];

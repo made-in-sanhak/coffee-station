@@ -50,6 +50,49 @@ test('matches store aliases and options to a single menu ID, preserving the OCR 
   assert.deepEqual(await matchReceiptMenus({ ...draft, storeName: '스타벅스' }), { ...draft, storeName: '스타벅스' });
 });
 
+test('uses a unique road address for a misread cafe name and preserves exact name matching', async t => {
+  const cafes = [
+    { id: '9004', name: '컴포즈커피 고양행신점', address: '경기도 고양시 덕양구 충경로 38' },
+    { id: '9015', name: '컴포즈커피 행신햇빛마을점', address: '경기도 고양시 덕양구 중앙로558번길 13' },
+  ];
+  const menuLookups = [];
+  t.mock.method(pool, 'execute', async (sql, parameters) => {
+    if (sql.includes('FROM cafes')) return [cafes];
+    menuLookups.push(parameters[0]);
+    return [[{ id: '1', name: '아메리카노', size: '기본' }]];
+  });
+  const response = structuredClone(receipt);
+  const result = response.images[0].receipt.result;
+  result.storeInfo = {
+    name: field('컴포즈카이신'),
+    addresses: [{ text: '고양시 덕양구 충경로 38 (행신동)' }],
+  };
+  const draft = { ...parseReceipt(response), items: [{ menuName: '아메리카노' }] };
+  const matched = await matchReceiptMenus(draft);
+  assert.equal(matched.storeName, cafes[0].name);
+  assert.equal(matched.storeMatch, 'address');
+  assert.equal(matched.items[0].matchedMenuId, '1');
+
+  const exact = await matchReceiptMenus({ ...draft, storeName: cafes[0].name });
+  assert.equal(exact.matchedCafeId, '9004');
+  assert.equal(exact.storeMatch, undefined);
+  const conflict = await matchReceiptMenus({ ...draft, storeName: cafes[1].name });
+  assert.equal(conflict.storeMatch, 'conflict');
+  assert.equal(conflict.matchedCafeId, undefined);
+  assert.deepEqual(await matchReceiptMenus({ ...draft, storeAddresses: ['충경로 380'] }), {
+    ...draft, storeAddresses: ['충경로 380'],
+  });
+  assert.deepEqual(await matchReceiptMenus({ ...draft, storeAddresses: ['서울시 강남구 충경로 38'] }), {
+    ...draft, storeAddresses: ['서울시 강남구 충경로 38'],
+  });
+  cafes.push({ id: '9999', name: '같은 건물 카페', address: cafes[0].address });
+  const ambiguous = await matchReceiptMenus(draft);
+  assert.equal(ambiguous.storeMatch, 'ambiguous');
+  assert.equal(ambiguous.storeName, '컴포즈카이신');
+  assert.equal(ambiguous.matchedCafeId, undefined);
+  assert.deepEqual(menuLookups, ['9004', '9004']);
+});
+
 test('returns OCR when catalog lookup exceeds its deadline and skips the next query', async t => {
   let finishLookup;
   const pendingLookup = new Promise(resolve => { finishLookup = resolve; });

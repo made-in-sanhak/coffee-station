@@ -113,7 +113,8 @@ router.post('/scan', (req, res, next) => {
       url, secret,
       budget: { month, limit, directory: env.nodeEnv === 'production' ? '' : ocrUsageDirectory(), userId: String(res.locals.auth?.userId ?? '') },
     }).then(draft => matchReceiptMenusWithinDeadline(draft)).then(result => {
-      res.set('Cache-Control', 'no-store').json(ok(result));
+      const { storeAddresses: _storeAddresses, ...publicDraft } = result;
+      res.set('Cache-Control', 'no-store').json(ok(publicDraft));
     }).catch(next);
   });
 });

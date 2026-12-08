@@ -543,16 +543,12 @@ export default function CalendarScreen({
                       style={[
                         st.day,
                         !cuff && bought && st.dayFilled,
+                        cuff && heat && { backgroundColor: heat.background },
                         isSelected &&
                           (cuff ? st.caffeineSelected : st.selected),
                       ]}
                     >
-                      <View
-                        style={[
-                          st.dayCell,
-                          cuff && heat && { backgroundColor: heat.background },
-                        ]}
-                      >
+                      <View style={st.dayCell}>
                         <Text
                           style={[
                             st.dayText,
@@ -938,7 +934,9 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     fontWeight: '700',
   },
-  day: { flex: 1, height: 50, borderRadius: 12, overflow: 'hidden' },
+  // 안드로이드에서 overflow:'hidden' 칸의 테두리가 생겼다 사라지면 자식 글자가 모두 잘려 보이지 않습니다.
+  // 그래서 칸은 자르지 않고, 카페인 색 배경도 둥근 모서리를 가진 칸 자신에 칠합니다.
+  day: { flex: 1, height: 50, borderRadius: 12 },
   dayFilled: { backgroundColor: tokens.white },
   dayCell: {
     flex: 1,

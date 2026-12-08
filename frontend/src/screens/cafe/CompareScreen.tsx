@@ -25,6 +25,10 @@ const TEMPERATURES = [
   { value: 'HOT', label: '핫', icon: Flame },
 ] as const;
 const VERIFIED_SOURCES = ['OWNER', 'RECEIPT'];
+// 온도를 고르면 메뉴 이름도 그 온도에 맞춥니다. 핫에서는 '아이스 ' 이름을 빼고, 아이스에서는 목록의 아이스 이름으로 돌립니다.
+const menuForTemperature = (label: string, temperature: string) =>
+  temperature === 'HOT' ? label.replace(/^아이스\s+/, '')
+    : temperature === 'ICE' && MENU_CHOICES.includes('아이스 ' + label) ? '아이스 ' + label : label;
 
 // 가격판 아래 가격 범위 막대(04): 왼쪽이 최저, 오른쪽이 최고입니다. 매장 점은 가격 순서대로 위아래를 번갈아 놓습니다.
 function PriceRange({ items, min, max, average, onOpen }: {
@@ -70,7 +74,10 @@ function PriceRange({ items, min, max, average, onOpen }: {
 export default function CompareScreen({ navigation, route }: RootStackScreenProps<'Compare'>) {
   const preferences = usePersonalStore(state => state.preferences);
   const cafes = useExploreSession(state => state.cafes);
-  const [menu, setMenu] = useState(route.params?.menu ?? preferences.menus[0] ?? '아이스 아메리카노');
+  const [menu, setMenu] = useState(() => {
+    const initial = route.params?.menu ?? preferences.menus[0] ?? '아이스 아메리카노';
+    return route.params?.temperature ? menuForTemperature(initial, route.params.temperature) : initial;
+  });
   const [size, setSize] = useState(route.params?.size ?? (preferences.sizes[0] === 'Large' ? 'Large' : 'Regular'));
   const [sort, setSort] = useState<CafeSort>('price');
   const [chooser, setChooser] = useState<'menu' | 'sort' | null>(null);
@@ -110,6 +117,13 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
     : items.length && items.every(item => VERIFIED_SOURCES.includes(item.source ?? '')) ? '가격은 점주 등록과 영수증 인증을 기준으로 해요'
       : '가격은 지점마다 다를 수 있어요. 출처와 확인일은 카페 상세에서 볼 수 있어요.';
   const closeChooser = () => setChooser(null);
+  // 온도를 직접 고르면 그 온도에 맞는 메뉴만 보여 줍니다. 아직 고르지 않았으면 메뉴 이름이 온도를 정합니다.
+  const menuChoices = [...new Set([...MENU_CHOICES, menu].map(label =>
+    selectedTemperature ? menuForTemperature(label, temperature) : label))];
+  const changeTemperature = (value: string) => {
+    setSelectedTemperature(value);
+    setMenu(current => menuForTemperature(current, value));
+  };
 
   return (
     <Screen navigation={navigation} title="메뉴 가격 비교" contentStyle={styles.content}>
@@ -178,7 +192,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
               <>
                 <View style={styles.sheetSection}>
                   <Text style={[fonts.p700, styles.sheetLabel]}>온도</Text>
-                  <ChoiceSegment items={TEMPERATURES} value={temperature} onChange={setSelectedTemperature} />
+                  <ChoiceSegment items={TEMPERATURES} value={temperature} onChange={changeTemperature} />
                 </View>
                 <View style={styles.sheetSection}>
                   <Text style={[fonts.p700, styles.sheetLabel]}>사이즈</Text>
@@ -186,7 +200,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
                 </View>
                 <View>
                   <Text style={[fonts.p700, styles.sheetLabel]}>메뉴</Text>
-                  {[...new Set([...MENU_CHOICES, menu])].map(label => (
+                  {menuChoices.map(label => (
                     <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: menu === label }}
                       onPress={() => {
                         setMenu(label);

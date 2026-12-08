@@ -10,6 +10,16 @@ import {
 const mockUseResource = jest.fn();
 jest.mock('../src/app/api', () => ({
   useResource: (path: string, query: unknown) => mockUseResource(path, query),
+  // 사이즈 묶음마다 읽는 비교 요청도 조건 하나씩 같은 모의 함수로 기록합니다.
+  useResources: (path: string, queries: unknown[]) => {
+    const results = queries.map(query => mockUseResource(path, query));
+    return {
+      data: results.map(result => result?.data),
+      loading: results.some(result => result?.loading),
+      error: results.find(result => result?.error)?.error ?? null,
+      reload: jest.fn(),
+    };
+  },
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,

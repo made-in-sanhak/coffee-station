@@ -1,9 +1,11 @@
 import type { Cafe } from '../../app/domain';
 
 export type CafeSort = 'price' | 'distance' | 'rating';
+// 사이즈 조건: null 은 전체, 문자열은 그 이름 하나, 배열은 묶음에 속한 이름들(utils/sizeGroups). 이름은 그대로 비교합니다.
+export type SizeFilter = string | readonly string[] | null;
 export interface CafeFilters {
   menu: string;
-  size: string | null;
+  size: SizeFilter;
   temperature: string;
   driveThrough?: boolean;
   openOnly?: boolean;
@@ -47,7 +49,7 @@ export function mergeCafeSources(
 export function cheapestMenu(
   cafe: Cafe,
   menu: string,
-  size: string | null,
+  size: SizeFilter,
   temperature: string,
 ) {
   return (cafe.menus ?? [])
@@ -55,7 +57,7 @@ export function cheapestMenu(
       item =>
         item.available !== false &&
         canonicalMenu(item.name) === canonicalMenu(menu) &&
-        (size === null || item.size === size) &&
+        (size === null || (typeof size === 'string' ? item.size === size : size.includes(item.size))) &&
         item.temperature === temperature &&
         Number.isFinite(item.price) &&
         item.price >= 0,
@@ -63,7 +65,7 @@ export function cheapestMenu(
     .sort((a,b) => a.price-b.price || a.id.localeCompare(b.id))[0] ?? null;
 }
 
-export function cafePrice(cafe: Cafe, menu: string, size: string | null, temperature: string): number | null {
+export function cafePrice(cafe: Cafe, menu: string, size: SizeFilter, temperature: string): number | null {
   return cheapestMenu(cafe,menu,size,temperature)?.price ?? null;
 }
 

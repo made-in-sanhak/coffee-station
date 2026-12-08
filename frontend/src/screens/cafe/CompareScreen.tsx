@@ -9,11 +9,12 @@ import { storeBrand } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import {
-  cheapestMenu, distanceLabel, isDemoSource, MENU_CHOICES, priceSummary, sizeLabel, temperatureLabel, walkLabel,
+  cheapestMenu, distanceLabel, isDemoSource, MENU_CHOICES, priceSummary, temperatureLabel, walkLabel,
   type CafeSort,
 } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
-import { useNearbyMenuComparison } from './useNearbyMenuComparison';
+import { sizeChoiceLabel, sizeChoices, sizeChoiceValue, sizeGroupMembers } from '../../utils/sizeGroups';
+import { knownComparisonSizes, useNearbyMenuComparison } from './useNearbyMenuComparison';
 
 const SORTS: { value: CafeSort; label: string }[] = [
   { value: 'price', label: '가격순' },
@@ -84,11 +85,15 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
   const [selectedTemperature, setSelectedTemperature] = useState<string | undefined>(route.params?.temperature);
   const temperature = selectedTemperature ?? (menu.trim().startsWith('아이스 ') ? 'ICE' : preferences.temperatures[0] ?? 'ICE');
   const result = useNearbyMenuComparison(menu, size, temperature, sort);
+  // 사이즈 칩은 비슷한 크기끼리 묶어 보여 주고(utils/sizeGroups), 가격은 묶음에 속한 실제 사이즈 중 가장 싼 것을 씁니다.
+  const sizes = useMemo(() => knownComparisonSizes(size, cafes), [size, cafes]);
+  const sizeMembers = useMemo(() => sizeGroupMembers(size, sizes), [size, sizes]);
   const items = useMemo<ComparisonItem[]>(() => {
     const actual = result.data?.items ?? cafes.flatMap(cafe => {
-      const option = cheapestMenu(cafe, menu, size, temperature);
+      const option = cheapestMenu(cafe, menu, sizeMembers, temperature);
       return option === null ? [] : [{
-        cafeId: cafe.id, cafeName: cafe.name, rating: cafe.rating, distance: cafe.distance, price: option.price, size, temperature,
+        cafeId: cafe.id, cafeName: cafe.name, rating: cafe.rating, distance: cafe.distance, price: option.price,
+        size: option.size, temperature,
         // 지도에서 받은 시연 가격도 목록에서 '시연 가격'으로 보이게 출처를 함께 넘깁니다.
         source: option.isDemo ? 'DEMO' : option.source,
       }];
@@ -99,16 +104,16 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
             (left.distance ?? Infinity) - (right.distance ?? Infinity) || left.price - right.price
           : (left.distance ?? Infinity) - (right.distance ?? Infinity),
     );
-  }, [result.data, cafes, menu, size, temperature, sort]);
+  }, [result.data, cafes, menu, sizeMembers, temperature, sort]);
   const prices = items.map(item => item.price).sort((a, b) => a - b);
   const summary = result.summary ?? priceSummary(prices);
   const unknown = cafes.filter(cafe => !items.some(item => item.cafeId === cafe.id));
-  const sizes = [...new Set(['Regular', 'Large', size, ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size))])];
+  // 상세에는 그 매장에서 실제로 비교한 사이즈를 넘겨, 상세가 같은 메뉴 옵션을 찾게 합니다.
   const openCafe = (id: string, hasPrice = true) => navigation.navigate('CafeDetail', {
     cafeId: id,
     cafe: cafes.find(cafe => cafe.id === id),
     ...(hasPrice && (temperature === 'HOT' || temperature === 'ICE')
-      ? { comparedOption: { menu, size, temperature } }
+      ? { comparedOption: { menu, size: items.find(item => item.cafeId === id)?.size ?? size, temperature } }
       : {}),
   });
   const hasDemo = items.some(item => isDemoSource(item.source));
@@ -132,7 +137,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
           <Text style={[fonts.p800, styles.menuName]}>{menu.replace(/^아이스\s+/, '')}</Text>
           <View style={styles.criteria}>
             <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{temperatureLabel(temperature)}</Text></View>
-            <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeLabel(size)}</Text></View>
+            <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeChoiceLabel(size)}</Text></View>
             <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
           </View>
         </View>
@@ -196,7 +201,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
                 </View>
                 <View style={styles.sheetSection}>
                   <Text style={[fonts.p700, styles.sheetLabel]}>사이즈</Text>
-                  <ChoiceSegment items={sizes.map(value => ({ value, label: sizeLabel(value) }))} value={size} onChange={setSize} />
+                  <ChoiceSegment items={sizeChoices(sizes)} value={sizeChoiceValue(size)} onChange={setSize} />
                 </View>
                 <View>
                   <Text style={[fonts.p700, styles.sheetLabel]}>메뉴</Text>

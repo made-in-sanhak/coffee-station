@@ -16,6 +16,8 @@ import { ApiError } from '../../api/client';
 import { Button, Empty, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
+import { useAuthStore } from '../../store/authStore';
+import { isParkMockToken } from '../../integration/parkSession';
 import { useConfigStore } from '../../store/configStore';
 import type { Cafe, Coupon, Deal, OrderQuote } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -44,6 +46,8 @@ export default function OrderScreen({
 }: RootStackScreenProps<'Order'>) {
   const { dealId } = route.params;
   const token = useSessionStore(state => state.accessToken);
+  // 미리보기 로그인도 로그인한 상태라 로그인 버튼은 숨깁니다. 결제는 아래 token 조건대로 계속 막힙니다.
+  const previewLogin = useAuthStore(state => isParkMockToken(state.accessToken));
   const account = useSessionStore(state => state.user?.id);
   const baseUrl = useConfigStore(state => state.backendUrl);
   const deal = useResource<Deal>(`/api/deals/${encodeURIComponent(dealId)}`);
@@ -221,7 +225,7 @@ export default function OrderScreen({
         </View>
       )}
       {deal.error && <Empty message={deal.error} onRetry={deal.reload} />}
-      {!token && (
+      {!token && !previewLogin && (
         <Button
           label="로그인하고 주문하기"
           style={styles.top}

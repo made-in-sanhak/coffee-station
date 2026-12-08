@@ -410,8 +410,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                     const rank = minimum != null && sort === 'price' ? sortedPrices.indexOf(option.price) + 1 : undefined;
                     const demo = !!option.isDemo || isDemoSource(option.source);
                     const owner = option.source === 'OWNER' && !demo && option.priceScope !== 'BRAND';
-                    const note = demo ? '시연 가격 · 확인일 미확인'
-                      : option.priceScope === 'BRAND' ? '브랜드 기준 가격' : undefined;
+                    // 시연 가격 안내는 매장 상세의 가격 출처에만 둡니다. 목록 줄은 시연 가격을 확인된 가격처럼 꾸미지도 않습니다.
+                    const note = !demo && option.priceScope === 'BRAND' ? '브랜드 기준 가격' : undefined;
                     const meta = [
                       distanceLabel(cafe.distance),
                       walkLabel(cafe.distance),

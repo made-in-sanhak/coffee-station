@@ -70,6 +70,12 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
             onPress={() => navigation.navigate('OwnerLogin')} hitSlop={8}>
             <Text style={s.ownerLogin}>점주이신가요? <Text style={s.ownerLink}>점주 계정으로 로그인</Text></Text>
           </Pressable>
+          {__DEV__ && (
+            <Pressable accessibilityRole="button" accessibilityLabel="개발용 설정"
+              onPress={() => navigation.navigate('Settings')} hitSlop={8}>
+              <Text style={[s.ownerLogin, s.ownerLink]}>개발용 설정</Text>
+            </Pressable>
+          )}
           <Text style={s.legal}>
             시작하면 서비스 이용약관, 개인정보 처리방침, 위치기반서비스 이용약관에 동의하게 돼요
           </Text>

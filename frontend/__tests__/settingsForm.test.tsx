@@ -1,10 +1,12 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Alert } from 'react-native';
-import { apiFetch } from '../src/api/client';
+import { Alert, TextInput } from 'react-native';
+import { apiFetch, API_BASE_URL } from '../src/api/client';
+import { native } from '../src/app/native';
 import { useConfigStore } from '../src/store/configStore';
 import { useKakaoSettingsStore } from '../src/store/kakaoSettingsStore';
 import { useSessionStore } from '../src/store/sessionStore';
+import LoginScreen from '../src/screens/auth/LoginScreen';
 import SettingsScreen from '../src/screens/settings/SettingsScreen';
 
 jest.mock('../src/api/client', () => ({
@@ -22,6 +24,8 @@ const savedSettings = {
   kakaoRedirectUri: 'https://example.com/callback',
 };
 const serverUrl = 'https://service.example';
+const runtime = globalThis as typeof globalThis & { __DEV__: boolean };
+const initialDevelopment = runtime.__DEV__;
 let tree: Renderer.ReactTestRenderer;
 
 const renderSettings = async () => {
@@ -54,10 +58,12 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(() => tree.unmount());
+  runtime.__DEV__ = initialDevelopment;
   jest.restoreAllMocks();
 });
 
-test('settings hides technical inputs and addresses while preserving stored configuration', async () => {
+test('release settings hides technical inputs and preserves stored configuration', async () => {
+  runtime.__DEV__ = false;
   const navigate = await renderSettings();
 
   expect(
@@ -68,14 +74,79 @@ test('settings hides technical inputs and addresses while preserving stored conf
     ...Object.values(savedSettings),
     serverUrl,
     'https://localhost',
+    '서버 주소(개발용)',
   ]) {
     expect(rendered).not.toContain(text);
   }
   expect(button('오픈소스 안내')).toBeDefined();
   await act(() => button('카카오 계정으로 로그인').props.onPress());
-  expect(navigate).toHaveBeenCalledWith('Login');
+  expect(navigate).toHaveBeenCalledWith('Login', undefined, { pop: true });
   expect(useKakaoSettingsStore.getState().settings).toEqual(savedSettings);
   expect(useConfigStore.getState().backendUrl).toBe(serverUrl);
+});
+
+test('development settings saves presets and normalized input and restores the default', async () => {
+  const storage = jest.spyOn(native, 'secureSet').mockResolvedValue(undefined);
+  await renderSettings();
+  const input = () => tree.root.findByType(TextInput);
+  const rendered = () => JSON.stringify(tree.toJSON());
+  expect(rendered()).toContain('서버 주소(개발용)');
+  expect(rendered()).toContain(serverUrl);
+  expect(input().props.value).toBe(serverUrl);
+
+  await act(() => button('USB 127.0.0.1:8080').props.onPress());
+  expect(input().props.value).toBe('http://127.0.0.1:8080');
+  await act(() => button('에뮬레이터 10.0.2.2:8080').props.onPress());
+  expect(input().props.value).toBe('http://10.0.2.2:8080');
+  await act(() => input().props.onChangeText('  https://other.example/api/// '));
+  expect(useConfigStore.getState().backendUrl).toBe('http://10.0.2.2:8080');
+  await act(() => button('저장').props.onPress());
+  expect(input().props.value).toBe('https://other.example/api');
+  expect(rendered()).toContain('https://other.example/api');
+  await act(() => button('기본값으로 되돌리기').props.onPress());
+  expect(input().props.value).toBe(API_BASE_URL);
+  expect(useConfigStore.getState().backendUrl).toBe('');
+  expect(storage.mock.calls.map(([, url]) => url)).toEqual([
+    'http://127.0.0.1:8080',
+    'http://10.0.2.2:8080',
+    'https://other.example/api',
+    '',
+  ]);
+});
+
+test('development settings displays validation errors and retains the applied URL', async () => {
+  const storage = jest.spyOn(native, 'secureSet').mockResolvedValue(undefined);
+  await renderSettings();
+  const input = tree.root.findByType(TextInput);
+  await act(() => input.props.onChangeText('http://example.com'));
+  await act(() => button('저장').props.onPress());
+
+  expect(JSON.stringify(tree.toJSON())).toContain('https://로 시작하는 주소');
+  expect(useConfigStore.getState().backendUrl).toBe(serverUrl);
+  expect(storage).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('login settings shortcut in development=%s', async development => {
+  runtime.__DEV__ = development;
+  const navigate = jest.fn();
+  const props = {
+    navigation: { navigate },
+    route: { name: 'Login' },
+  } as unknown as React.ComponentProps<typeof LoginScreen>;
+  await act(() => {
+    tree = Renderer.create(<LoginScreen {...props} />);
+  });
+  const shortcuts = tree.root.findAll(
+    node => node.props.accessibilityLabel === '개발용 설정' &&
+      typeof node.props.onPress === 'function',
+  );
+  if (development) {
+    expect(shortcuts.length).toBeGreaterThan(0);
+    await act(() => shortcuts[0].props.onPress());
+    expect(navigate).toHaveBeenCalledWith('Settings');
+  } else {
+    expect(shortcuts).toHaveLength(0);
+  }
 });
 
 test.each(['', serverUrl])(

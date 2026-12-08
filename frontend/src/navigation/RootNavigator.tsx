@@ -143,6 +143,9 @@ export default function RootNavigator() {
           component={KakaoLoginScreen}
           options={{ headerShown: true, title: '카카오 로그인' }}
         />
+        {__DEV__ && !isLoggedIn && (
+          <Stack.Screen name="Settings" component={SettingsScreen} />
+        )}
       </Stack.Group>
 
       {__DEV__ && (

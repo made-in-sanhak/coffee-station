@@ -35,6 +35,16 @@ jest.mock('../src/app/api', () => ({
       reload: () => {},
     };
   },
+  // 가격 비교는 사이즈 묶음에 속한 사이즈마다 같은 경로를 읽습니다. 조건 하나하나를 useResource 처럼 기록합니다.
+  useResources: (path: string, queries: unknown[], enabled?: boolean) => {
+    queries.forEach(query => mockResourceQuery(path, query, enabled));
+    return {
+      data: queries.map(() => mockResources[path]),
+      loading: false,
+      error: null,
+      reload: () => {},
+    };
+  },
 }));
 jest.mock('../src/app/native', () => ({
   native: {
@@ -238,6 +248,38 @@ test('map shows only DB cafes with a matching price, excluding duplicate SDK pla
   await act(() => byLabel(tree!, '카페 1곳 보기').props.onPress());
   expect(byId(tree!, 'cafe-9001')).toBeDefined();
   await act(() => tree!.unmount());
+});
+
+test('지도 목록 줄에는 시연 가격 안내를 적지 않고, 매장 상세의 가격 출처에는 남긴다', async () => {
+  const demoMenu = { id: 'demo-offer', cafeId: '9101', name: '아메리카노', size: '기본', temperature: 'ICE',
+    price: 1800, caffeineMg: null, available: true, source: 'DEMO', isDemo: true, priceScope: 'STORE' };
+  const demoCafe = { id: '9101', name: '시연 가격 카페', address: '행신', latitude: 37.5, longitude: 127, menus: [demoMenu] };
+  mockResources['/api/cafes'] = [
+    demoCafe,
+    { id: '9102', name: '브랜드 가격 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [{ ...demoMenu, id: 'brand-offer', cafeId: '9102', price: 2100, source: 'OWNER', isDemo: false,
+        priceScope: 'BRAND' }] },
+  ];
+  const nav = navigation();
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(nav)} />); });
+  try {
+    expect(byId(tree, 'cafe-9101')).toBeDefined();
+    const mapText = JSON.stringify(tree.toJSON());
+    expect(mapText).toContain('1,800');
+    expect(mapText).not.toContain('시연 가격 · 확인일 미확인');
+    expect(mapText).not.toContain('점주 확인');
+    expect(mapText).toContain('브랜드 기준 가격');
+
+    mockResources['/api/cafes/9101'] = demoCafe;
+    mockResources['/api/cafes/9101/menus'] = [demoMenu];
+    await act(() => tree.update(
+      <CafeDetailScreen {...props<React.ComponentProps<typeof CafeDetailScreen>>(nav, { cafeId: '9101', cafe: demoCafe })} />,
+    ));
+    expect(JSON.stringify(tree.toJSON())).toContain('시연 가격 · 확인일 미확인');
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('nearby stores remain individual price markers and can be selected directly', async () => {
@@ -690,6 +732,65 @@ test('completed preferences apply the saved size and refresh map prices when the
     await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
     expect(JSON.stringify(tree.toJSON())).toContain('3,500');
   } finally { await act(() => tree.unmount()); }
+});
+
+test('지도와 가격 비교의 사이즈 칩은 비슷한 크기끼리 묶이고, 묶음에 속한 매장 가격을 모두 보여 준다', async () => {
+  const offer = (cafeId: string, size: string, price: number) => ({
+    id: `${cafeId}-${size}`, cafeId, name: '아메리카노', size, temperature: 'ICE', price, caffeineMg: null, available: true,
+  });
+  mockResources['/api/cafes'] = [
+    { id: 'mega', name: '기본 사이즈 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [offer('mega', '기본', 2000), offer('mega', '왕메가', 4000)] },
+    { id: 'star', name: '톨 사이즈 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [offer('star', 'Short', 4800), offer('star', 'Tall', 4700), offer('star', 'Grande', 5300), offer('star', 'Venti', 6100)] },
+    { id: 'venti', name: '라지 사이즈 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [offer('venti', 'Large', 2500), offer('venti', 'Jumbo', 3500)] },
+  ];
+  mockResources['/api/cafes/options'] = ['Grande', 'Jumbo', 'Large', 'Regular', 'Short', 'Tall', 'Venti', '기본', '왕메가'];
+  const nav = navigation();
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(nav)} />); });
+  try {
+    await act(() => byLabel(tree, '조건').props.onPress());
+    const sizeChips = () => ['레귤러', '라지', '점보', '기본', 'Tall', 'Short', 'Grande', 'Venti', 'Jumbo', '왕메가']
+      .filter(label => byLabel(tree, label));
+    expect(sizeChips()).toEqual(['레귤러', '라지', '점보']);
+
+    await act(() => byLabel(tree, '레귤러').props.onPress());
+    await act(() => byLabel(tree, '카페 2곳 보기').props.onPress());
+    expect(byId(tree, 'cafe-mega')).toBeDefined();
+    expect(byId(tree, 'cafe-star')).toBeDefined();
+    expect(byId(tree, 'cafe-venti')).toBeUndefined();
+    const mapText = JSON.stringify(tree.toJSON());
+    expect(mapText).toContain('4,700');
+    expect(mapText).not.toContain('4,800');
+    // 서버에는 지금처럼 사이즈 없이 묻고, 묶음은 앱에서 고릅니다.
+    const mapQuery = mockResourceQuery.mock.calls.filter(([path]) => path === '/api/cafes').slice(-1)[0][1];
+    expect(mapQuery).not.toHaveProperty('size');
+
+    await act(() => byLabel(tree, '조건').props.onPress());
+    await act(() => byLabel(tree, '점보').props.onPress());
+    await act(() => byLabel(tree, '카페 3곳 보기').props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toEqual(expect.stringContaining('3,500'));
+
+    await act(() => byLabel(tree, '조건').props.onPress());
+    await act(() => byLabel(tree, '레귤러').props.onPress());
+    await act(() => byLabel(tree, '카페 2곳 보기').props.onPress());
+    mockResourceQuery.mockClear();
+    await act(() => byId(tree, 'map-compare').props.onPress());
+    const compareParams = nav.navigate.mock.calls.find(([name]) => name === 'Compare')?.[1];
+    expect(compareParams).toMatchObject({ size: 'Regular', temperature: 'ICE' });
+    useExploreSession.setState({ cafes: mockResources['/api/cafes'] as never });
+    await act(() => tree.update(<CompareScreen {...props<React.ComponentProps<typeof CompareScreen>>(nav, compareParams)} />));
+    const compareSizes = mockResourceQuery.mock.calls
+      .filter(([path]) => path === '/api/menus/compare')
+      .map(([, query]) => (query as { size: string }).size);
+    expect(new Set(compareSizes)).toEqual(new Set(['Regular', 'Short', 'Tall']));
+    await act(() => byId(tree, 'compare-menu').props.onPress());
+    expect(sizeChips()).toEqual(['레귤러', '라지', '점보']);
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('skipping preferences keeps Regular and Large stores visible without a size filter', async () => {

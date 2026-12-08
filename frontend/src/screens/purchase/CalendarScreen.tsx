@@ -760,11 +760,6 @@ export default function CalendarScreen({
               />
             )}
             <Button
-              label="카페인 관리"
-              variant="quiet"
-              onPress={openCaffeine}
-            />
-            <Button
               label="나의 커피 취향 수정"
               variant="quiet"
               onPress={() => navigation.navigate('Preferences')}

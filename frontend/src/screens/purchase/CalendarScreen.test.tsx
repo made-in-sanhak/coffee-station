@@ -148,13 +148,8 @@ test.each(['local', 'server'])(
     const rendered = JSON.stringify(tree.toJSON());
     expect(rendered).toContain('기록 카페');
     expect(rendered).not.toContain('mg');
-    const caffeine = tree.root.findAll(
-      node =>
-        node.props.label === '카페인 관리' &&
-        typeof node.props.onPress === 'function',
-    )[0];
-    await act(() => caffeine.props.onPress());
-    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
+    // 카페인은 위쪽 '카페인' 탭 하나로만 들어갑니다. 아래쪽 중복 버튼은 없앴습니다.
+    expect(rendered).not.toContain('카페인 관리');
     expect(rendered).not.toContain('나의 차고');
     const editPreferences = tree.root.findAll(
       node =>
@@ -171,6 +166,18 @@ test.each(['local', 'server'])(
       '한 잔 평균': '2,000원',
     });
     expect(rendered).not.toMatch(/누적 주유|방문 카페|아낀 금액/);
+    const caffeineTab = tree.root.findAll(
+      node =>
+        node.props.accessibilityLabel === '카페인' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => caffeineTab.props.onPress());
+    expect(props.navigation.navigate).not.toHaveBeenCalledWith('Caffeine');
+    const caffeineFab = tree.root
+      .findAllByProps({ testID: 'calendar-caffeine-fab' })
+      .find(node => typeof node.props.onPress === 'function');
+    await act(() => caffeineFab!.props.onPress());
+    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
     await act(() => tree.unmount());
   },
 );

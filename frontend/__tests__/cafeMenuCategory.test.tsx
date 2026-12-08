@@ -12,6 +12,12 @@ jest.mock('../src/app/api', () => ({
     error: null,
     reload: () => {},
   }),
+  useResources: (path: string, queries: unknown[]) => ({
+    data: queries.map(() => mockResources[path]),
+    loading: false,
+    error: null,
+    reload: () => {},
+  }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,

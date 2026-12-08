@@ -1,6 +1,7 @@
-import { useResource } from '../../app/api';
-import type { Comparison, Menu } from '../../app/domain';
+import { useResources } from '../../app/api';
+import type { Cafe, Comparison, ComparisonItem, Menu } from '../../app/domain';
 import type { ComparedMenuOption } from '../../navigation/types';
+import { sizeGroupMembers } from '../../utils/sizeGroups';
 import { priceSummary, type CafeSort } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
 
@@ -22,6 +23,38 @@ export function findComparedMenu(menus: Menu[], option: ComparedMenuOption) {
   ).sort((left, right) => left.price - right.price)[0];
 }
 
+// 비교 화면이 사이즈 칩을 만들고 묶음을 펼칠 때 쓰는 사이즈 이름들. 지도에서 받은 매장 메뉴의 사이즈를 함께 봅니다.
+export function knownComparisonSizes(size: string | undefined, cafes: Cafe[]) {
+  return [...new Set([
+    'Regular', 'Large', ...(size ? [size] : []),
+    ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size)),
+  ])];
+}
+
+// 묶음에 속한 사이즈마다 서버에 한 번씩 묻습니다. 서버가 같게 보는 이름(대소문자, 기본/Regular)은 한 번만 묻습니다.
+export function comparisonRequestSizes(size: string, known: string[]) {
+  const seen = new Set<string>();
+  return sizeGroupMembers(size, known).filter(value => {
+    const key = normalizeSize(value);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// 사이즈별 응답을 합쳐 매장마다 가장 싼 옵션 하나만 남깁니다.
+export function mergeComparisons(menu: string, results: (Comparison | undefined)[]): Comparison | undefined {
+  const loaded = results.filter((result): result is Comparison => !!result);
+  if (!loaded.length) return undefined;
+  const cheapest = new Map<string, ComparisonItem>();
+  for (const item of loaded.flatMap(result => result.items ?? [])) {
+    const current = cheapest.get(item.cafeId);
+    if (!current || item.price < current.price) cheapest.set(item.cafeId, item);
+  }
+  const items = [...cheapest.values()];
+  return { menuName: loaded[0].menuName ?? menu, ...priceSummary(items.map(item => item.price)), items };
+}
+
 export function useNearbyMenuComparison(
   menu: string | undefined,
   size: string | undefined,
@@ -29,13 +62,15 @@ export function useNearbyMenuComparison(
   sort: CafeSort = 'price',
 ) {
   const center = useExploreSession(state => state.center);
+  const cafes = useExploreSession(state => state.cafes);
   const enabled = !!menu && !!size && (temperature === 'ICE' || temperature === 'HOT');
-  const result = useResource<Comparison>(
+  const sizes = size ? comparisonRequestSizes(size, knownComparisonSizes(size, cafes)) : [undefined];
+  const result = useResources<Comparison>(
     '/api/menus/compare',
-    { menu, size, temperature, ...center, radius: 1000, sort },
+    sizes.map(value => ({ menu, size: value, temperature, ...center, radius: 1000, sort })),
     enabled,
   );
-  const items = result.data?.items;
-  const summary = items ? priceSummary(items.map(item => item.price)) : null;
-  return { ...result, summary };
+  const data = menu ? mergeComparisons(menu, result.data) : undefined;
+  const summary = data ? priceSummary(data.items.map(item => item.price)) : null;
+  return { ...result, data, summary };
 }

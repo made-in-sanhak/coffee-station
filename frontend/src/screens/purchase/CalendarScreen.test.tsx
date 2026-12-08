@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../app/api';
 import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
+import { useAuthStore } from '../../store/authStore';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { env } from '../../utils/env';
@@ -147,13 +148,8 @@ test.each(['local', 'server'])(
     const rendered = JSON.stringify(tree.toJSON());
     expect(rendered).toContain('기록 카페');
     expect(rendered).not.toContain('mg');
-    const caffeine = tree.root.findAll(
-      node =>
-        node.props.label === '카페인 관리' &&
-        typeof node.props.onPress === 'function',
-    )[0];
-    await act(() => caffeine.props.onPress());
-    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
+    // 카페인은 위쪽 '카페인' 탭 하나로만 들어갑니다. 아래쪽 중복 버튼은 없앴습니다.
+    expect(rendered).not.toContain('카페인 관리');
     expect(rendered).not.toContain('나의 차고');
     const editPreferences = tree.root.findAll(
       node =>
@@ -170,6 +166,18 @@ test.each(['local', 'server'])(
       '한 잔 평균': '2,000원',
     });
     expect(rendered).not.toMatch(/누적 주유|방문 카페|아낀 금액/);
+    const caffeineTab = tree.root.findAll(
+      node =>
+        node.props.accessibilityLabel === '카페인' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => caffeineTab.props.onPress());
+    expect(props.navigation.navigate).not.toHaveBeenCalledWith('Caffeine');
+    const caffeineFab = tree.root
+      .findAllByProps({ testID: 'calendar-caffeine-fab' })
+      .find(node => typeof node.props.onPress === 'function');
+    await act(() => caffeineFab!.props.onPress());
+    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
     await act(() => tree.unmount());
   },
 );
@@ -343,5 +351,77 @@ test('real calendar shows coupons as unavailable and leaves the coupon query dis
   } finally {
     env.useMockApi = originalMockMode;
     await act(() => tree?.unmount());
+  }
+});
+
+test('caffeine day cells keep their number after the selection moves to another day', async () => {
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = true;
+  jest.useFakeTimers({
+    advanceTimers: true,
+    now: new Date('2026-12-20T12:00:00+09:00'),
+  });
+  useAuthStore.setState({ accessToken: 'mock-access-token' });
+  useSessionStore.setState({
+    user: null,
+    accessToken: null,
+    refreshToken: null,
+  });
+  usePersonalStore.setState({ purchases: [] });
+  mockUseResource.mockReset().mockReturnValue({ data: undefined, error: null });
+  let tree: Renderer.ReactTestRenderer | undefined;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as never}
+          route={{} as never}
+        />,
+      );
+    });
+    const caffeineTab = tree!.root.findAll(
+      node =>
+        node.props.accessibilityLabel === '카페인' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => caffeineTab.props.onPress());
+    const cell = (day: number) =>
+      tree!.root
+        .findAllByProps({ testID: `calendar-day-${day}` })
+        .find(node => typeof node.props.onPress === 'function')!;
+    // 선택 테두리가 칸마다 생겼다 사라집니다. 안드로이드는 이때 overflow:'hidden' 칸의 글자를 모두 잘라 버렸습니다.
+    for (const day of [2, 3, 2, 9, 1]) {
+      await act(() => cell(day).props.onPress());
+    }
+    for (let day = 1; day <= 28; day += 1) {
+      const node = cell(day);
+      const style = StyleSheet.flatten(node.props.style);
+      expect(style.overflow).not.toBe('hidden');
+      expect(
+        node.findAllByType(Text).map(text => textOf(text.props.children)),
+      ).toContain(String(day));
+      // 둥근 칸을 자르지 않으므로 카페인 색은 안쪽 상자가 아니라 칸 자신에 칠합니다.
+      expect(
+        node
+          .findAllByType(View)
+          .filter(view => view.props.style !== node.props.style)
+          .some(view => StyleSheet.flatten(view.props.style)?.backgroundColor),
+      ).toBe(false);
+    }
+    expect(StyleSheet.flatten(cell(1).props.style).borderWidth).toBe(2);
+    expect(StyleSheet.flatten(cell(2).props.style).borderWidth).toBeUndefined();
+    expect(
+      StyleSheet.flatten(cell(2).props.style).backgroundColor,
+    ).toBeTruthy();
+    expect(
+      cell(2)
+        .findAllByType(Text)
+        .map(text => textOf(text.props.children)),
+    ).toEqual(['2', '420']);
+  } finally {
+    jest.useRealTimers();
+    env.useMockApi = originalMockMode;
+    await act(() => tree?.unmount());
+    useAuthStore.setState({ accessToken: null });
   }
 });

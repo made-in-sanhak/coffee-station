@@ -29,6 +29,7 @@ import { useAuthStore } from '../../store/authStore';
 import { usePersonalStore } from '../../store/personalStore';
 import { useKakaoSettingsStore } from '../../store/kakaoSettingsStore';
 import { env } from '../../utils/env';
+import { sizeChoiceLabel, sizeChoices, sizeChoiceValue, sizeGroupMembers } from '../../utils/sizeGroups';
 import {
   cheapestMenu, distanceLabel, filterCafes, isDemoSource, MENU_CHOICES, optionName, priceSummary,
   sizeLabel, temperatureLabel, walkLabel, type CafeSort,
@@ -141,11 +142,12 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const queryMenu = temperature === 'HOT' ? menuLabel(menu) : menu;
   // TODO(백엔드 협의) 지도 가격 검색에서 나머지 메뉴도 지원합니다.
   const availableMenu = preview || registeredMapMenus.includes(menuLabel(menu));
+  // 사이즈는 서버에 보내지 않고 매장의 모든 사이즈를 받아, 고른 묶음(utils/sizeGroups)에 속한 사이즈만 앱에서 고릅니다.
+  // 서버의 사이즈 조건은 이름이 정확히 같아야 해서 '레귤러' 묶음의 기본·Tall 가격을 한 번에 받을 수 없습니다.
   const response = useResource<Cafe[]>('/api/cafes', {
     ...center,
     radius: 1000,
     menu: queryMenu,
-    size: size ?? undefined,
     temperature,
     sort,
   }, availableMenu);
@@ -155,19 +157,20 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   useEffect(() => setSize(preferredSize), [preferredSize]);
   useEffect(() => setTemperature(preferredTemperature), [preferredTemperature]);
 
-  const sizes = [...new Set([
-    ...(sizeOptions.data ?? []),
+  const sizes = useMemo(() => [...new Set([
+    ...(Array.isArray(sizeOptions.data) ? sizeOptions.data : []),
     ...(size ? [size] : []),
     ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size)),
-  ])];
+  ])], [sizeOptions.data, size, cafes]);
+  const sizeMembers = useMemo(() => size === null ? null : sizeGroupMembers(size, sizes), [size, sizes]);
   const visible = useMemo(() => filterCafes(
-    cafes.filter(cafe => cheapestMenu(cafe, menu, size, temperature) !== null),
-    { menu, size, temperature, driveThrough, openOnly, maxPrice: priceLimit ? 3000 : null, sort },
-  ), [cafes, menu, size, temperature, driveThrough, openOnly, priceLimit, sort]);
+    cafes.filter(cafe => cheapestMenu(cafe, menu, sizeMembers, temperature) !== null),
+    { menu, size: sizeMembers, temperature, driveThrough, openOnly, maxPrice: priceLimit ? 3000 : null, sort },
+  ), [cafes, menu, sizeMembers, temperature, driveThrough, openOnly, priceLimit, sort]);
   const rows = useMemo(() => visible.flatMap(cafe => {
-    const option = cheapestMenu(cafe, menu, size, temperature);
+    const option = cheapestMenu(cafe, menu, sizeMembers, temperature);
     return option ? [{ cafe, option }] : [];
-  }), [visible, menu, size, temperature]);
+  }), [visible, menu, sizeMembers, temperature]);
   const sortedPrices = useMemo(
     () => rows.map(({ option }) => option.price).sort((a, b) => a - b),
     [rows],
@@ -263,7 +266,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   // '아이스 아메리카노'와 '아메리카노'처럼 같은 칩으로 보이는 메뉴는 한 번만 보여 줍니다.
   const conditionMenus = [...MENU_CHOICES.slice(0, 4), menu].filter((label, index, values) =>
     values.findIndex(value => menuLabel(value) === menuLabel(label)) === index);
-  const sizeText = size ? sizeLabel(size) : '사이즈 선택 전';
+  const sizeText = size ? sizeChoiceLabel(size) : '사이즈 선택 전';
   const comparisonBasis = [menuLabel(menu), temperatureLabel(temperature), sizeText].join(' · ');
   const sortLabel = SORTS.find(item => item.value === sort)?.label ?? '가격순';
   const resetFilters = () => {
@@ -333,8 +336,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 );
               })}
             </View>
-            <MapChip chevron label={size ? sizeLabel(size) : '사이즈'}
-              accessibilityLabel={'사이즈 ' + (size ? sizeLabel(size) : '선택')} onPress={() => setChooser('conditions')} />
+            <MapChip chevron label={size ? sizeChoiceLabel(size) : '사이즈'}
+              accessibilityLabel={'사이즈 ' + (size ? sizeChoiceLabel(size) : '선택')} onPress={() => setChooser('conditions')} />
             <MapChip icon={SlidersHorizontal} label="조건" accessibilityLabel="조건" onPress={() => setChooser('conditions')} />
           </ScrollView>
         </View>
@@ -410,13 +413,14 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                     const rank = minimum != null && sort === 'price' ? sortedPrices.indexOf(option.price) + 1 : undefined;
                     const demo = !!option.isDemo || isDemoSource(option.source);
                     const owner = option.source === 'OWNER' && !demo && option.priceScope !== 'BRAND';
-                    const note = demo ? '시연 가격 · 확인일 미확인'
-                      : option.priceScope === 'BRAND' ? '브랜드 기준 가격' : undefined;
+                    // 시연 가격 안내는 매장 상세의 가격 출처에만 둡니다. 목록 줄은 시연 가격을 확인된 가격처럼 꾸미지도 않습니다.
+                    const note = !demo && option.priceScope === 'BRAND' ? '브랜드 기준 가격' : undefined;
                     const meta = [
                       distanceLabel(cafe.distance),
                       walkLabel(cafe.distance),
                       cafe.tags?.some(tag => tag === '영업 중' || tag === 'OPEN') ? '영업 중' : '',
-                      size === null ? sizeLabel(option.size) : '',
+                      // 묶음으로 고르면 그 매장의 실제 사이즈 이름(기본·Tall …)이 칩 이름과 다를 때 적어 둡니다.
+                      size === null || sizeLabel(option.size) !== sizeChoiceLabel(size) ? sizeLabel(option.size) : '',
                     ].filter(Boolean).join(' · ');
                     const row = (
                       <RankedPriceRow name={cafe.name} meta={meta} note={note} price={option.price}
@@ -510,7 +514,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 <View style={styles.conditionSection}>
                   <Text style={[fonts.p700, styles.sectionLabel]}>사이즈</Text>
                   {sizes.length ? (
-                    <ChoiceSegment items={sizes.map(value => ({ value, label: sizeLabel(value) }))} value={size} onChange={setSize} />
+                    <ChoiceSegment items={sizeChoices(sizes)} value={size === null ? null : sizeChoiceValue(size)} onChange={setSize} />
                   ) : <Text style={[fonts.p400, styles.sheetSubtitle]}>등록된 사이즈를 불러오고 있어요.</Text>}
                 </View>
                 <View style={styles.conditionSection}>

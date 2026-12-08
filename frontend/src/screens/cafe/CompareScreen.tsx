@@ -9,11 +9,12 @@ import { storeBrand } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import {
-  cheapestMenu, distanceLabel, isDemoSource, MENU_CHOICES, priceSummary, sizeLabel, temperatureLabel, walkLabel,
+  cheapestMenu, distanceLabel, isDemoSource, MENU_CHOICES, priceSummary, temperatureLabel, walkLabel,
   type CafeSort,
 } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
-import { useNearbyMenuComparison } from './useNearbyMenuComparison';
+import { sizeChoiceLabel, sizeChoices, sizeChoiceValue, sizeGroupMembers } from '../../utils/sizeGroups';
+import { knownComparisonSizes, useNearbyMenuComparison } from './useNearbyMenuComparison';
 
 const SORTS: { value: CafeSort; label: string }[] = [
   { value: 'price', label: '가격순' },
@@ -25,6 +26,10 @@ const TEMPERATURES = [
   { value: 'HOT', label: '핫', icon: Flame },
 ] as const;
 const VERIFIED_SOURCES = ['OWNER', 'RECEIPT'];
+// 온도를 고르면 메뉴 이름도 그 온도에 맞춥니다. 핫에서는 '아이스 ' 이름을 빼고, 아이스에서는 목록의 아이스 이름으로 돌립니다.
+const menuForTemperature = (label: string, temperature: string) =>
+  temperature === 'HOT' ? label.replace(/^아이스\s+/, '')
+    : temperature === 'ICE' && MENU_CHOICES.includes('아이스 ' + label) ? '아이스 ' + label : label;
 
 // 가격판 아래 가격 범위 막대(04): 왼쪽이 최저, 오른쪽이 최고입니다. 매장 점은 가격 순서대로 위아래를 번갈아 놓습니다.
 function PriceRange({ items, min, max, average, onOpen }: {
@@ -70,18 +75,25 @@ function PriceRange({ items, min, max, average, onOpen }: {
 export default function CompareScreen({ navigation, route }: RootStackScreenProps<'Compare'>) {
   const preferences = usePersonalStore(state => state.preferences);
   const cafes = useExploreSession(state => state.cafes);
-  const [menu, setMenu] = useState(route.params?.menu ?? preferences.menus[0] ?? '아이스 아메리카노');
+  const [menu, setMenu] = useState(() => {
+    const initial = route.params?.menu ?? preferences.menus[0] ?? '아이스 아메리카노';
+    return route.params?.temperature ? menuForTemperature(initial, route.params.temperature) : initial;
+  });
   const [size, setSize] = useState(route.params?.size ?? (preferences.sizes[0] === 'Large' ? 'Large' : 'Regular'));
   const [sort, setSort] = useState<CafeSort>('price');
   const [chooser, setChooser] = useState<'menu' | 'sort' | null>(null);
   const [selectedTemperature, setSelectedTemperature] = useState<string | undefined>(route.params?.temperature);
   const temperature = selectedTemperature ?? (menu.trim().startsWith('아이스 ') ? 'ICE' : preferences.temperatures[0] ?? 'ICE');
   const result = useNearbyMenuComparison(menu, size, temperature, sort);
+  // 사이즈 칩은 비슷한 크기끼리 묶어 보여 주고(utils/sizeGroups), 가격은 묶음에 속한 실제 사이즈 중 가장 싼 것을 씁니다.
+  const sizes = useMemo(() => knownComparisonSizes(size, cafes), [size, cafes]);
+  const sizeMembers = useMemo(() => sizeGroupMembers(size, sizes), [size, sizes]);
   const items = useMemo<ComparisonItem[]>(() => {
     const actual = result.data?.items ?? cafes.flatMap(cafe => {
-      const option = cheapestMenu(cafe, menu, size, temperature);
+      const option = cheapestMenu(cafe, menu, sizeMembers, temperature);
       return option === null ? [] : [{
-        cafeId: cafe.id, cafeName: cafe.name, rating: cafe.rating, distance: cafe.distance, price: option.price, size, temperature,
+        cafeId: cafe.id, cafeName: cafe.name, rating: cafe.rating, distance: cafe.distance, price: option.price,
+        size: option.size, temperature,
         // 지도에서 받은 시연 가격도 목록에서 '시연 가격'으로 보이게 출처를 함께 넘깁니다.
         source: option.isDemo ? 'DEMO' : option.source,
       }];
@@ -92,16 +104,16 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
             (left.distance ?? Infinity) - (right.distance ?? Infinity) || left.price - right.price
           : (left.distance ?? Infinity) - (right.distance ?? Infinity),
     );
-  }, [result.data, cafes, menu, size, temperature, sort]);
+  }, [result.data, cafes, menu, sizeMembers, temperature, sort]);
   const prices = items.map(item => item.price).sort((a, b) => a - b);
   const summary = result.summary ?? priceSummary(prices);
   const unknown = cafes.filter(cafe => !items.some(item => item.cafeId === cafe.id));
-  const sizes = [...new Set(['Regular', 'Large', size, ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size))])];
+  // 상세에는 그 매장에서 실제로 비교한 사이즈를 넘겨, 상세가 같은 메뉴 옵션을 찾게 합니다.
   const openCafe = (id: string, hasPrice = true) => navigation.navigate('CafeDetail', {
     cafeId: id,
     cafe: cafes.find(cafe => cafe.id === id),
     ...(hasPrice && (temperature === 'HOT' || temperature === 'ICE')
-      ? { comparedOption: { menu, size, temperature } }
+      ? { comparedOption: { menu, size: items.find(item => item.cafeId === id)?.size ?? size, temperature } }
       : {}),
   });
   const hasDemo = items.some(item => isDemoSource(item.source));
@@ -110,6 +122,13 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
     : items.length && items.every(item => VERIFIED_SOURCES.includes(item.source ?? '')) ? '가격은 점주 등록과 영수증 인증을 기준으로 해요'
       : '가격은 지점마다 다를 수 있어요. 출처와 확인일은 카페 상세에서 볼 수 있어요.';
   const closeChooser = () => setChooser(null);
+  // 온도를 직접 고르면 그 온도에 맞는 메뉴만 보여 줍니다. 아직 고르지 않았으면 메뉴 이름이 온도를 정합니다.
+  const menuChoices = [...new Set([...MENU_CHOICES, menu].map(label =>
+    selectedTemperature ? menuForTemperature(label, temperature) : label))];
+  const changeTemperature = (value: string) => {
+    setSelectedTemperature(value);
+    setMenu(current => menuForTemperature(current, value));
+  };
 
   return (
     <Screen navigation={navigation} title="메뉴 가격 비교" contentStyle={styles.content}>
@@ -118,7 +137,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
           <Text style={[fonts.p800, styles.menuName]}>{menu.replace(/^아이스\s+/, '')}</Text>
           <View style={styles.criteria}>
             <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{temperatureLabel(temperature)}</Text></View>
-            <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeLabel(size)}</Text></View>
+            <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeChoiceLabel(size)}</Text></View>
             <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
           </View>
         </View>
@@ -178,15 +197,15 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
               <>
                 <View style={styles.sheetSection}>
                   <Text style={[fonts.p700, styles.sheetLabel]}>온도</Text>
-                  <ChoiceSegment items={TEMPERATURES} value={temperature} onChange={setSelectedTemperature} />
+                  <ChoiceSegment items={TEMPERATURES} value={temperature} onChange={changeTemperature} />
                 </View>
                 <View style={styles.sheetSection}>
                   <Text style={[fonts.p700, styles.sheetLabel]}>사이즈</Text>
-                  <ChoiceSegment items={sizes.map(value => ({ value, label: sizeLabel(value) }))} value={size} onChange={setSize} />
+                  <ChoiceSegment items={sizeChoices(sizes)} value={sizeChoiceValue(size)} onChange={setSize} />
                 </View>
                 <View>
                   <Text style={[fonts.p700, styles.sheetLabel]}>메뉴</Text>
-                  {[...new Set([...MENU_CHOICES, menu])].map(label => (
+                  {menuChoices.map(label => (
                     <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: menu === label }}
                       onPress={() => {
                         setMenu(label);

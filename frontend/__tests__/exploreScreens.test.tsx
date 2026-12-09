@@ -754,7 +754,7 @@ test('지도와 가격 비교의 사이즈 칩은 비슷한 크기끼리 묶이�
     await act(() => byLabel(tree, '조건').props.onPress());
     const sizeChips = () => ['레귤러', '라지', '점보', '기본', 'Tall', 'Short', 'Grande', 'Venti', 'Jumbo', '왕메가']
       .filter(label => byLabel(tree, label));
-    expect(sizeChips()).toEqual(['레귤러', '라지', '점보']);
+    expect(sizeChips()).toEqual(['레귤러', '라지', '점보', 'Short']);
 
     await act(() => byLabel(tree, '레귤러').props.onPress());
     await act(() => byLabel(tree, '카페 2곳 보기').props.onPress());
@@ -785,9 +785,10 @@ test('지도와 가격 비교의 사이즈 칩은 비슷한 크기끼리 묶이�
     const compareSizes = mockResourceQuery.mock.calls
       .filter(([path]) => path === '/api/menus/compare')
       .map(([, query]) => (query as { size: string }).size);
-    expect(new Set(compareSizes)).toEqual(new Set(['Regular', 'Short', 'Tall']));
+    // 숏은 레귤러 묶음이 아니므로 묻지 않고, 지도 캐시가 아니라 묶음의 고정 표기를 묻습니다.
+    expect(new Set(compareSizes)).toEqual(new Set(['Regular', 'Tall', 'Medium', '10oz']));
     await act(() => byId(tree, 'compare-menu').props.onPress());
-    expect(sizeChips()).toEqual(['레귤러', '라지', '점보']);
+    expect(sizeChips()).toEqual(['레귤러', '라지', '점보', 'Short']);
   } finally {
     await act(() => tree.unmount());
   }

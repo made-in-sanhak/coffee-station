@@ -8,18 +8,25 @@ export interface SizeGroup {
   label: string;
   // 비교용으로 공백을 빼고 소문자로 바꾼 이름들
   aliases: readonly string[];
+  // 가격 비교 API에 물을 실제 표기들. 지도 캐시와 상관없이 늘 같은 목록을 묻도록 고정합니다.
+  // 서버는 대소문자와 기본/Regular를 같게 보므로 한 표기씩만 둡니다. 새 표기가 생기면 aliases와 함께 더해 주세요.
+  serverNames: readonly string[];
 }
 
 export const SIZE_GROUPS: readonly SizeGroup[] = [
   {
     value: 'Regular',
     label: '레귤러',
-    aliases: ['regular', '레귤러', '기본', 'tall', '톨', 'short', '숏', 'small', '스몰', 'medium', '미디엄', '10oz', 'r', 's', 'm'],
+    // 숏·스몰은 레귤러보다 작은 컵이라 묶지 않습니다. 묶으면 작은 컵 가격이 레귤러 최저가·평균에 섞입니다.
+    // 뜻이 매장마다 다른 한 글자 표기(S·M)도 묶지 않습니다.
+    aliases: ['regular', '레귤러', '기본', 'tall', '톨', 'medium', '미디엄', '10oz', 'r'],
+    serverNames: ['Regular', 'Tall', 'Medium', '10oz'],
   },
   {
     value: 'Large',
     label: '라지',
     aliases: ['large', '라지', 'grande', '그란데', 'l'],
+    serverNames: ['Large', 'Grande'],
   },
   {
     value: 'Jumbo',
@@ -28,6 +35,7 @@ export const SIZE_GROUPS: readonly SizeGroup[] = [
       'jumbo', '점보', 'venti', '벤티', 'max', '맥스', 'xl', 'mega', '메가', '왕메가', '빅포즈', '빽사이즈',
       '1l', '1리터', '아메리터1l',
     ],
+    serverNames: ['Jumbo', 'Venti', 'Max', '빽사이즈', '1리터', '빅포즈', '왕메가', '아메리터 1L'],
   },
 ];
 
@@ -74,4 +82,13 @@ export function sizeGroupMembers(selected: string, sizes: Iterable<string | null
     if (sizeChoiceValue(value) === choice && !members.includes(value)) members.push(value);
   }
   return members;
+}
+
+// 가격 비교 API에 물을 사이즈 이름들. 고른 칩이 묶음이면 그 묶음의 고정 목록을, 아니면 고른 이름 하나만 돌려줍니다.
+// 지도에서 받은 매장 메뉴에 기대지 않으므로 어느 화면에서 열어도 같은 요청을 보냅니다.
+export function sizeGroupServerNames(selected: string): string[] {
+  const group = sizeGroupOf(selected);
+  const names = [selected.trim()];
+  for (const name of group?.serverNames ?? []) if (!names.includes(name)) names.push(name);
+  return names;
 }

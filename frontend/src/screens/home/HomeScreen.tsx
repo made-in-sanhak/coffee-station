@@ -9,7 +9,7 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 import { useSessionStore } from '../../store/sessionStore';
 import TimeDealPromotion from '../events/TimeDealPromotion';
-import { cheapestMenu, distanceLabel } from '../map/exploreLogic';
+import { distanceLabel, homePriceBoard } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
 import { couponStatus, receiptCouponProgress, type ReceiptRewardStatistics } from '../purchase/purchaseMath';
 import { useRewardPreview } from '../receipt/useRewardPreview';
@@ -27,14 +27,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
     ...center, radius: 1000, menu: MENU, temperature: 'ICE', sort: 'price',
   });
   const statistics = useResource<ReceiptRewardStatistics>('/api/users/me/statistics', undefined, isServiceUser);
-  const priced = (catalog.data ?? []).flatMap(cafe => {
-    const menu = cheapestMenu(cafe, MENU, null, 'ICE');
-    return menu && menu.available !== false ? [{ cafe, menu }] : [];
-  });
-  // 같은 옵션의 가격으로만 순위와 평균을 표시해요.
-  const size = priced[0]?.menu.size;
-  const comparable = priced.filter(({ menu }) => menu.size === size)
-    .sort((a, b) => a.menu.price - b.menu.price);
+  const comparable = homePriceBoard(catalog.data ?? [], MENU);
   const best = comparable[0];
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)

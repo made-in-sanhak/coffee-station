@@ -76,6 +76,20 @@ test('uses a unique road address for a misread cafe name and preserves exact nam
   const exact = await matchReceiptMenus({ ...draft, storeName: cafes[0].name });
   assert.equal(exact.matchedCafeId, '9004');
   assert.equal(exact.storeMatch, undefined);
+  for (const region of ['경기', '경기도']) {
+    const withRegion = await matchReceiptMenus({
+      ...draft, storeAddresses: [`${region} 고양시 덕양구 충경로 38`],
+    });
+    assert.equal(withRegion.matchedCafeId, '9004');
+    assert.equal(withRegion.storeMatch, 'address');
+  }
+  const distinctAddresses = await matchReceiptMenus({
+    ...draft, storeName: cafes[1].name,
+    storeAddresses: ['충경로 38', '중앙로558번길 13'],
+  });
+  assert.equal(distinctAddresses.storeMatch, 'ambiguous');
+  assert.equal(distinctAddresses.matchedCafeId, undefined);
+  assert.deepEqual(distinctAddresses.items, draft.items);
   const conflict = await matchReceiptMenus({ ...draft, storeName: cafes[1].name });
   assert.equal(conflict.storeMatch, 'conflict');
   assert.equal(conflict.matchedCafeId, undefined);
@@ -90,7 +104,7 @@ test('uses a unique road address for a misread cafe name and preserves exact nam
   assert.equal(ambiguous.storeMatch, 'ambiguous');
   assert.equal(ambiguous.storeName, '컴포즈카이신');
   assert.equal(ambiguous.matchedCafeId, undefined);
-  assert.deepEqual(menuLookups, ['9004', '9004']);
+  assert.deepEqual(menuLookups, ['9004', '9004', '9004', '9004']);
 });
 
 test('returns OCR when catalog lookup exceeds its deadline and skips the next query', async t => {
@@ -102,6 +116,24 @@ test('returns OCR when catalog lookup exceeds its deadline and skips the next qu
   finishLookup([[{ id: '1', name: draft.storeName }]]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lookup.mock.callCount(), 1);
+});
+
+test('keeps an address-matched cafe when only the menu query exceeds the deadline', async t => {
+  const cafe = { id: '9004', name: '컴포즈커피 고양행신점', address: '경기도 고양시 덕양구 충경로 38' };
+  let finishMenus;
+  const menus = new Promise(resolve => { finishMenus = resolve; });
+  const lookup = t.mock.method(pool, 'execute', sql => sql.includes('FROM cafes') ? Promise.resolve([[cafe]]) : menus);
+  const draft = { ...parseReceipt(receipt), storeName: '컴포즈카이신', storeAddresses: ['경기 고양시 덕양구 충경로 38'] };
+  try {
+    const result = await matchReceiptMenusWithinDeadline(draft, 10);
+    assert.equal(lookup.mock.callCount(), 2);
+    assert.equal(result.storeName, cafe.name);
+    assert.equal(result.matchedCafeId, cafe.id);
+    assert.equal(result.storeMatch, 'address');
+    assert.deepEqual(result.items, draft.items);
+  } finally {
+    finishMenus([[{ id: '1', name: '라떼', size: '기본' }]]);
+  }
 });
 
 test('receipt image scans are blocked before parsing when disabled', async () => {

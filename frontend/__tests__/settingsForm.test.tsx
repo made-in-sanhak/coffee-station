@@ -1,8 +1,9 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Alert, TextInput } from 'react-native';
-import { apiFetch, API_BASE_URL } from '../src/api/client';
+import { apiFetch, API_BASE_URL, getApiBaseUrl } from '../src/api/client';
 import { native } from '../src/app/native';
+import { useAuthStore } from '../src/store/authStore';
 import { useConfigStore } from '../src/store/configStore';
 import { useKakaoSettingsStore } from '../src/store/kakaoSettingsStore';
 import { useSessionStore } from '../src/store/sessionStore';
@@ -58,6 +59,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(() => tree.unmount());
+  useAuthStore.getState().logout();
   runtime.__DEV__ = initialDevelopment;
   jest.restoreAllMocks();
 });
@@ -112,6 +114,33 @@ test('development settings saves presets and normalized input and restores the d
     'https://other.example/api',
     '',
   ]);
+});
+
+test('development settings revokes the session on the old server before switching addresses', async () => {
+  const storage = jest.spyOn(native, 'secureSet').mockResolvedValue(undefined);
+  const calledAt: string[] = [];
+  jest.mocked(apiFetch).mockImplementation(async path => {
+    calledAt.push(`${getApiBaseUrl()}${path}`);
+    return null;
+  });
+  useAuthStore.getState().setSession({ accessToken: 'service-token', refreshToken: 'service-refresh',
+    user: { id: 42, nickname: '회원', profileImageUrl: null } });
+  await renderSettings();
+  expect(JSON.stringify(tree.toJSON())).toContain('주소를 바꾸면 로그아웃돼요');
+
+  // 같은 주소를 다시 저장하면 로그인은 그대로입니다.
+  await act(() => button('저장').props.onPress());
+  expect(apiFetch).not.toHaveBeenCalled();
+  expect(useAuthStore.getState().accessToken).toBe('service-token');
+
+  await act(() => button('USB 127.0.0.1:8080').props.onPress());
+  expect(calledAt).toEqual([`${serverUrl}/api/auth/logout`]);
+  expect(jest.mocked(apiFetch).mock.calls[0][1]).toMatchObject({
+    method: 'POST', authentication: 'none', body: JSON.stringify({ refreshToken: 'service-refresh' }),
+  });
+  expect(useAuthStore.getState()).toMatchObject({ accessToken: null, refreshToken: null, user: null });
+  expect(useConfigStore.getState().backendUrl).toBe('http://127.0.0.1:8080');
+  expect(storage.mock.calls.map(([, url]) => url)).toEqual([serverUrl, 'http://127.0.0.1:8080']);
 });
 
 test('development settings displays validation errors and retains the applied URL', async () => {

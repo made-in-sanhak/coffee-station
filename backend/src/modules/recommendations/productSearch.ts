@@ -18,6 +18,8 @@ const id = (value: unknown) =>
   typeof value === "string" && /^[1-9]\d*$/.test(value);
 // 지도 도보 표기와 같은 분당 70m, 차량은 시속 30km로 직선 반경을 어림합니다.
 const metersPerMinute = { walk: 70, drive: 500 };
+// repository.ts의 distanceMeters와 같은 지구 반지름입니다.
+const EARTH_RADIUS_M = 6371000;
 
 export async function searchProducts(
   input: unknown,
@@ -40,6 +42,30 @@ export async function searchProducts(
   if (c.tastes.includes("DECAF")) filters.push("m.is_decaf = 1");
   if (c.tastes.includes("MILK")) filters.push("m.has_milk = 1");
   if (c.knownCaffeineOnly) filters.push(`${menuCaffeineMgSql} >= 0`);
+  const origin = c.lat === undefined || c.lng === undefined
+    ? undefined : { latitude: c.lat, longitude: c.lng };
+  const radius = origin === undefined || c.travelMode === undefined || c.travelMinutes === undefined
+    ? undefined : c.travelMinutes * metersPerMinute[c.travelMode];
+  if (origin && radius !== undefined) {
+    // 후보 수 제한(LIMIT 501) 전에 반경 밖 매장을 SQL에서 뺍니다.
+    // 사각 범위로 먼저 줄이고, distanceMeters와 같은 하버사인 식으로 원 안만 남깁니다.
+    // 경계의 부동소수 차이는 아래 JS 거리 검사가 한 번 더 거릅니다.
+    const latDelta = (radius / EARTH_RADIUS_M) * (180 / Math.PI);
+    const lngScale = Math.cos((origin.latitude * Math.PI) / 180);
+    const lngDelta = lngScale > 1e-6 ? Math.min(180, latDelta / lngScale) : 180;
+    filters.push(
+      "f.latitude BETWEEN ? AND ?",
+      "f.longitude BETWEEN ? AND ?",
+      `${EARTH_RADIUS_M} * 2 * ASIN(SQRT(LEAST(1,
+        POW(SIN(RADIANS(f.latitude - ?) / 2), 2)
+        + COS(RADIANS(?)) * COS(RADIANS(f.latitude)) * POW(SIN(RADIANS(f.longitude - ?) / 2), 2)))) <= ?`
+    );
+    params.push(
+      origin.latitude - latDelta, origin.latitude + latDelta,
+      origin.longitude - lngDelta, origin.longitude + lngDelta,
+      origin.latitude, origin.latitude, origin.longitude, radius
+    );
+  }
   let rows: Row[];
   try {
     rows = await query(
@@ -65,10 +91,6 @@ export async function searchProducts(
       503,
       "추천 후보가 너무 많습니다. 조회 범위를 줄여 주세요."
     );
-  const origin = c.lat === undefined || c.lng === undefined
-    ? undefined : { latitude: c.lat, longitude: c.lng };
-  const radius = c.travelMode === undefined || c.travelMinutes === undefined
-    ? undefined : c.travelMinutes * metersPerMinute[c.travelMode];
   const candidates = new Map<
     string,
     {

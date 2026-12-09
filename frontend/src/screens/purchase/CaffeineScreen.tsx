@@ -152,7 +152,8 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
     return perform('preview', async () => {
       const result = previewMode ? previewCaffeineSample(message.trim(), viewDate) : await previewIntakes(message.trim());
       setUnresolved(result.unresolved);
-      setDrafts(result.items.map(item => ({ id: ++sequence.current, draft: makeCaffeineDraft(item) })));
+      // 서버가 날짜를 돌려주지 않은 초안은 보고 있는 날짜로 둡니다. 직접 입력·모의 모드와 같습니다.
+      setDrafts(result.items.map(item => ({ id: ++sequence.current, draft: makeCaffeineDraft(item, undefined, viewDate) })));
     });
   };
   const included = drafts.filter(entry => !entry.excluded);

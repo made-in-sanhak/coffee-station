@@ -5,7 +5,7 @@ import { addDays, kst, readRecords, type IntakeRecord } from './snapshot';
 // 주간 리포트. 숫자는 서버가 계산하고 stats JSON으로 저장합니다.
 // 문장은 아직 템플릿이며(model = NULL), Claude 문장화와 숫자 검증은 다음 단계(P2)에서 붙입니다.
 export interface PeriodStats {
-  periodType: 'WEEK';
+  periodType: 'WEEK' | 'MONTH';
   periodStart: string;
   periodEnd: string;
   limitMg: number;
@@ -33,7 +33,8 @@ export function lastWeekStart(now: Date): string {
   return addDays(date, -((weekday + 6) % 7) - 7);
 }
 
-export function periodStats(records: IntakeRecord[], start: string, days: number, limitMg: number): PeriodStats {
+export function periodStats(records: IntakeRecord[], start: string, days: number, limitMg: number,
+  periodType: PeriodStats['periodType'] = 'WEEK'): PeriodStats {
   const end = addDays(start, days - 1);
   const totals = new Map<string, number>();
   const hours = Array<number>(24).fill(0);
@@ -53,7 +54,7 @@ export function periodStats(records: IntakeRecord[], start: string, days: number
   const overDays = recorded.filter(day => day.mg > limitMg);
   const peak = Math.max(...hours);
   return {
-    periodType: 'WEEK', periodStart: start, periodEnd: end, limitMg,
+    periodType, periodStart: start, periodEnd: end, limitMg,
     recordedDays: recorded.length,
     averageMg: recorded.length ? Math.round(recorded.reduce((sum, day) => sum + day.mg, 0) / recorded.length) : 0,
     overLimitDays: overDays.length,
@@ -101,4 +102,35 @@ export async function weeklyReport(userId: number, now: Date, limitMg: number): 
     generatedAt: new Date(Number(row.generated_at) * 1000).toISOString(),
     created: (result as { affectedRows?: number }).affectedRows === 1,
   };
+}
+
+// 구매 캘린더의 카페인 보기(한 달). 날짜별 합계와 기록, 달 요약을 서버가 계산합니다.
+export function monthDays(month: string) {
+  const [year, value] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, value, 0)).getUTCDate();
+}
+
+export function monthlyView(records: IntakeRecord[], month: string, limitMg: number) {
+  const start = month + '-01', days = monthDays(month);
+  const stats = periodStats(records, start, days, limitMg, 'MONTH');
+  const byDate = new Map<string, IntakeRecord[]>();
+  for (const record of records) {
+    const time = new Date(record.consumedAt);
+    if (!Number.isFinite(time.getTime())) continue;
+    const date = kst(time).date;
+    if (!date.startsWith(month)) continue;
+    byDate.set(date, [...(byDate.get(date) ?? []), record]);
+  }
+  return {
+    month, limitMg, stats,
+    days: stats.dailyMg.filter(day => byDate.has(day.date)).map(day => {
+      const items = byDate.get(day.date)!.sort((a, b) => Date.parse(a.consumedAt) - Date.parse(b.consumedAt));
+      return { date: day.date, totalMg: day.mg, unknownCount: items.filter(item => item.totalCaffeineMg === null).length, items };
+    }),
+  };
+}
+
+export async function monthlyCaffeine(userId: number, month: string, limitMg: number) {
+  const start = month + '-01';
+  return monthlyView(await readRecords(userId, start, addDays(start, monthDays(month) - 1)), month, limitMg);
 }

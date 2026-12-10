@@ -1,4 +1,11 @@
 import { api } from '../app/api';
+import { queryClient } from '../app/queryClient';
+
+// 기록을 바꾸면 이 기록으로 계산하는 화면(구매 캘린더 카페인 보기, 코치 조언)을 다시 불러옵니다.
+const refreshCaffeineViews = <T,>(value: T) => {
+  queryClient.invalidateQueries({ queryKey: ['coffee-api'] }).catch(() => undefined);
+  return value;
+};
 
 const path = '/api/caffeine';
 export const caffeineDailyPath = path + '/daily';
@@ -43,10 +50,24 @@ export const previewIntakes = (message: string) =>
   api.post<Preview>(path + '/intakes/preview', { message });
 
 export const saveIntakes = (idempotencyKey: string, items: IntakeInput[]) =>
-  api.post<Intake[]>(path + '/intakes/batch', { idempotencyKey, items });
+  api.post<Intake[]>(path + '/intakes/batch', { idempotencyKey, items }).then(refreshCaffeineViews);
 
 export const deleteIntake = (intakeId: string) =>
-  api.delete<null>(`${path}/intakes/${encodeURIComponent(intakeId)}`);
+  api.delete<null>(`${path}/intakes/${encodeURIComponent(intakeId)}`).then(refreshCaffeineViews);
 
 export const assessMenuCaffeine = (menuId: string) =>
   api.get<CaffeineAssessment>(path + '/assessment', { menuId });
+
+export const caffeineMonthlyPath = path + '/monthly';
+
+export type CaffeineMonth = {
+  month: string;
+  limitMg: number;
+  stats: { recordedDays: number; averageMg: number; overLimitDays: number; unknownCount: number; peakHour: number | null };
+  days: Array<{
+    date: string;
+    totalMg: number;
+    unknownCount: number;
+    items: Array<{ id: string; menuName: string; quantity: number; consumedAt: string; totalCaffeineMg: number | null }>;
+  }>;
+};

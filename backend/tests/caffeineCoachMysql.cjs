@@ -122,6 +122,18 @@ test(
       assert.equal(Number(count), 1);
       assert.equal((await call('/coach/reports/weekly', 'GET', undefined, bob)).data.stats.recordedDays, 0);
 
+      // 월간 카페인 보기: 오늘 기록 3건(250mg, 미확인 1건)이 이번 달 오늘 칸에 모이고, 기준은 내 설정(300mg)입니다.
+      const thisMonth = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7);
+      const monthly = (await call(`/monthly?month=${thisMonth}`)).data;
+      assert.equal(monthly.limitMg, 300);
+      const todayCell = monthly.days.find(day => day.date === advice.date);
+      assert.deepEqual({ total: todayCell.totalMg, unknown: todayCell.unknownCount, count: todayCell.items.length },
+        { total: 250, unknown: 1, count: 3 });
+      assert.deepEqual(todayCell.items.map(item => item.menuName), ['아메리카노', '라떼', '편의점 커피']);
+      assert.equal(monthly.stats.periodType, 'MONTH');
+      assert.deepEqual((await call(`/monthly?month=${thisMonth}`, 'GET', undefined, bob)).data.days, []);
+      assert.equal((await call('/monthly?month=2026-13')).status, 400);
+
       // 앱 안 알림: 기록 직후 서버가 판단한 결과(250/300mg = 83%)가 알림 목록에 쌓입니다.
       const inbox = async (route = '', method = 'GET', user = alice) => {
         const r = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications${route}`, {

@@ -37,6 +37,7 @@ import {
   useMockRewards,
 } from '../../api/mocks/rewards';
 import { useMockCaffeine } from '../../api/mocks/caffeine';
+import { caffeineMonthlyPath, type CaffeineMonth } from '../../api/caffeine';
 import { coachDay, coachReport } from '../../api/mocks/caffeineCoach';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -109,6 +110,13 @@ export default function CalendarScreen({
     '/api/users/me/statistics',
     undefined,
     !!user,
+  );
+  // 실제 서버 모드의 카페인 보기: 한 달의 날짜별 합계·기록과 요약을 서버가 계산합니다.
+  const liveCaffeine = tab === 'caffeine' && !preview;
+  const caffeineMonth = useResource<CaffeineMonth>(
+    caffeineMonthlyPath,
+    { month: `${year}-${String(month + 1).padStart(2, '0')}` },
+    liveCaffeine && !!user,
   );
   // TODO(백엔드 협의): 실제 쿠폰 조회 API가 준비되면 연결해요.
   const coupons = useResource<Coupon[]>(
@@ -292,11 +300,13 @@ export default function CalendarScreen({
       ],
     );
   };
-  // TODO(백엔드 협의): 카페인 월간 기록, 통계 및 코치 리포트 응답.
-  const showCalendar = tab === 'purchase' || preview;
+  const monthData = liveCaffeine ? caffeineMonth.data : undefined;
+  const showCalendar = tab === 'purchase' || preview || !!monthData;
   const intakes =
     preview && tab === 'caffeine'
       ? [...mockCalendarIntakes(year, month), ...mockIntakes]
+      : monthData
+      ? monthData.days.flatMap(day => day.items)
       : [];
   const dayIntakes = intakes.filter(
     item => purchaseDateKey(item.consumedAt) === selectedKey,
@@ -311,16 +321,34 @@ export default function CalendarScreen({
       continue;
     totals.set(key, (totals.get(key) ?? 0) + intake.totalCaffeineMg);
   }
+  // 실제 서버 모드는 날짜 칸·요약 숫자를 서버 계산값(내 하루 기준)으로 씁니다.
+  if (monthData) {
+    totals.clear();
+    for (const day of monthData.days)
+      if (day.unknownCount < day.items.length) totals.set(day.date, day.totalMg);
+  }
   const amounts = Array.from(totals.values());
-  const mean = amounts.length
+  const mean = monthData
+    ? monthData.stats.averageMg
+    : amounts.length
     ? Math.round(
         amounts.reduce((sum, value) => sum + value, 0) / amounts.length,
       )
     : 0;
-  const over = amounts.filter(value => value > 400).length;
-  const selectedMg = dayIntakes.reduce(
-    (sum, item) => sum + (item.totalCaffeineMg ?? 0),
-    0,
+  const over = monthData
+    ? monthData.stats.overLimitDays
+    : amounts.filter(value => value > 400).length;
+  const recordedDays = monthData ? monthData.stats.recordedDays : amounts.length;
+  const peakHour = monthData
+    ? monthData.stats.peakHour === null
+      ? '–'
+      : hourLabel(monthData.stats.peakHour)
+    : amounts.length
+    ? '오후 2시'
+    : '–';
+  const limitMg = monthData?.limitMg ?? 400;
+  const selectedMg = roundMg(
+    dayIntakes.reduce((sum, item) => sum + (item.totalCaffeineMg ?? 0), 0),
   );
   const unknown = dayIntakes.filter(
     item => item.totalCaffeineMg === null,
@@ -461,11 +489,11 @@ export default function CalendarScreen({
               ))}
             </View>
           </Board>
-        ) : preview ? (
+        ) : preview || monthData ? (
           <Board style={st.board}>
             <View style={st.boardMain}>
               <Text style={st.boardLabel}>
-                {amounts.length}일 기록 · 하루 평균
+                {recordedDays}일 기록 · 하루 평균
               </Text>
               <View
                 accessible
@@ -479,9 +507,7 @@ export default function CalendarScreen({
             <View style={st.boardSide}>
               <Text style={st.sideLine}>
                 많이 마신 시간{' '}
-                <Text style={st.sideStrong}>
-                  {amounts.length ? '오후 2시' : '–'}
-                </Text>
+                <Text style={st.sideStrong}>{peakHour}</Text>
               </Text>
               <Text style={st.sideLine}>
                 기준 넘긴 날{' '}
@@ -491,7 +517,18 @@ export default function CalendarScreen({
           </Board>
         ) : (
           <View style={s.card}>
-            <Text style={s.heading}>월간 카페인 기록은 준비 중이에요.</Text>
+            <Text style={s.heading}>
+              {!user
+                ? '로그인하면 월간 카페인 기록을 볼 수 있어요.'
+                : caffeineMonth.error ?? '월간 카페인 기록을 불러오는 중이에요.'}
+            </Text>
+            {!!user && !!caffeineMonth.error && (
+              <Button
+                label="다시 불러오기"
+                onPress={caffeineMonth.reload}
+                variant="outline"
+              />
+            )}
             <Button
               label="오늘 카페인 보기"
               onPress={openCaffeine}
@@ -662,7 +699,7 @@ export default function CalendarScreen({
               <ChevronRight size={18} color={tokens.ink} />
             </Pressable>
           </View>
-        ) : preview ? (
+        ) : preview || monthData ? (
           <>
             <View style={st.legend}>
               {(
@@ -686,7 +723,11 @@ export default function CalendarScreen({
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${coachReport.month} 카페인 리포트 보기`}
+              accessibilityLabel={
+                monthData
+                  ? `${month + 1}월 카페인 리포트 보기`
+                  : `${coachReport.month} 카페인 리포트 보기`
+              }
               onPress={() =>
                 navigation.navigate('CaffeineCoach', { view: 'report' })
               }
@@ -697,10 +738,16 @@ export default function CalendarScreen({
               </View>
               <View style={s.flex}>
                 <Text style={st.coachTitle}>
-                  {`${coachReport.month} 카페인 리포트가 나왔어요`}
+                  {monthData
+                    ? `${month + 1}월 카페인을 코치와 돌아봐요`
+                    : `${coachReport.month} 카페인 리포트가 나왔어요`}
                 </Text>
                 <Text style={st.coachNote}>
-                  {`기준을 넘은 ${coachOverDays}일이 모두 월요일이었어요`}
+                  {monthData
+                    ? over
+                      ? `내 기준 ${limitMg}mg을 넘은 날이 ${over}일 있었어요`
+                      : `내 기준 ${limitMg}mg을 넘은 날은 없었어요`
+                    : `기준을 넘은 ${coachOverDays}일이 모두 월요일이었어요`}
                 </Text>
               </View>
               <ChevronRight size={18} color={tokens.white} />
@@ -731,7 +778,7 @@ export default function CalendarScreen({
                     <Text style={st.intakeMg}>
                       {item.totalCaffeineMg === null
                         ? '미확인'
-                        : `${item.totalCaffeineMg}mg`}
+                        : `${roundMg(item.totalCaffeineMg)}mg`}
                     </Text>
                   </View>
                 ))
@@ -769,6 +816,12 @@ export default function CalendarScreen({
       </View>
     </Screen>
   );
+}
+
+const roundMg = (value: number) => Math.round(value * 10) / 10;
+function hourLabel(hour: number) {
+  const shown = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour < 12 ? '오전' : '오후'} ${shown}시`;
 }
 
 // 150 미만 흰색, 150부터 연한 노랑, 300부터 진한 노랑, 400을 넘으면 빨강

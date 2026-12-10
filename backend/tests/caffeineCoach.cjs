@@ -19,7 +19,7 @@ const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffein
 const { extractIntent, polish, ruleIntent } = require('../dist/modules/caffeineCoach/language');
 const { onlyKnownNumbers, numbersIn } = require('../dist/modules/caffeineCoach/numbers');
 const { alertMessage, otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
-const { lastWeekStart, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
+const { lastWeekStart, monthDays, monthlyView, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
 
 // 2026-12-07은 월요일입니다. 한국 시간 17:30 = UTC 08:30
 const monday = (time) => new Date(`2026-12-07T${time}:00+09:00`);
@@ -129,6 +129,21 @@ test('주간 리포트: 지난주 월~일 통계와 템플릿 문장을 서버�
     '지난주(11/30(월)~12/6(일)) 3일 기록했고 하루 평균 200mg이에요. 기준 400mg을 넘은 날은 1일(11/30(월))이에요. 10시대에 가장 많이 마셨어요. 함량을 모르는 1건은 계산에서 빠졌어요.');
 });
 
+test('월간 카페인 보기: 날짜별 합계·기록과 달 요약(내 기준)', () => {
+  assert.deepEqual(['2026-02', '2028-02', '2026-12'].map(monthDays), [28, 29, 31]);
+  const view = monthlyView([
+    { ...intake('15:00', 100, '2026-12-02'), id: 'b' }, { ...intake('09:00', 250, '2026-12-02'), id: 'a' },
+    { ...intake('10:00', null, '2026-12-03'), id: 'c' }, { ...intake('23:30', 120, '2026-11-30'), id: 'x' },
+    // 한국 시간 12월 1일 00:30 = UTC 11월 30일 15:30: 12월 1일 기록입니다.
+    { menuName: '라떼', quantity: 1, consumedAt: '2026-11-30T15:30:00Z', totalCaffeineMg: 75, id: 'd' },
+  ], '2026-12', 300);
+  assert.deepEqual(view.days.map(day => [day.date, day.totalMg, day.unknownCount, day.items.map(item => item.id)]), [
+    ['2026-12-01', 75, 0, ['d']], ['2026-12-02', 350, 0, ['a', 'b']], ['2026-12-03', 0, 1, ['c']],
+  ]);
+  assert.deepEqual({ type: view.stats.periodType, recorded: view.stats.recordedDays, average: view.stats.averageMg, over: view.stats.overLimitDays, days: view.stats.dailyMg.length, peak: view.stats.peakHour },
+    { type: 'MONTH', recorded: 3, average: 142, over: 1, days: 31, peak: 9 });
+});
+
 test('숫자 검증: 서버에 없는 숫자가 있으면 템플릿을 씁니다', async () => {
   assert.deepEqual(numbersIn('오늘 1,200mg, 0.5잔'), [1200, 0.5]);
   assert.equal(onlyKnownNumbers('오늘 330mg 남은 70mg', [330, 70, 400]), true);
@@ -201,8 +216,8 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
   const searches = [];
   const execute = async (sql, params) => {
     if (sql.includes('FOR UPDATE') || sql.includes('recommendation_quota') || sql.startsWith('UPDATE notifications')) return [[]];
-    if (sql.startsWith('SELECT intake FROM caffeine_intakes')) {
-      return [(intakes.get(params[0]) ?? []).map(item => ({ intake: item }))];
+    if (sql.startsWith('SELECT id, intake FROM caffeine_intakes')) {
+      return [(intakes.get(params[0]) ?? []).map((item, index) => ({ id: 'i' + index, intake: item }))];
     }
     if (sql.startsWith('SELECT daily_limit_mg')) {
       const row = settingsRows.get(params[0]);

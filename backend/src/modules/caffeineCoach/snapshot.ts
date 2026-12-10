@@ -4,6 +4,7 @@ import { pool } from '../../config/db';
 // 분석 단계. 최근 30일 섭취 기록에서 서버가 숫자를 계산합니다.
 // 기존 caffeine_intakes는 기록을 intake JSON에 저장하고 삭제하면 행을 지우므로, 남아 있는 행만 읽습니다.
 export interface IntakeRecord {
+  id?: string;
   menuName: string;
   quantity: number;
   consumedAt: string;
@@ -111,12 +112,13 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
 // 한국 날짜 from~to(포함)의 섭취 기록
 export async function readRecords(userId: number, from: string, to: string): Promise<IntakeRecord[]> {
   const [rows] = await pool.execute<RowDataPacket[]>(
-    'SELECT intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on BETWEEN ? AND ?',
+    'SELECT id, intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on BETWEEN ? AND ?',
     [userId, from, to],
   );
   return rows.map(row => {
     const intake = row.intake as Record<string, unknown>;
     return {
+      id: String(row.id),
       menuName: String(intake.menuName ?? ''),
       quantity: Number(intake.quantity ?? 1),
       consumedAt: String(intake.consumedAt ?? ''),

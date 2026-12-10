@@ -9,6 +9,8 @@ import { previewCaffeineIntakes } from './preview';
 import { koreaDate, parseConsumedAt, validDate } from './dates';
 import { menuCaffeineMgSql } from './menuCaffeine';
 import { afterIntakesSaved } from '../caffeineCoach/alerts';
+import { monthlyCaffeine } from '../caffeineCoach/report';
+import { settingsStore } from '../caffeineCoach/settings';
 
 const router = Router();
 const adultReferenceMg = 400;
@@ -159,6 +161,14 @@ router.get('/daily', async (req, res) => {
   const { summary, items } = await readDay(authOf(res).userId, requestDate(req.query.date));
   items.sort((a, b) => a.consumedAt.localeCompare(b.consumedAt) || a.id.localeCompare(b.id));
   res.json(ok({ ...summary, items }));
+});
+
+// 구매 캘린더 카페인 보기: 한 달의 날짜별 합계·기록과 요약(기준은 내 코치 설정)
+router.get('/monthly', async (req, res) => {
+  const month = req.query.month;
+  if (typeof month !== 'string' || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || month < '2000-01') throw invalid();
+  const userId = authOf(res).userId;
+  res.json(ok(await monthlyCaffeine(userId, month, (await settingsStore.read(userId)).dailyLimitMg)));
 });
 
 router.get('/assessment', async (req, res) => {

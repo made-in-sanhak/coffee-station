@@ -20,6 +20,7 @@ export interface PeriodStats {
 }
 
 export interface WeeklyReport {
+  id: number;
   stats: PeriodStats;
   summaryText: string;
   model: string | null;
@@ -87,12 +88,13 @@ export async function weeklyReport(userId: number, now: Date, limitMg: number): 
     [userId, start, JSON.stringify(stats), weeklyReportText(stats)],
   );
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT stats, summary_text, model, UNIX_TIMESTAMP(generated_at) AS generated_at
+    `SELECT report_id, stats, summary_text, model, UNIX_TIMESTAMP(generated_at) AS generated_at
      FROM caffeine_reports WHERE user_id = ? AND period_type = 'WEEK' AND period_start = ?`,
     [userId, start],
   );
   const row = rows[0];
   return {
+    id: Number(row.report_id),
     stats: row.stats as PeriodStats,
     summaryText: String(row.summary_text),
     model: row.model ?? null,

@@ -8,6 +8,7 @@ import { authOf, requireAuth } from '../../middlewares/requireAuth';
 import { previewCaffeineIntakes } from './preview';
 import { koreaDate, parseConsumedAt, validDate } from './dates';
 import { menuCaffeineMgSql } from './menuCaffeine';
+import { afterIntakesSaved } from '../caffeineCoach/alerts';
 
 const router = Router();
 const adultReferenceMg = 400;
@@ -143,6 +144,8 @@ router.post('/intakes/batch', async (req, res) => {
       [userId, idempotencyKey, requestHash, JSON.stringify(saved.map(intake => intake.id))],
     );
     await conn.commit();
+    // 새로 저장한 경우에만 코치가 판단해 앱 안 알림을 만듭니다(같은 요청 재전송은 다시 판단하지 않음).
+    await afterIntakesSaved(userId, saved.map(intake => intake.consumedAt));
     res.json(ok(saved));
   } catch (error) {
     try { await conn.rollback(); } catch { broken = true; }

@@ -32,6 +32,11 @@ export const defaultSettings: Readonly<CoachSettings> = Object.freeze({
   maxAlertsPerDay: 3,
 });
 
+// 알림 설정과 알림 유형의 짝
+const alertTypeOf = {
+  remainingAlert: 'CAFFEINE_LIMIT', lateAlert: 'CAFFEINE_LATE', logHelper: 'CAFFEINE_LOG', weeklyReport: 'CAFFEINE_REPORT',
+} as const;
+
 const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const flags = ['remainingAlert', 'lateAlert', 'logHelper', 'weeklyReport'] as const;
 const times = ['lateAlertTime', 'quietStart', 'quietEnd'] as const;
@@ -107,6 +112,14 @@ export const settingsStore = {
       [userId, next.dailyLimitMg, next.remainingAlert ? 1 : 0, next.lateAlert ? 1 : 0, next.lateAlertTime,
         next.logHelper ? 1 : 0, next.weeklyReport ? 1 : 0, next.quietStart, next.quietEnd, next.maxAlertsPerDay],
     );
+    // 설정에서 알림을 다시 켜면 그 유형의 "그만 받기"를 풉니다.
+    const enabled = (Object.keys(alertTypeOf) as Array<keyof typeof alertTypeOf>).filter(key => patch[key] === true);
+    if (enabled.length) {
+      await conn.execute(
+        `UPDATE notifications SET muted_type_at = NULL WHERE user_id = ? AND type IN (${enabled.map(() => '?').join(',')})`,
+        [userId, ...enabled.map(key => alertTypeOf[key])],
+      );
+    }
     return next;
   }),
 };

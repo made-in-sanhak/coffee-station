@@ -200,7 +200,7 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
   });
   const searches = [];
   const execute = async (sql, params) => {
-    if (sql.includes('FOR UPDATE') || sql.includes('recommendation_quota')) return [[]];
+    if (sql.includes('FOR UPDATE') || sql.includes('recommendation_quota') || sql.startsWith('UPDATE notifications')) return [[]];
     if (sql.startsWith('SELECT intake FROM caffeine_intakes')) {
       return [(intakes.get(params[0]) ?? []).map(item => ({ intake: item }))];
     }

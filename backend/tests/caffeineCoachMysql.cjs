@@ -61,6 +61,10 @@ test(
       assert.equal(saved.logHelper, true);
       assert.equal(saved.weeklyReport, false);
       assert.equal((await call('/coach/settings', 'GET', undefined, bob)).data.dailyLimitMg, 400);
+      // 이후 알림 판단이 테스트를 돌리는 시각(방해 금지 시간)에 따라 달라지지 않게 끕니다.
+      for (const user of [alice, bob]) {
+        assert.equal((await call('/coach/settings', 'PATCH', { quietStart: '00:00', quietEnd: '00:00' }, user)).status, 200);
+      }
 
       // 조언: 실제 섭취 기록 API로 저장한 기록을 오늘 합계로 읽습니다(몇 초 전 기록이라 자정에도 같은 날).
       const at = seconds => new Date(Date.now() - seconds * 1000).toISOString();
@@ -117,6 +121,57 @@ test(
       const [[{ count }]] = await pool.query("SELECT COUNT(*) AS count FROM caffeine_reports WHERE user_id = ?", [alice.id]);
       assert.equal(Number(count), 1);
       assert.equal((await call('/coach/reports/weekly', 'GET', undefined, bob)).data.stats.recordedDays, 0);
+
+      // 앱 안 알림: 기록 직후 서버가 판단한 결과(250/300mg = 83%)가 알림 목록에 쌓입니다.
+      const inbox = async (route = '', method = 'GET', user = alice) => {
+        const r = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications${route}`, {
+          method, headers: { Authorization: 'Bearer ' + user.token },
+        });
+        return { status: r.status, ...(await r.json()) };
+      };
+      const lateNow = new Date(Date.now() + 9 * 3600_000).getUTCHours() >= 17;
+      let list = (await inbox()).data;
+      const limit = list.items.find(item => item.type === 'CAFFEINE_LIMIT');
+      assert.deepEqual({ title: limit.title, body: limit.body, readAt: limit.readAt, muted: limit.muted },
+        { title: '오늘 기준의 80%를 넘었어요', body: '지금까지 250mg, 기준 300mg까지 50mg 남았어요.', readAt: null, muted: false });
+      assert.equal(list.items.some(item => item.type === 'CAFFEINE_LATE'), lateNow);
+      assert.equal(list.unreadCount, list.items.length);
+      assert.deepEqual((await inbox('', 'GET', bob)).data, { items: [], unreadCount: 0 });
+      // 읽음, 남의 알림은 404, 잘못된 번호는 400
+      assert.equal((await inbox(`/${limit.id}/read`, 'POST')).status, 200);
+      list = (await inbox()).data;
+      assert.ok(list.items.find(item => item.id === limit.id).readAt);
+      assert.equal(list.unreadCount, list.items.length - 1);
+      assert.equal((await inbox(`/${limit.id}/read`, 'POST', bob)).status, 404);
+      assert.equal((await inbox('/abc/read', 'POST')).status, 400);
+      // 그만 받기: 코치 설정의 해당 알림이 꺼지고, 설정에서 다시 켜면 풀립니다.
+      assert.deepEqual((await inbox(`/${limit.id}/mute`, 'POST')).data, { type: 'CAFFEINE_LIMIT', setting: 'remainingAlert' });
+      assert.equal((await call('/coach/settings')).data.remainingAlert, false);
+      assert.equal((await inbox()).data.items.find(item => item.id === limit.id).muted, true);
+      await call('/coach/settings', 'PATCH', { remainingAlert: true });
+      assert.equal((await inbox()).data.items.find(item => item.id === limit.id).muted, false);
+      // 닫기: 목록에서 빠집니다.
+      assert.equal((await inbox(`/${limit.id}/dismiss`, 'POST')).status, 200);
+      assert.equal((await inbox()).data.items.some(item => item.id === limit.id), false);
+
+      // 시각을 고정한 판단·저장: 월요일 17:30, 330/400mg + 17:20 기록 → 기준 알림과 늦은 시간 알림 한 번씩
+      const { runAlerts } = require('../dist/modules/caffeineCoach/alerts');
+      const record = (mg, at) => call('/intakes/batch', 'POST', { idempotencyKey: 'coach-' + randomUUID(),
+        items: [{ source: 'manual', menuName: '아메리카노', quantity: 1, consumedAt: at, labelCaffeineMg: mg }] }, bob);
+      await record(180, '2026-12-07T09:00:00+09:00');
+      await record(150, '2026-12-07T17:20:00+09:00');
+      const monday = new Date('2026-12-07T17:30:00+09:00');
+      const first = await runAlerts(bob.id, monday, { kind: 'INTAKE', consumedAt: '2026-12-07T17:20:00+09:00' });
+      assert.deepEqual(first.map(item => [item.type, item.title]), [
+        ['CAFFEINE_LIMIT', '오늘 기준의 80%를 넘었어요'], ['CAFFEINE_LATE', '오후 5시 이후 카페인이에요']]);
+      assert.deepEqual(await runAlerts(bob.id, monday, { kind: 'INTAKE', consumedAt: '2026-12-07T17:20:00+09:00' }), []);
+      // 서버 두 대가 동시에 판단해도 알림은 하나만 만들어집니다.
+      await record(350, '2026-12-09T10:00:00+09:00');
+      const wednesday = new Date('2026-12-09T10:05:00+09:00');
+      const both = await Promise.all([1, 2].map(() => runAlerts(bob.id, wednesday, { kind: 'INTAKE', consumedAt: '2026-12-09T10:00:00+09:00' })));
+      assert.equal(both.flat().length, 1);
+      const [[{ bobCount }]] = await pool.query('SELECT COUNT(*) AS bobCount FROM notifications WHERE user_id = ?', [bob.id]);
+      assert.equal(Number(bobCount), 3);
 
       // DB 제약: 기준은 200/300/400만, 발화자는 USER/COACH만, 리포트 기간은 사용자별로 하나
       await assert.rejects(pool.query('UPDATE caffeine_coach_settings SET daily_limit_mg = 250 WHERE user_id = ?', [alice.id]));

@@ -14,6 +14,7 @@ import usersRouter from './modules/users/router';
 import ownerMenuBoardRouter from './modules/menuBoard/router';
 import caffeineRouter from './modules/caffeine/router';
 import caffeineCoachRouter from './modules/caffeineCoach/router';
+import notificationsRouter from './modules/notifications/router';
 import ownerInvitesRouter, { developmentOwnerRouter } from './modules/ownerInvites/router';
 import ownerManagementRouter from './modules/ownerManagement/router';
 
@@ -58,6 +59,7 @@ app.use('/api/recommendations', recommendationsRouter);
 // /api/caffeine 하위라 기존 카페인 라우터보다 먼저 등록합니다.
 app.use('/api/caffeine/coach', caffeineCoachRouter);
 app.use('/api/caffeine', caffeineRouter);
+app.use('/api/notifications', notificationsRouter);
 app.use('/api/cafes', reviewSummariesRouter);
 app.use('/api/cafes', cafesRouter);
 app.use('/stores', storesRouter);

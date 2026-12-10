@@ -8,6 +8,11 @@ import {
 import { Board, Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { coachAlerts, coachAnswer, coachDay, coachReport } from '../../api/mocks/caffeineCoach';
+import {
+  coachAdvicePath, coachMessagesPath, coachSettingsPath, sendCoachChat, updateCoachSettings,
+  type CoachAdvice, type CoachMessage, type CoachReply, type CoachSettings as CoachSettingsValue,
+} from '../../api/caffeineCoach';
+import { useResource } from '../../app/api';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { env } from '../../utils/env';
 
@@ -35,9 +40,19 @@ const limitStep = 25;
 export default function CaffeineCoachScreen({ navigation, route }: CoachRoute) {
   const view = route.params?.view ?? 'report';
   const go = (mode: CoachView) => navigation.push('CaffeineCoach', { view: mode });
-  // TODO(백엔드 협의) 코치 분석, 대화, 푸시, 설정 API
   if (!env.useMockApi) {
-    return <Screen title={modes[view]} navigation={navigation}><Notice>카페인 코치는 준비 중이에요.</Notice></Screen>;
+    if (view === 'chat') return <LiveChat navigation={navigation} open={go} />;
+    if (view === 'settings') return <LiveSettings navigation={navigation} />;
+    // TODO(백엔드 협의) 월간 리포트(P2)와 푸시 알림(P1)은 다음 단계에서 연결
+    return (
+      <Screen title={view === 'report' ? '카페인 리포트' : modes[view]} navigation={navigation} contentStyle={s.settingsContent}>
+        <Notice>월간 리포트와 알림은 준비 중이에요. 코치에게 물어보거나 설정을 바꿀 수 있어요.</Notice>
+        <View style={s.chips}>
+          <CoachChip label="코치에게 물어보기" onPress={() => go('chat')} />
+          <CoachChip label="코치 설정" onPress={() => go('settings')} />
+        </View>
+      </Screen>
+    );
   }
   if (view === 'chat') return <Chat navigation={navigation} open={go} />;
   if (view === 'notifications') return <Notifications navigation={navigation} />;
@@ -388,6 +403,245 @@ function CoachSettings({ navigation }: { navigation: CoachNavigation }) {
   );
 }
 
+// ---- 실제 서버 모드 (숫자는 모두 서버 계산값) ----
+
+const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
+const quickQuestions = ['한 잔 더 마셔도 돼?', '이번 주 어땠어?', '오늘 기록 보기'];
+
+function Meter({ today }: { today: CoachAdvice }) {
+  const ratio = today.limitMg ? Math.min(100, (today.todayMg / today.limitMg) * 100) : 0;
+  const over = today.overMg > 0;
+  return (
+    <View style={s.meterRow} accessible accessibilityLabel={`오늘 ${today.todayMg}mg, 기준 ${today.limitMg}mg`}>
+      <Text style={s.meterText}>오늘 <Text style={s.meterNumber}>{today.todayMg}</Text>mg</Text>
+      <View style={s.meterTrack}><View style={[s.meterFillLive, over && s.meterFillOver, { width: `${ratio}%` }]} /></View>
+      <Text style={[s.meterText, over ? s.meterOver : s.meterGreen]}>
+        {over ? '초과 ' : '여유 '}<Text style={s.meterNumber}>{over ? today.overMg : today.remainingMg}</Text>mg
+      </Text>
+    </View>
+  );
+}
+
+function ReplyMenus({ reply }: { reply: CoachReply }) {
+  const { recommended, excluded, notice } = reply.menus;
+  return (
+    <>
+      {(recommended.length > 0 || excluded.length > 0) && (
+        <View style={s.compare}>
+          {recommended.map(menu => (
+            <View key={menu.priceId} style={[s.compareRow, s.compareOk]}>
+              <CircleCheck size={18} color={tokens.green} />
+              <View style={s.grow}>
+                <Text style={s.compareName}>{menu.name} {menu.size}</Text>
+                <Text style={s.compareCafe}>{menu.cafeName}{menu.isDemo ? ' · 시연 가격' : ''}</Text>
+              </View>
+              {menu.caffeineMg !== null && (
+                <Text style={s.compareValue}>{menu.caffeineMg} <Text style={s.compareArrow}>→</Text> {reply.today.todayMg + menu.caffeineMg}mg</Text>
+              )}
+            </View>
+          ))}
+          {excluded.map(menu => (
+            <View key={menu.priceId} style={[s.compareRow, s.compareOver]} accessible accessibilityLabel={menu.reason}>
+              <CircleAlert size={18} color={tokens.sale} />
+              <Text style={s.compareName}>{menu.name} {menu.size}</Text>
+              <Text style={[s.compareValue, s.compareValueOver]}>{menu.caffeineMg}mg</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {excluded.map(menu => <Text key={menu.priceId} style={s.compareReason}>{menu.reason}</Text>)}
+      {!!notice && <Text style={s.compareReason}>{notice}</Text>}
+    </>
+  );
+}
+
+function LiveChat({ navigation, open }: CoachProps) {
+  const advice = useResource<CoachAdvice>(coachAdvicePath);
+  const history = useResource<CoachMessage[]>(coachMessagesPath);
+  const [message, setMessage] = useState('');
+  const [turns, setTurns] = useState<Array<{ question: string; reply?: CoachReply }>>([]);
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [listening, setListening] = useState(false);
+  const last = turns[turns.length - 1]?.reply;
+  async function send(text: string) {
+    const question = text.trim();
+    if (!question || sending) return;
+    setMessage('');
+    setFeedback('');
+    setSending(true);
+    setTurns(previous => [...previous, { question }]);
+    try {
+      const reply = await sendCoachChat(question);
+      setTurns(previous => previous.map((turn, index) => (index === previous.length - 1 ? { ...turn, reply } : turn)));
+      advice.reload();
+    } catch (error) {
+      setTurns(previous => previous.slice(0, -1));
+      setMessage(question);
+      setFeedback(errorText(error, '답을 받지 못했어요. 잠시 후 다시 보내 주세요.'));
+    } finally {
+      setSending(false);
+    }
+  }
+  async function voice() {
+    setListening(true);
+    setFeedback('');
+    try { setMessage(await native.recognizeSpeech()); }
+    catch { setFeedback('음성을 읽지 못했어요. 직접 적어 주세요.'); }
+    finally { setListening(false); }
+  }
+  return (
+    <Screen title={modes.chat} navigation={navigation} contentStyle={s.chatContent}
+      headerRight={<HeaderIcon label="카페인 코치 설정" Icon={Settings} onPress={() => open('settings')} />}
+      footer={(
+        <View style={s.composerBar}>
+          <View style={s.composer}>
+            <TextInput accessibilityLabel="코치에게 물어보세요" placeholder="코치에게 물어보세요" maxLength={200}
+              placeholderTextColor={tokens.textFaint} style={s.input} value={message} onChangeText={setMessage} onSubmitEditing={() => send(message)} />
+            <Pressable accessibilityRole="button" accessibilityLabel="음성 입력" disabled={listening || sending} onPress={voice} hitSlop={8}>
+              <Mic size={20} color={tokens.ink} />
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="보내기" style={s.send} disabled={!message.trim() || sending} onPress={() => send(message)}>
+            <Send size={20} color={tokens.white} />
+          </Pressable>
+        </View>
+      )}>
+      {advice.data ? <Meter today={advice.data} /> : advice.error ? (
+        <View style={s.liveNotice}>
+          <Notice>{advice.error}</Notice>
+          <CoachChip label="다시 불러오기" onPress={advice.reload} />
+        </View>
+      ) : <Text style={s.chatStamp}>오늘 합계를 불러오는 중이에요.</Text>}
+      <View style={s.botRow}>
+        <View style={s.avatar}><Bot size={18} color={tokens.deal} /></View>
+        <View style={s.thread}>
+          {!!advice.data && <View style={s.answer}><Text style={s.answerText}>{advice.data.advice}</Text></View>}
+          {(history.data ?? []).map(item => (
+            <View key={item.id} style={item.role === 'USER' ? s.question : s.answer}>
+              <Text style={item.role === 'USER' ? s.questionText : s.answerText}>{item.content}</Text>
+            </View>
+          ))}
+          {turns.map(({ question, reply }, index) => (
+            <React.Fragment key={index}>
+              <View style={s.question}><Text style={s.questionText}>{question}</Text></View>
+              <View style={s.answer}>
+                <Text style={s.answerText}>{reply ? reply.reply : '답을 준비하고 있어요…'}</Text>
+                {reply && <ReplyMenus reply={reply} />}
+              </View>
+            </React.Fragment>
+          ))}
+          <View style={s.chatChips}>
+            {last?.recommendationConditions && (
+              <CoachChip label="근처 디카페인 카페" onPress={() => navigation.navigate('Recommend')} />
+            )}
+            {quickQuestions.map(question => <CoachChip key={question} label={question} onPress={() => send(question)} />)}
+          </View>
+        </View>
+      </View>
+      {!!feedback && <View style={s.feedback}><Notice>{feedback}</Notice></View>}
+      <View style={[s.reportInfo, s.liveInfo]}>
+        <Info size={16} color={tokens.muted} />
+        <Text style={s.infoText}>숫자는 서버가 기록으로 계산하고, AI는 문장만 다듬어요. 진단이나 의학적 조언은 하지 않아요.</Text>
+      </View>
+    </Screen>
+  );
+}
+
+const alertKeys = ['remainingAlert', 'lateAlert', 'logHelper', 'weeklyReport'] as const;
+const limits = [200, 300, 400] as const;
+const off = '00:00';
+
+function clockLabel(value: string) {
+  const hour = Number(value.slice(0, 2)), minute = Number(value.slice(3, 5));
+  const part = hour < 6 ? '새벽' : hour < 12 ? '아침' : hour < 18 ? '오후' : '밤';
+  const shown = hour % 12 === 0 ? 12 : hour % 12;
+  return `${part} ${shown}시${minute ? ` ${minute}분` : ''}`;
+}
+
+function LiveSettings({ navigation }: { navigation: CoachNavigation }) {
+  const { data, error, reload } = useResource<CoachSettingsValue>(coachSettingsPath);
+  const [draft, setDraft] = useState<CoachSettingsValue | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const current = draft ?? data;
+  if (!current) {
+    return (
+      <Screen title={modes.settings} navigation={navigation} contentStyle={s.settingsContent}>
+        <Notice>{error ?? '설정을 불러오는 중이에요.'}</Notice>
+        {!!error && <View style={s.chips}><CoachChip label="다시 불러오기" onPress={reload} /></View>}
+      </Screen>
+    );
+  }
+  const settings = current;
+  async function save(patch: Partial<CoachSettingsValue>) {
+    if (saving) return;
+    setDraft({ ...settings, ...patch });
+    setSaving(true);
+    setFeedback('');
+    try {
+      setDraft(await updateCoachSettings(patch));
+    } catch (failure) {
+      setDraft(settings);
+      setFeedback(errorText(failure, '설정을 저장하지 못했어요.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const quiet = settings.quietStart !== settings.quietEnd;
+  return (
+    <Screen title={modes.settings} navigation={navigation} contentStyle={s.settingsContent}>
+      <View style={s.limitCard}>
+        <View style={s.limitHead}>
+          <Text style={s.limitTitle}>내 하루 기준</Text>
+          <View style={s.limitValue}>
+            <Text style={s.limitNumber}>{settings.dailyLimitMg}</Text>
+            <Text style={s.limitUnit}>mg</Text>
+          </View>
+        </View>
+        <View style={s.limitOptions} accessibilityRole="radiogroup" accessibilityLabel="내 하루 기준">
+          {limits.map(value => {
+            const selected = settings.dailyLimitMg === value;
+            return (
+              <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`${value}mg`} accessibilityState={{ checked: selected, disabled: saving }}
+                disabled={saving} onPress={() => save({ dailyLimitMg: value })} style={[s.limitOption, selected && s.limitOptionOn]}>
+                <Text style={[s.limitOptionLabel, selected && s.limitOptionLabelOn]}>{value}mg</Text>
+                {value === 400 && <Text style={[s.limitOptionNote, selected && s.limitOptionLabelOn]}>식약처 권고</Text>}
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={s.limitNote}>식약처 성인 하루 최대 권고량은 400mg이에요. 더 낮게 정하면 그 기준으로 알려 드려요.</Text>
+      </View>
+      <Text style={[s.heading, s.alertHeading]}>알림</Text>
+      <View style={s.alertCard}>
+        {coachAlerts.map(({ title, description }, index) => (
+          <View key={title} style={[s.alertRow, index > 0 && s.alertDivider]}>
+            <View style={s.grow}>
+              <Text style={s.rowTitle}>{title}</Text>
+              <Text style={s.rowNote}>{index === 1 ? `${clockLabel(settings.lateAlertTime)} 이후 카페인 음료를 기록하면` : description}</Text>
+            </View>
+            <Toggle label={title} value={settings[alertKeys[index]]} onChange={enabled => save({ [alertKeys[index]]: enabled })} />
+          </View>
+        ))}
+      </View>
+      <Pressable accessibilityRole="switch" accessibilityLabel="방해 금지 시간" accessibilityState={{ checked: quiet, disabled: saving }}
+        disabled={saving} onPress={() => save(quiet ? { quietStart: off, quietEnd: off } : { quietStart: '22:00', quietEnd: '08:00' })} style={s.quietCard}>
+        <View style={s.grow}>
+          <Text style={s.rowTitle}>방해 금지 시간</Text>
+          <Text style={s.rowNote}>이 시간엔 알림을 보내지 않아요</Text>
+        </View>
+        <Text style={s.quietValue}>{quiet ? `${clockLabel(settings.quietStart)} ~ ${clockLabel(settings.quietEnd)}` : '꺼짐'}</Text>
+      </Pressable>
+      <View style={s.bellNotice}>
+        <Bell size={18} color={tokens.caffeine.noticeInk} />
+        <Text style={s.bellText}>알림은 하루 최대 {settings.maxAlertsPerDay}번까지만 보내요</Text>
+      </View>
+      {!!feedback && <Notice>{feedback}</Notice>}
+    </Screen>
+  );
+}
+
 const s = StyleSheet.create({
   grow: { flex: 1 },
   headerIcon: { width: 24, height: 24, alignItems: 'flex-start', justifyContent: 'center' },
@@ -480,6 +734,13 @@ const s = StyleSheet.create({
   composer: { flex: 1, height: 50, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 16, backgroundColor: tokens.white },
   input: { flex: 1, padding: 0, fontFamily: tokens.fontMedium, fontSize: 16, letterSpacing: -0.18, color: tokens.ink },
   send: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.ink },
+  meterFillLive: { height: 8, borderRadius: 4, backgroundColor: tokens.ink },
+  meterFillOver: { backgroundColor: tokens.sale },
+  meterOver: { color: tokens.sale },
+  compareCafe: { fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
+  compareReason: { marginTop: 6, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.textSecondary },
+  liveNotice: { gap: 8 },
+  liveInfo: { marginTop: 16 },
 
   // 22-5
   lockContent: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },
@@ -527,6 +788,15 @@ const s = StyleSheet.create({
   scale: { flexDirection: 'row', justifyContent: 'space-between' },
   scaleLabel: { fontFamily: tokens.fontSemibold, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
   scaleOn: { fontFamily: tokens.fontExtrabold, color: tokens.green },
+  limitOptions: { marginTop: 12, flexDirection: 'row', gap: 8 },
+  limitOption: {
+    flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: tokens.radius.control,
+    borderWidth: 1.5, borderColor: tokens.line, backgroundColor: tokens.white,
+  },
+  limitOptionOn: { borderColor: tokens.green, backgroundColor: tokens.greenLight },
+  limitOptionLabel: { fontFamily: tokens.fontSemibold, fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.textSecondary },
+  limitOptionLabelOn: { fontFamily: tokens.fontExtrabold, color: tokens.green },
+  limitOptionNote: { fontFamily: tokens.font, fontSize: 11, lineHeight: 15.95, letterSpacing: -0.18, color: tokens.muted },
   limitNote: { marginTop: 9.5, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.muted },
   alertHeading: { marginTop: 13.4 },
   alertCard: { paddingHorizontal: 16, paddingVertical: 2, borderRadius: tokens.radius.card, backgroundColor: tokens.white },

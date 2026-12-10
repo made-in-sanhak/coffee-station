@@ -10,6 +10,26 @@ jest.mock('../../utils/env', () => ({ get env() { return mockEnv; } }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
+// 실제 서버 모드: 화면이 읽는 경로별 응답과 보내기·저장 호출을 바꿔 끼운다.
+const mockResources: Record<string, unknown> = {};
+const mockReload = jest.fn();
+jest.mock('../../app/api', () => ({
+  useResource: (path: string) => ({
+    data: mockResources[path], loading: false, errorStatus: null, reload: mockReload,
+    error: mockResources[path] === undefined ? '설정을 불러오지 못했어요.' : null,
+  }),
+}));
+const mockSend = jest.fn();
+const mockUpdate = jest.fn();
+jest.mock('../../api/caffeineCoach', () => ({
+  ...jest.requireActual('../../api/caffeineCoach'),
+  sendCoachChat: (...args: unknown[]) => mockSend(...args),
+  updateCoachSettings: (...args: unknown[]) => mockUpdate(...args),
+}));
+const liveSettings = {
+  dailyLimitMg: 400, remainingAlert: true, lateAlert: true, lateAlertTime: '17:00', logHelper: false,
+  weeklyReport: true, quietStart: '22:00', quietEnd: '08:00', maxAlertsPerDay: 3,
+};
 
 type Node = Renderer.ReactTestInstance;
 const textOf = (node: Node): string => node.children.map(child => (typeof child === 'string' ? child : textOf(child))).join('');
@@ -28,7 +48,13 @@ function render(view: 'report' | 'chat' | 'notifications' | 'settings') {
   return { tree, navigation };
 }
 
-afterEach(() => { mockEnv.useMockApi = true; });
+afterEach(() => {
+  mockEnv.useMockApi = true;
+  for (const key of Object.keys(mockResources)) delete mockResources[key];
+  mockSend.mockReset();
+  mockUpdate.mockReset();
+  mockReload.mockReset();
+});
 
 test('리포트는 기준을 넘은 날을 세고 오늘 막대와 시연 안내를 보여 준다', () => {
   const { tree, navigation } = render('report');
@@ -92,10 +118,84 @@ test('코치 설정의 하루 기준은 200~400mg 안에서 25mg 단위로만 �
   act(() => tree.unmount());
 });
 
-test('실제 서버 모드에서는 코치 화면을 준비 중으로 둔다', () => {
+test('실제 서버 모드의 리포트·알림은 준비 중 안내와 대화·설정 이동만 보여 준다', () => {
   mockEnv.useMockApi = false;
-  const { tree } = render('chat');
-  expect(texts(tree)).toContain('카페인 코치는 준비 중이에요.');
+  const { tree, navigation } = render('report');
+  expect(texts(tree)).toContain('월간 리포트와 알림은 준비 중이에요. 코치에게 물어보거나 설정을 바꿀 수 있어요.');
+  expect(texts(tree)).not.toContain('시연용 섭취 기록과 코치 분석이에요.');
+  act(() => pressable(tree, '코치 설정').props.onPress());
+  expect(navigation.push).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'settings' });
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 대화는 서버 합계와 답, 제외 사유를 보여 주고 실패하면 질문을 되돌린다', async () => {
+  mockEnv.useMockApi = false;
+  const today = { date: '2026-12-11', todayMg: 250, limitMg: 300, remainingMg: 50, overMg: 0, unknownCount: 1 };
+  mockResources['/api/caffeine/coach/advice'] = { ...today, advice: '오늘 250mg 마셨어요. 기준 300mg까지 50mg 남았어요.' };
+  mockResources['/api/caffeine/coach/messages'] = [{ id: '1', role: 'USER', content: '어제 질문', createdAt: '2026-12-10T01:00:00.000Z' }];
+  const { tree, navigation } = render('chat');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 250mg', '여유 50mg', '어제 질문', '오늘 250mg 마셨어요. 기준 300mg까지 50mg 남았어요.']));
   expect(texts(tree)).not.toContain('여유 175mg');
+
+  mockSend.mockResolvedValueOnce({
+    intent: 'CAN_DRINK_MORE', reply: '오늘 250mg, 남은 양은 50mg이에요.', model: null, today,
+    menus: {
+      recommended: [],
+      excluded: [{ priceId: '12', cafeId: '2', cafeName: '행신 카페', name: '아메리카노', size: 'Large', temperature: 'ICE', price: 2000,
+        caffeineMg: 200, isDemo: true, reason: '아메리카노 Large(200mg)은 남은 50mg을 넘어서 뺐어요.' }],
+      notice: null,
+    },
+    recommendationConditions: { tastes: ['DECAF'] },
+  });
+  await act(async () => { pressable(tree, '한 잔 더 마셔도 돼?').props.onPress(); });
+  expect(mockSend).toHaveBeenLastCalledWith('한 잔 더 마셔도 돼?');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 250mg, 남은 양은 50mg이에요.', '아메리카노 Large(200mg)은 남은 50mg을 넘어서 뺐어요.']));
+  expect(mockReload).toHaveBeenCalled();
+  act(() => pressable(tree, '근처 디카페인 카페').props.onPress());
+  expect(navigation.navigate).toHaveBeenLastCalledWith('Recommend');
+
+  mockSend.mockRejectedValueOnce(new Error('잠시 후 다시 시도해 주세요.'));
+  act(() => tree.root.findByType(TextInput).props.onChangeText('이번 주 어땠어?'));
+  await act(async () => { pressable(tree, '보내기').props.onPress(); });
+  expect(texts(tree)).toContain('잠시 후 다시 시도해 주세요.');
+  expect(tree.root.findByType(TextInput).props.value).toBe('이번 주 어땠어?');
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 설정은 200/300/400만 고르고 저장 실패 시 되돌린다', async () => {
+  mockEnv.useMockApi = false;
+  mockResources['/api/caffeine/coach/settings'] = liveSettings;
+  const { tree } = render('settings');
+  const radio = (label: string) => tree.root.findAll(node => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === label)[0];
+  const options = tree.root.findAll(node => node.props.accessibilityRole === 'radio').map(node => node.props.accessibilityLabel);
+  expect([...new Set(options)]).toEqual(['200mg', '300mg', '400mg']);
+  expect(radio('400mg').props.accessibilityState).toMatchObject({ checked: true });
+  expect(texts(tree)).toEqual(expect.arrayContaining(['밤 10시 ~ 아침 8시', '오후 5시 이후 카페인 음료를 기록하면', '알림은 하루 최대 3번까지만 보내요']));
+
+  mockUpdate.mockResolvedValueOnce({ ...liveSettings, dailyLimitMg: 300 });
+  await act(async () => { radio('300mg').props.onPress(); });
+  expect(mockUpdate).toHaveBeenLastCalledWith({ dailyLimitMg: 300 });
+  expect(radio('300mg').props.accessibilityState).toMatchObject({ checked: true });
+
+  mockUpdate.mockRejectedValueOnce(new Error('설정을 저장하지 못했어요.'));
+  await act(async () => { pressable(tree, '기록 도우미').props.onPress(); });
+  expect(mockUpdate).toHaveBeenLastCalledWith({ logHelper: true });
+  const helper = tree.root.findAll(node => node.props.accessibilityRole === 'switch' && node.props.accessibilityLabel === '기록 도우미')[0];
+  expect(helper.props.accessibilityState).toEqual({ checked: false });
+  expect(texts(tree)).toContain('설정을 저장하지 못했어요.');
+
+  mockUpdate.mockResolvedValueOnce({ ...liveSettings, dailyLimitMg: 300, quietStart: '00:00', quietEnd: '00:00' });
+  await act(async () => { pressable(tree, '방해 금지 시간').props.onPress(); });
+  expect(mockUpdate).toHaveBeenLastCalledWith({ quietStart: '00:00', quietEnd: '00:00' });
+  expect(texts(tree)).toContain('꺼짐');
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 설정을 불러오지 못하면 다시 불러오기를 보여 준다', () => {
+  mockEnv.useMockApi = false;
+  const { tree } = render('settings');
+  expect(texts(tree)).toContain('설정을 불러오지 못했어요.');
+  act(() => pressable(tree, '다시 불러오기').props.onPress());
+  expect(mockReload).toHaveBeenCalled();
   act(() => tree.unmount());
 });

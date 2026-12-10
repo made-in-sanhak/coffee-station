@@ -92,6 +92,10 @@ test('summarize: 미확인 함량은 0으로 세지 않고 따로 세며, 30일 
   assert.equal(snapshot.weekdayAverageMg[1], 450);
   assert.equal(snapshot.hourlyMg[15], 250);
   assert.equal(snapshot.afternoonShare, 0.28);
+  // 기준 시각 이후 시각으로 적은 오늘 기록은 아직 세지 않습니다.
+  const noon = summarize([intake('09:00', 200), intake('15:00', 250)], monday('12:00'), 400);
+  assert.equal(noon.todayMg, 200);
+  assert.equal(noon.todayItems.length, 1);
 });
 
 test('숫자 검증: 서버에 없는 숫자가 있으면 템플릿을 씁니다', async () => {

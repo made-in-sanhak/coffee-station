@@ -65,7 +65,8 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
   const todayItems: IntakeRecord[] = [];
   for (const record of records) {
     const time = new Date(record.consumedAt);
-    if (!Number.isFinite(time.getTime())) continue;
+    // 기준 시각 이후로 적은 기록(미래 시각)은 아직 마신 것이 아니므로 세지 않습니다.
+    if (!Number.isFinite(time.getTime()) || time > now) continue;
     const { date, hour } = kst(time);
     if (date < first || date > today) continue;
     const mg = record.totalCaffeineMg;

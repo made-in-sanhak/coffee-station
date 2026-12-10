@@ -19,7 +19,7 @@ const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffein
 const { extractIntent, polish, ruleIntent } = require('../dist/modules/caffeineCoach/language');
 const { onlyKnownNumbers, numbersIn } = require('../dist/modules/caffeineCoach/numbers');
 const { alertMessage, otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
-const { lastWeekStart, monthDays, monthlyView, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
+const { lastWeekStart, monthDays, monthlyAnalysis, monthlyView, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
 
 // 2026-12-07은 월요일입니다. 한국 시간 17:30 = UTC 08:30
 const monday = (time) => new Date(`2026-12-07T${time}:00+09:00`);
@@ -142,6 +142,26 @@ test('월간 카페인 보기: 날짜별 합계·기록과 달 요약(내 기준
   ]);
   assert.deepEqual({ type: view.stats.periodType, recorded: view.stats.recordedDays, average: view.stats.averageMg, over: view.stats.overLimitDays, days: view.stats.dailyMg.length, peak: view.stats.peakHour },
     { type: 'MONTH', recorded: 3, average: 142, over: 1, days: 31, peak: 9 });
+});
+
+test('리포트 코치 분석: 서버 계산값으로 초과 요일·시간대·미확인·제안을 만듭니다', () => {
+  // 11월 월요일 3번 기준 초과(2·9·23일), 오후 3시대 최다, 미확인 1건
+  const records = [
+    intake('15:00', 420, '2026-11-02'), intake('15:00', 450, '2026-11-09'), intake('15:30', 410, '2026-11-23'),
+    intake('09:00', 150, '2026-11-04'), intake('10:00', null, '2026-11-05'),
+  ];
+  const lines = monthlyAnalysis(periodStats(records, '2026-11-01', 30, 400, 'MONTH'));
+  assert.deepEqual(lines, [
+    { kind: 'OVER', title: '기준을 넘은 3일이 모두 월요일이에요', note: '2일 420mg · 9일 450mg · 23일 410mg' },
+    { kind: 'PEAK', title: '오후 3시대에 가장 많이 마셔요', note: '이 시간대 섭취량이 가장 많아요' },
+    { kind: 'UNKNOWN', title: '함량 미확인 1건은 계산에서 빠졌어요', note: '제품 표기를 넣으면 리포트가 더 정확해져요' },
+    { kind: 'TIP', title: '월요일엔 두 번째 잔부터 디카페인을 추천할게요', note: '' },
+  ]);
+  // 기준을 넘지 않은 오전형, 기록 없는 달
+  const calm = monthlyAnalysis(periodStats([intake('09:00', 150, '2026-11-04'), intake('10:00', 100, '2026-11-06')], '2026-11-01', 30, 400, 'MONTH'));
+  assert.deepEqual(calm.map(line => line.title), ['기준 400mg을 넘은 날이 없어요', '오전 9시대에 가장 많이 마셔요']);
+  assert.equal(calm[0].note, '기록한 2일 하루 평균 125mg이에요');
+  assert.deepEqual(monthlyAnalysis(periodStats([], '2026-11-01', 30, 400, 'MONTH')).map(line => line.kind), ['EMPTY']);
 });
 
 test('숫자 검증: 서버에 없는 숫자가 있으면 템플릿을 씁니다', async () => {

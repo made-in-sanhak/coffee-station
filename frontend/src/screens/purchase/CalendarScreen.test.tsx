@@ -437,7 +437,8 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
   usePersonalStore.setState({ purchases: [] });
   const monthly = {
     month: '2026-12', limitMg: 300,
-    stats: { recordedDays: 2, averageMg: 210, overLimitDays: 1, unknownCount: 1, peakHour: 15 },
+    stats: { recordedDays: 2, averageMg: 210, overLimitDays: 1, unknownCount: 1, peakHour: 15, overDays: [], dailyMg: [] },
+    analysis: [],
     days: [
       { date: '2026-12-02', totalMg: 420, unknownCount: 0, items: [
         { id: 'a', menuName: '아메리카노', quantity: 1, consumedAt: '2026-12-02T00:40:00.000Z', totalCaffeineMg: 185.81 },
@@ -475,7 +476,7 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     await act(() => cell(3).props.onPress());
     expect(texts()).toEqual(expect.arrayContaining(['1잔 · 0mg · 미확인 1건', '편의점 커피', '미확인']));
     await act(() => pressable(props => props.accessibilityLabel === '12월 카페인 리포트 보기').props.onPress());
-    expect(navigate).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'report' });
+    expect(navigate).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'report', month: '2026-12' });
     failMonthly = true;
     await act(() => pressable(props => props.testID === 'calendar-next-month').props.onPress());
     expect(texts()).toContain('서비스 서버에 연결할 수 없습니다.');

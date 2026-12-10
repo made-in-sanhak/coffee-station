@@ -13,6 +13,7 @@ import {
   type CoachAdvice, type CoachMessage, type CoachReply, type CoachSettings as CoachSettingsValue,
 } from '../../api/caffeineCoach';
 import { useResource } from '../../app/api';
+import { caffeineMonthlyPath, type CaffeineMonth } from '../../api/caffeine';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { env } from '../../utils/env';
 
@@ -43,12 +44,13 @@ export default function CaffeineCoachScreen({ navigation, route }: CoachRoute) {
   if (!env.useMockApi) {
     if (view === 'chat') return <LiveChat navigation={navigation} open={go} />;
     if (view === 'settings') return <LiveSettings navigation={navigation} />;
-    // TODO(백엔드 협의) 월간 리포트(P2)와 푸시 알림(P1)은 다음 단계에서 연결
+    if (view === 'report') return <LiveReport navigation={navigation} open={go} month={route.params?.month} />;
+    // 잠금화면 미리보기는 시연용이라, 실제 서버 모드에서는 앱 안 알림 목록으로 안내합니다.
     return (
-      <Screen title={view === 'report' ? '카페인 리포트' : modes[view]} navigation={navigation} contentStyle={s.settingsContent}>
-        <Notice>월간 리포트와 알림은 준비 중이에요. 코치에게 물어보거나 설정을 바꿀 수 있어요.</Notice>
+      <Screen title={modes[view]} navigation={navigation} contentStyle={s.settingsContent}>
+        <Notice>코치 알림은 앱 안 알림 목록에서 볼 수 있어요.</Notice>
         <View style={s.chips}>
-          <CoachChip label="코치에게 물어보기" onPress={() => go('chat')} />
+          <CoachChip label="알림 목록 보기" onPress={() => navigation.navigate('Notification')} />
           <CoachChip label="코치 설정" onPress={() => go('settings')} />
         </View>
       </Screen>
@@ -404,6 +406,109 @@ function CoachSettings({ navigation }: { navigation: CoachNavigation }) {
 }
 
 // ---- 실제 서버 모드 (숫자는 모두 서버 계산값) ----
+
+const koreaToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+const analysisStyle: Record<CaffeineMonth['analysis'][number]['kind'], { Icon: LucideIcon; tone: 'iconRed' | 'iconGreen' | 'iconAmber' | 'iconPale'; color: string }> = {
+  OVER: { Icon: Calendar, tone: 'iconRed', color: tokens.sale },
+  UNDER: { Icon: CircleCheck, tone: 'iconGreen', color: tokens.green },
+  PEAK: { Icon: Clock, tone: 'iconAmber', color: tokens.amberInk },
+  UNKNOWN: { Icon: CircleHelp, tone: 'iconPale', color: tokens.textSecondary },
+  TIP: { Icon: Moon, tone: 'iconGreen', color: tokens.green },
+  EMPTY: { Icon: Info, tone: 'iconPale', color: tokens.textSecondary },
+};
+
+// 22-3 월간 리포트(실제 기록)
+function LiveReport({ navigation, open, month: requested }: CoachProps & { month?: string }) {
+  const today = koreaToday();
+  const month = requested ?? today.slice(0, 7);
+  const { data, error, reload } = useResource<CaffeineMonth>(caffeineMonthlyPath, { month });
+  const title = `${Number(month.slice(5, 7))}월 카페인 리포트`;
+  if (!data) {
+    return (
+      <Screen title={title} navigation={navigation} contentStyle={s.settingsContent}>
+        <Notice>{error ?? '리포트를 불러오는 중이에요.'}</Notice>
+        {!!error && <View style={s.chips}><CoachChip label="다시 불러오기" onPress={reload} /></View>}
+      </Screen>
+    );
+  }
+  const { stats, limitMg, analysis } = data;
+  const peak = Math.max(0, ...stats.dailyMg.map(day => day.mg));
+  // 기준선이 막대 영역의 위쪽 5/6 높이에 오도록, 더 많이 마신 날이 있으면 그 날에 맞춰 줄입니다.
+  const scale = chartHeight / Math.max(limitMg * 1.2, peak, 1);
+  const lineBottom = limitMg * scale;
+  const share = () => {
+    Share.share({
+      message: `${title}\n하루 평균 ${stats.averageMg}mg · 기록한 ${stats.recordedDays}일\n기준 ${limitMg}mg을 넘은 날 ${stats.overLimitDays}일`,
+    }).catch(() => undefined);
+  };
+  return (
+    <Screen title={title} navigation={navigation} contentStyle={s.reportContent}
+      headerRight={<HeaderIcon label="리포트 공유" Icon={Share2} onPress={share} />}>
+      <Board style={s.reportBoard}>
+        <View style={s.stats}>
+          <View>
+            <Text style={s.statLabel}>하루 평균 · 기록한 {stats.recordedDays}일</Text>
+            <View style={s.statValue}>
+              <Text style={s.average}>{stats.averageMg}</Text>
+              <Text style={s.averageUnit}>mg</Text>
+            </View>
+          </View>
+          <View style={s.statRight}>
+            <Text style={s.statLabel}>기준을 넘은 날</Text>
+            <View style={[s.statValue, s.overValue]}>
+              <Text style={s.overDays}>{stats.overLimitDays}</Text>
+              <Text style={s.overUnit}>일</Text>
+            </View>
+          </View>
+        </View>
+        <View style={s.chart} accessible accessibilityLabel={`${title} 일별 카페인 섭취량. ${limitMg}mg 기준선.`}>
+          {stats.dailyMg.map(({ date, mg }) => (
+            <View key={date} style={[
+              s.bar,
+              mg ? { height: Math.min(chartHeight, mg * scale) } : s.emptyBar,
+              mg > limitMg ? s.barOver : date === today ? s.barToday : mg ? s.barNormal : null,
+            ]} />
+          ))}
+          <View pointerEvents="none" style={[s.referenceLine, { bottom: lineBottom }]}>
+            <Svg width="100%" height={2}>
+              <Line x1="0" y1="1" x2="100%" y2="1" stroke={tokens.onDarkStrong} strokeWidth={2} strokeDasharray="6 4" />
+            </Svg>
+          </View>
+          <Text style={[s.referenceLabel, { bottom: lineBottom + 3.5 }]}>{limitMg}mg</Text>
+        </View>
+        <View style={s.axis}>
+          <Text style={s.axisLabel}>1일</Text>
+          <Text style={[s.axisLabel, s.axisMiddle]}>15일</Text>
+          <Text style={s.axisLabel}>{stats.dailyMg.length}일</Text>
+        </View>
+      </Board>
+      <View style={s.analysisHead}>
+        <Text style={s.heading}>카페인 코치 분석</Text>
+        <Text style={s.updated}>{`${today.slice(5, 7)}.${today.slice(8, 10)} 업데이트`}</Text>
+      </View>
+      {analysis.map(({ kind, title: line, note }) => {
+        const { Icon, tone, color } = analysisStyle[kind];
+        return (
+          <View key={kind + line} style={s.analysis}>
+            <View style={[s.analysisIcon, s[tone]]}><Icon size={18} color={color} /></View>
+            <View style={s.grow}>
+              <Text style={s.analysisTitle}>{line}</Text>
+              {!!note && <Text style={s.analysisNote}>{note}</Text>}
+            </View>
+          </View>
+        );
+      })}
+      <View style={s.reportInfo}>
+        <Info size={16} color={tokens.muted} />
+        <Text style={s.infoText}>분석 숫자와 문장은 서버가 내 기록으로 계산해요. 기준은 내 하루 기준 {limitMg}mg이에요.</Text>
+      </View>
+      <View style={s.chips}>
+        <CoachChip label="코치에게 물어보기" onPress={() => open('chat')} />
+        <CoachChip label="코치 설정" onPress={() => open('settings')} />
+      </View>
+    </Screen>
+  );
+}
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 const quickQuestions = ['한 잔 더 마셔도 돼?', '이번 주 어땠어?', '오늘 기록 보기'];

@@ -118,13 +118,51 @@ test('코치 설정의 하루 기준은 200~400mg 안에서 25mg 단위로만 �
   act(() => tree.unmount());
 });
 
-test('실제 서버 모드의 리포트·알림은 준비 중 안내와 대화·설정 이동만 보여 준다', () => {
+test('실제 서버 모드의 알림 미리보기는 앱 안 알림 목록으로 안내한다', () => {
   mockEnv.useMockApi = false;
-  const { tree, navigation } = render('report');
-  expect(texts(tree)).toContain('월간 리포트와 알림은 준비 중이에요. 코치에게 물어보거나 설정을 바꿀 수 있어요.');
-  expect(texts(tree)).not.toContain('시연용 섭취 기록과 코치 분석이에요.');
-  act(() => pressable(tree, '코치 설정').props.onPress());
-  expect(navigation.push).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'settings' });
+  const { tree, navigation } = render('notifications');
+  expect(texts(tree)).toContain('코치 알림은 앱 안 알림 목록에서 볼 수 있어요.');
+  act(() => pressable(tree, '알림 목록 보기').props.onPress());
+  expect(navigation.navigate).toHaveBeenLastCalledWith('Notification');
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 리포트는 서버 월간 값으로 평균·초과일·막대·기준선·코치 분석을 보여 준다', () => {
+  mockEnv.useMockApi = false;
+  const dailyMg = Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, mg: [1, 8, 22].includes(i) ? 420 : i % 3 ? 150 : 0 }));
+  mockResources['/api/caffeine/monthly'] = {
+    month: '2026-11', limitMg: 300, days: [],
+    stats: { recordedDays: 20, averageMg: 198, overLimitDays: 3, unknownCount: 1, peakHour: 15, overDays: [], dailyMg },
+    analysis: [
+      { kind: 'OVER', title: '기준을 넘은 3일이 모두 월요일이에요', note: '2일 420mg · 9일 420mg · 23일 420mg' },
+      { kind: 'TIP', title: '월요일엔 두 번째 잔부터 디카페인을 추천할게요', note: '' },
+    ],
+  };
+  const navigation = { navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), canGoBack: jest.fn(() => true) };
+  let tree!: Renderer.ReactTestRenderer;
+  act(() => {
+    tree = Renderer.create(<CaffeineCoachScreen navigation={navigation as never}
+      route={{ key: 'coach', name: 'CaffeineCoach', params: { view: 'report', month: '2026-11' } } as never} />);
+  });
+  const shown = texts(tree);
+  expect(shown).toEqual(expect.arrayContaining([
+    '11월 카페인 리포트', '하루 평균 · 기록한 20일', '198', '3', '300mg',
+    '기준을 넘은 3일이 모두 월요일이에요', '2일 420mg · 9일 420mg · 23일 420mg', '월요일엔 두 번째 잔부터 디카페인을 추천할게요',
+    '분석 숫자와 문장은 서버가 내 기록으로 계산해요. 기준은 내 하루 기준 300mg이에요.',
+  ]));
+  expect(shown).not.toContain('시연용 섭취 기록과 코치 분석이에요.');
+  expect(byLabel(tree, '11월 카페인 리포트 일별 카페인 섭취량. 300mg 기준선.')).toBeTruthy();
+  act(() => pressable(tree, '코치에게 물어보기').props.onPress());
+  expect(navigation.push).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'chat' });
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 리포트를 불러오지 못하면 다시 불러오기를 보여 준다', () => {
+  mockEnv.useMockApi = false;
+  const { tree } = render('report');
+  expect(texts(tree)).toContain('설정을 불러오지 못했어요.');
+  act(() => pressable(tree, '다시 불러오기').props.onPress());
+  expect(mockReload).toHaveBeenCalled();
   act(() => tree.unmount());
 });
 

@@ -63,7 +63,13 @@ export const caffeineMonthlyPath = path + '/monthly';
 export type CaffeineMonth = {
   month: string;
   limitMg: number;
-  stats: { recordedDays: number; averageMg: number; overLimitDays: number; unknownCount: number; peakHour: number | null };
+  stats: {
+    recordedDays: number; averageMg: number; overLimitDays: number; unknownCount: number; peakHour: number | null;
+    overDays: Array<{ date: string; mg: number }>;
+    dailyMg: Array<{ date: string; mg: number }>;
+  };
+  // 리포트 화면의 코치 분석(서버 계산값으로 만든 문장)
+  analysis: Array<{ kind: 'EMPTY' | 'OVER' | 'UNDER' | 'PEAK' | 'UNKNOWN' | 'TIP'; title: string; note: string }>;
   days: Array<{
     date: string;
     totalMg: number;

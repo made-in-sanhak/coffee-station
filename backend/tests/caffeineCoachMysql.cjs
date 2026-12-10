@@ -131,6 +131,10 @@ test(
         { total: 250, unknown: 1, count: 3 });
       assert.deepEqual(todayCell.items.map(item => item.menuName), ['아메리카노', '라떼', '편의점 커피']);
       assert.equal(monthly.stats.periodType, 'MONTH');
+      // 리포트 화면의 코치 분석은 서버 통계와 같은 숫자로 시작합니다(앞 단계의 지난주 400mg 기록이 이번 달이면 초과 1일).
+      assert.equal(monthly.analysis[0].title, monthly.stats.overLimitDays
+        ? `기준 300mg을 넘은 날이 ${monthly.stats.overLimitDays}일이에요` : '기준 300mg을 넘은 날이 없어요');
+      assert.ok(monthly.analysis.some(line => line.kind === 'UNKNOWN'));
       assert.deepEqual((await call(`/monthly?month=${thisMonth}`, 'GET', undefined, bob)).data.days, []);
       assert.equal((await call('/monthly?month=2026-13')).status, 400);
 

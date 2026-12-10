@@ -130,7 +130,50 @@ export function monthlyView(records: IntakeRecord[], month: string, limitMg: num
   };
 }
 
+export type AnalysisKind = 'EMPTY' | 'OVER' | 'UNDER' | 'PEAK' | 'UNKNOWN' | 'TIP';
+export interface AnalysisLine { kind: AnalysisKind; title: string; note: string }
+
+const hourName = (hour: number) => `${hour < 12 ? '오전' : '오후'} ${hour % 12 === 0 ? 12 : hour % 12}시`;
+const weekdayOf = (date: string) => new Date(date + 'T00:00:00Z').getUTCDay();
+
+// 리포트 화면의 "코치 분석". 서버가 계산한 숫자만으로 만든 템플릿 문장입니다.
+export function monthlyAnalysis(stats: PeriodStats): AnalysisLine[] {
+  if (!stats.recordedDays) {
+    return [{ kind: 'EMPTY', title: '이번 달 기록이 아직 없어요', note: '마신 음료를 기록하면 코치가 분석해 드려요' }];
+  }
+  const lines: AnalysisLine[] = [];
+  const over = stats.overDays;
+  const counts = new Map<number, number>();
+  for (const day of over) counts.set(weekdayOf(day.date), (counts.get(weekdayOf(day.date)) ?? 0) + 1);
+  const [busyDay, busyCount] = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] ?? [null, 0];
+  if (over.length) {
+    const sameDay = counts.size === 1 && over.length > 1;
+    lines.push({
+      kind: 'OVER',
+      title: sameDay
+        ? `기준을 넘은 ${over.length}일이 모두 ${weekdays[busyDay!]}요일이에요`
+        : `기준 ${stats.limitMg}mg을 넘은 날이 ${over.length}일이에요`,
+      note: over.slice(0, 4).map(day => `${Number(day.date.slice(8, 10))}일 ${day.mg}mg`).join(' · ') + (over.length > 4 ? ' 외' : ''),
+    });
+  } else {
+    lines.push({ kind: 'UNDER', title: `기준 ${stats.limitMg}mg을 넘은 날이 없어요`, note: `기록한 ${stats.recordedDays}일 하루 평균 ${stats.averageMg}mg이에요` });
+  }
+  if (stats.peakHour !== null) {
+    lines.push({ kind: 'PEAK', title: `${hourName(stats.peakHour)}대에 가장 많이 마셔요`, note: '이 시간대 섭취량이 가장 많아요' });
+  }
+  if (stats.unknownCount) {
+    lines.push({ kind: 'UNKNOWN', title: `함량 미확인 ${stats.unknownCount}건은 계산에서 빠졌어요`, note: '제품 표기를 넣으면 리포트가 더 정확해져요' });
+  }
+  if (busyDay !== null && busyCount >= 2) {
+    lines.push({ kind: 'TIP', title: `${weekdays[busyDay]}요일엔 두 번째 잔부터 디카페인을 추천할게요`, note: '' });
+  } else if (stats.peakHour !== null && stats.peakHour >= 14) {
+    lines.push({ kind: 'TIP', title: '오후에는 디카페인으로 바꿔 보는 건 어때요?', note: '' });
+  }
+  return lines;
+}
+
 export async function monthlyCaffeine(userId: number, month: string, limitMg: number) {
   const start = month + '-01';
-  return monthlyView(await readRecords(userId, start, addDays(start, monthDays(month) - 1)), month, limitMg);
+  const view = monthlyView(await readRecords(userId, start, addDays(start, monthDays(month) - 1)), month, limitMg);
+  return { ...view, analysis: monthlyAnalysis(view.stats) };
 }

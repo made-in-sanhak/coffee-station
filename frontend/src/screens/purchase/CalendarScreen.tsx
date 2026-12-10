@@ -729,7 +729,12 @@ export default function CalendarScreen({
                   : `${coachReport.month} 카페인 리포트 보기`
               }
               onPress={() =>
-                navigation.navigate('CaffeineCoach', { view: 'report' })
+                navigation.navigate(
+                  'CaffeineCoach',
+                  monthData
+                    ? { view: 'report', month: monthData.month }
+                    : { view: 'report' },
+                )
               }
               style={({ pressed }) => [st.coach, pressed && st.pressed]}
             >

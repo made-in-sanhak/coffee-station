@@ -46,7 +46,7 @@ ai-jobs (`ai-jobs/`, Python 3.11+, after installing `requirements.txt`):
 
 ### MySQL tests
 
-`npm test` skips real-MySQL tests unless their variable is set: `QUOTA_TEST_PORT`, `COMMUNITY_TEST_DB`, `MIGRATION_TEST_DB`, `DEV_BOOTSTRAP_TEST`, `MENU_BOARD_TEST_DB`, `COMMERCE_TEST_DB`, `MEETUP_TEST_DB`, `OWNER_INVITE_TEST_DB`, `OWNER_MANAGEMENT_TEST_DB`, `PURCHASE_TEST_DB`. Run them only against an isolated test DB, never the app DB. CI (`backend-tests.yml`) covers the first six; it does not run the last four, nor any frontend check.
+`npm test` skips real-MySQL tests unless their variable is set: `QUOTA_TEST_PORT`, `COMMUNITY_TEST_DB`, `MIGRATION_TEST_DB`, `DEV_BOOTSTRAP_TEST`, `MENU_BOARD_TEST_DB`, `COMMERCE_TEST_DB`, `MEETUP_TEST_DB`, `OWNER_INVITE_TEST_DB`, `OWNER_MANAGEMENT_TEST_DB`, `PURCHASE_TEST_DB`, `COACH_TEST_DB`. Run them only against an isolated test DB, never the app DB; each expects its own DB name pattern (for example `coffee_coach_test_<n>`), and `OWNER_INVITE_TEST_DB` also needs `JWT_SECRET`. CI (`backend-tests.yml`) covers the first six; it does not run the last five, nor any frontend check.
 
 ## Configuration
 

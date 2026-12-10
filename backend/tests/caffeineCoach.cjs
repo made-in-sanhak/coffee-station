@@ -18,7 +18,8 @@ const { summarize } = require('../dist/modules/caffeineCoach/snapshot');
 const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffeineCoach/settings');
 const { extractIntent, polish, ruleIntent } = require('../dist/modules/caffeineCoach/language');
 const { onlyKnownNumbers, numbersIn } = require('../dist/modules/caffeineCoach/numbers');
-const { otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
+const { alertMessage, otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
+const { lastWeekStart, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
 
 // 2026-12-07은 월요일입니다. 한국 시간 17:30 = UTC 08:30
 const monday = (time) => new Date(`2026-12-07T${time}:00+09:00`);
@@ -96,6 +97,36 @@ test('summarize: 미확인 함량은 0으로 세지 않고 따로 세며, 30일 
   const noon = summarize([intake('09:00', 200), intake('15:00', 250)], monday('12:00'), 400);
   assert.equal(noon.todayMg, 200);
   assert.equal(noon.todayItems.length, 1);
+});
+
+test('알림 문구는 80% 이상·기준 도달·기준 초과를 구분하고 서버 값만 씁니다', () => {
+  const now = monday('17:30');
+  const at = mg => summarize([intake('09:00', mg)], now, 400);
+  assert.deepEqual(alertMessage('CAFFEINE_LIMIT', at(330)), { title: '오늘 기준의 80%를 넘었어요', body: '지금까지 330mg, 기준 400mg까지 70mg 남았어요.' });
+  assert.equal(alertMessage('CAFFEINE_LIMIT', at(400)).title, '오늘 기준 400mg에 닿았어요');
+  assert.deepEqual(alertMessage('CAFFEINE_LIMIT', at(558)), { title: '오늘 기준 400mg을 넘었어요', body: '지금까지 558mg 마셨어요. 오늘은 카페인을 쉬거나 디카페인을 골라 보세요.' });
+  assert.equal(alertMessage('CAFFEINE_LATE', at(100), { lateAlertTime: '17:00' }).title, '오후 5시 이후 카페인이에요');
+  assert.equal(alertMessage('CAFFEINE_LATE', at(100), { lateAlertTime: '18:30' }).title, '오후 6시 30분 이후 카페인이에요');
+  const week = periodStats([intake('10:00', 420, '2026-11-30'), intake('09:00', 150, '2026-12-02')], '2026-11-30', 7, 400);
+  assert.deepEqual(alertMessage('CAFFEINE_REPORT', at(0), { report: week }), { title: '지난주 카페인 리포트가 도착했어요', body: '하루 평균 285mg · 기준을 넘은 날 1일' });
+  assert.equal(alertMessage('CAFFEINE_REPORT', at(0), { report: periodStats([], '2026-11-30', 7, 400) }).body, '지난주에는 카페인 기록이 없어요.');
+});
+
+test('주간 리포트: 지난주 월~일 통계와 템플릿 문장을 서버가 계산합니다', () => {
+  assert.equal(lastWeekStart(monday('09:00')), '2026-11-30');
+  assert.equal(lastWeekStart(new Date('2026-12-06T23:00:00+09:00')), '2026-11-23');
+  assert.equal(lastWeekStart(new Date('2026-12-09T09:00:00+09:00')), '2026-11-30');
+  const stats = periodStats([
+    intake('10:00', 420, '2026-11-30'), intake('15:00', 100, '2026-12-02'), intake('15:30', 80, '2026-12-02'),
+    intake('16:00', null, '2026-12-03'), intake('10:00', 999, '2026-11-29'), intake('10:00', 999, '2026-12-07'),
+  ], '2026-11-30', 7, 400);
+  assert.deepEqual({ ...stats, dailyMg: undefined }, {
+    periodType: 'WEEK', periodStart: '2026-11-30', periodEnd: '2026-12-06', limitMg: 400, recordedDays: 3, averageMg: 200,
+    overLimitDays: 1, overDays: [{ date: '2026-11-30', mg: 420 }], unknownCount: 1, dailyMg: undefined, peakHour: 10,
+  });
+  assert.equal(stats.dailyMg.length, 7);
+  assert.equal(weeklyReportText(stats),
+    '지난주(11/30(월)~12/6(일)) 3일 기록했고 하루 평균 200mg이에요. 기준 400mg을 넘은 날은 1일(11/30(월))이에요. 10시대에 가장 많이 마셨어요. 함량을 모르는 1건은 계산에서 빠졌어요.');
 });
 
 test('숫자 검증: 서버에 없는 숫자가 있으면 템플릿을 씁니다', async () => {
@@ -202,7 +233,8 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
   };
   pool.getConnection = async () => connection;
   pool.execute = execute;
-  const catalog = [menuRow('11', '아메리카노', 'Regular', 150), menuRow('12', '아메리카노', 'Large', 200)];
+  // 함량이 185.81처럼 소수인 메뉴는 소수 첫째 자리로 보이고, 넘는 메뉴는 올림합니다.
+  const catalog = [menuRow('11', '아메리카노', 'Regular', 150), menuRow('12', '아메리카노', 'Large', 185.81)];
   pool.query = async ({ sql }, params) => {
     searches.push(params);
     const bound = params.at(-1);
@@ -257,7 +289,9 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     assert.deepEqual(searches.map(params => params.at(-1)), [50, 50]);
     assert.equal(answer.menus.recommended.length, 0);
     assert.equal(answer.menus.excluded.length, 2);
-    assert.match(answer.menus.excluded[0].reason, /아메리카노 Regular\(150mg\)은 남은 50mg을 넘어서 뺐어요/);
+    assert.match(answer.menus.excluded[0].reason, /^행신 카페의 아메리카노 Regular\(150mg\)은 남은 50mg을 넘어서 뺐어요/);
+    assert.equal(answer.menus.excluded[1].caffeineMg, 185.9);
+    assert.equal(answer.menus.excluded[1].cafeName, '행신 카페');
     assert.match(answer.reply, /250mg.*300mg.*50mg.*찾지 못했어요/);
     assert.ok(llmCalls >= 1);
 

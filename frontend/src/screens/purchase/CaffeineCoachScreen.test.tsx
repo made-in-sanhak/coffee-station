@@ -140,16 +140,19 @@ test('실제 서버 모드의 대화는 서버 합계와 답, 제외 사유를 �
   mockSend.mockResolvedValueOnce({
     intent: 'CAN_DRINK_MORE', reply: '오늘 250mg, 남은 양은 50mg이에요.', model: null, today,
     menus: {
-      recommended: [],
+      recommended: [{ priceId: '11', cafeId: '1', cafeName: '행신역 카페', name: '녹차', size: '기본', temperature: 'ICE', price: 2500,
+        caffeineMg: 30.6, isDemo: true }],
       excluded: [{ priceId: '12', cafeId: '2', cafeName: '행신 카페', name: '아메리카노', size: 'Large', temperature: 'ICE', price: 2000,
-        caffeineMg: 200, isDemo: true, reason: '아메리카노 Large(200mg)은 남은 50mg을 넘어서 뺐어요.' }],
+        caffeineMg: 185.9, isDemo: true, reason: '행신 카페의 아메리카노 Large(185.9mg)은 남은 50mg을 넘어서 뺐어요.' }],
       notice: null,
     },
     recommendationConditions: { tastes: ['DECAF'] },
   });
   await act(async () => { pressable(tree, '한 잔 더 마셔도 돼?').props.onPress(); });
   expect(mockSend).toHaveBeenLastCalledWith('한 잔 더 마셔도 돼?');
-  expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 250mg, 남은 양은 50mg이에요.', '아메리카노 Large(200mg)은 남은 50mg을 넘어서 뺐어요.']));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 250mg, 남은 양은 50mg이에요.', '행신 카페의 아메리카노 Large(185.9mg)은 남은 50mg을 넘어서 뺐어요.', '행신 카페', '185.9mg']));
+  // 오늘 250mg + 30.6mg을 부동소수 오차 없이 보여 준다
+  expect(texts(tree)).toContain('30.6 → 280.6mg');
   expect(mockReload).toHaveBeenCalled();
   act(() => pressable(tree, '근처 디카페인 카페').props.onPress());
   expect(navigation.navigate).toHaveBeenLastCalledWith('Recommend');

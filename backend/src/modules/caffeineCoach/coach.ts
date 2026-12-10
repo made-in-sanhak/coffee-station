@@ -57,26 +57,29 @@ async function withAi<T>(userId: number, work: () => Promise<T>, fallback: () =>
 }
 
 type Search = typeof searchProducts;
+// 시드 함량은 185.81처럼 소수가 많아 소수 첫째 자리까지만 보여 줍니다. 남은 양(정수) 이하 메뉴는 반올림해도
+// 남은 양을 넘지 않고, 넘는 메뉴는 올림해서 121.04mg이 "121mg인데 넘는다"로 보이지 않게 합니다.
+const displayMg = (value: number | null, round = Math.round) => (value === null ? null : round(value * 10) / 10);
 async function menus(snapshot: CaffeineSnapshot, location: Location | undefined, search: Search) {
   const conditions = {
     maxPrice: null, purpose: null, knownCaffeineOnly: true,
     tastes: snapshot.remainingMg > 0 ? [] : ['DECAF'],
     ...(location && { lat: location.lat, lng: location.lng, travelMode: 'walk', travelMinutes: walkMinutes }),
   };
-  const card = (item: Awaited<ReturnType<Search>>['items'][number]): MenuCard => ({
+  const card = (item: Awaited<ReturnType<Search>>['items'][number], round = Math.round): MenuCard => ({
     priceId: item.matchedMenu.id, cafeId: item.cafe.id, cafeName: item.cafe.name,
     name: item.matchedMenu.name, size: item.matchedMenu.size, temperature: item.matchedMenu.temperature,
-    price: item.matchedMenu.price, caffeineMg: item.matchedMenu.caffeineMg, isDemo: item.matchedMenu.isDemo,
+    price: item.matchedMenu.price, caffeineMg: displayMg(item.matchedMenu.caffeineMg, round), isDemo: item.matchedMenu.isDemo,
     ...('distance' in item.cafe && { distance: item.cafe.distance }),
   });
   try {
     const within = await search(conditions, undefined, snapshot.remainingMg > 0 ? { maxMg: snapshot.remainingMg } : {});
     const over = snapshot.remainingMg > 0 ? await search(conditions, undefined, { overMg: snapshot.remainingMg }) : { items: [] };
     return {
-      recommended: within.items.map(card),
-      excluded: over.items.slice(0, 2).map(card).map(menu => ({
+      recommended: within.items.map(item => card(item)),
+      excluded: over.items.slice(0, 2).map(item => card(item, Math.ceil)).map(menu => ({
         ...menu,
-        reason: `${menu.name} ${menu.size}(${menu.caffeineMg}mg)은 남은 ${snapshot.remainingMg}mg을 넘어서 뺐어요.`,
+        reason: `${menu.cafeName}의 ${menu.name} ${menu.size}(${menu.caffeineMg}mg)은 남은 ${snapshot.remainingMg}mg을 넘어서 뺐어요.`,
       })),
       notice: null as string | null,
     };

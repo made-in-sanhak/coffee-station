@@ -3,6 +3,7 @@ import { AppError } from '../../common/AppError';
 import { ok } from '../../common/response';
 import { authOf, requireAuth } from '../../middlewares/requireAuth';
 import { chat, readAdvice, readMessages, type Location } from './coach';
+import { weeklyReport } from './report';
 import { parseSettingsPatch, settingsStore } from './settings';
 
 // /api/caffeine/coach — 모두 로그인 필요, 본인 데이터만 읽고 씁니다.
@@ -30,6 +31,13 @@ router.post('/chat', async (req, res) => {
 
 router.get('/messages', async (_req, res) => {
   res.json(ok(await readMessages(authOf(res).userId)));
+});
+
+// 지난주(월~일) 리포트. 없으면 지금 만들어 저장하고, 있으면 저장된 것을 돌려줍니다.
+router.get('/reports/weekly', async (_req, res) => {
+  const userId = authOf(res).userId;
+  const { created: _created, ...report } = await weeklyReport(userId, new Date(), (await settingsStore.read(userId)).dailyLimitMg);
+  res.json(ok(report));
 });
 
 router.get('/settings', async (_req, res) => {

@@ -108,13 +108,13 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
   };
 }
 
-export async function buildSnapshot(userId: number, now: Date, limitMg: number): Promise<CaffeineSnapshot> {
-  const today = kst(now).date;
+// 한국 날짜 from~to(포함)의 섭취 기록
+export async function readRecords(userId: number, from: string, to: string): Promise<IntakeRecord[]> {
   const [rows] = await pool.execute<RowDataPacket[]>(
     'SELECT intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on BETWEEN ? AND ?',
-    [userId, addDays(today, -(periodDays - 1)), today],
+    [userId, from, to],
   );
-  const records = rows.map(row => {
+  return rows.map(row => {
     const intake = row.intake as Record<string, unknown>;
     return {
       menuName: String(intake.menuName ?? ''),
@@ -123,5 +123,9 @@ export async function buildSnapshot(userId: number, now: Date, limitMg: number):
       totalCaffeineMg: typeof intake.totalCaffeineMg === 'number' ? intake.totalCaffeineMg : null,
     };
   });
-  return summarize(records, now, limitMg);
+}
+
+export async function buildSnapshot(userId: number, now: Date, limitMg: number): Promise<CaffeineSnapshot> {
+  const today = kst(now).date;
+  return summarize(await readRecords(userId, addDays(today, -(periodDays - 1)), today), now, limitMg);
 }

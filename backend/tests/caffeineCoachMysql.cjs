@@ -97,11 +97,31 @@ test(
       assert.ok(Math.abs(Date.parse(history[0].createdAt) - Date.now()) < 5 * 60_000);
       assert.deepEqual((await call('/coach/messages', 'GET', undefined, bob)).data, []);
 
+      // 주간 리포트: 지난주 기록으로 통계를 계산해 저장하고, 다시 읽어도 새로 만들지 않습니다.
+      const { lastWeekStart } = require('../dist/modules/caffeineCoach/report');
+      const lastMonday = lastWeekStart(new Date());
+      const tuesday = new Date(Date.parse(lastMonday + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+      assert.equal((await call('/intakes/batch', 'POST', { idempotencyKey: 'coach-' + randomUUID(), items: [
+        { source: 'manual', menuName: '콜드브루', quantity: 2, consumedAt: tuesday + 'T15:00:00+09:00', labelCaffeineMg: 200 },
+      ] })).status, 200);
+      const report = (await call('/coach/reports/weekly')).data;
+      assert.equal(report.stats.periodStart, lastMonday);
+      assert.equal(report.stats.recordedDays, 1);
+      assert.equal(report.stats.averageMg, 400);
+      assert.equal(report.stats.overLimitDays, 1);
+      assert.equal(report.stats.peakHour, 15);
+      assert.equal(report.model, null);
+      assert.match(report.summaryText, /1일 기록했고 하루 평균 400mg이에요\. 기준 300mg을 넘은 날은 1일/);
+      const again = (await call('/coach/reports/weekly')).data;
+      assert.equal(again.generatedAt, report.generatedAt);
+      const [[{ count }]] = await pool.query("SELECT COUNT(*) AS count FROM caffeine_reports WHERE user_id = ?", [alice.id]);
+      assert.equal(Number(count), 1);
+      assert.equal((await call('/coach/reports/weekly', 'GET', undefined, bob)).data.stats.recordedDays, 0);
+
       // DB 제약: 기준은 200/300/400만, 발화자는 USER/COACH만, 리포트 기간은 사용자별로 하나
       await assert.rejects(pool.query('UPDATE caffeine_coach_settings SET daily_limit_mg = 250 WHERE user_id = ?', [alice.id]));
       await assert.rejects(pool.query("INSERT INTO caffeine_coach_messages (user_id, role, content) VALUES (?, 'BOT', 'x')", [alice.id]));
-      await pool.query("INSERT INTO caffeine_reports (user_id, period_type, period_start, stats) VALUES (?, 'WEEK', '2026-12-07', '{}')", [alice.id]);
-      await assert.rejects(pool.query("INSERT INTO caffeine_reports (user_id, period_type, period_start, stats) VALUES (?, 'WEEK', '2026-12-07', '{}')", [alice.id]));
+      await assert.rejects(pool.query("INSERT INTO caffeine_reports (user_id, period_type, period_start, stats) VALUES (?, 'WEEK', ?, '{}')", [alice.id, lastMonday]));
       // 알림 중복 방지: 같은 dedupe_key는 한 번만 들어갑니다(INSERT IGNORE의 affectedRows로 발송 여부 판단).
       const notify = () => pool.query("INSERT IGNORE INTO notifications (user_id, type, title, dedupe_key) VALUES (?, 'CAFFEINE_LIMIT', '알림', 'LIMIT:2026-12-07')", [alice.id]);
       assert.equal((await notify())[0].affectedRows, 1);

@@ -18,6 +18,7 @@
 | 문장화·검증 | `language.ts`, `numbers.ts`, `templates.ts` | 의도 추출, 문장 다듬기, 숫자 검증, 템플릿 |
 | 대화·조언 | `coach.ts` | 조언, 대화, 메뉴 후보, 대화 저장 |
 | 설정 | `settings.ts` | 설정 조회·부분 변경. 행이 없으면 기본값 |
+| 주간 리포트 | `report.ts` | 지난주(월~일) 통계(기록일, 평균, 초과일과 날짜, 미확인 건수, 가장 많이 마신 시)를 계산해 `caffeine_reports`에 저장. 문장은 템플릿(`model` NULL) |
 
 ### 알림 판단 규칙(`decide`)
 
@@ -30,7 +31,9 @@
 
 걸러내기: 방해 금지 시간(기본 22:00~08:00, 시작=끝이면 사용 안 함), 하루 최대 알림 수(기본 3), 꺼진 유형, 이미 만든 `dedupe_key`, "그만 받기"한 유형, 최근 7일 3번 이상 무시한 유형(리포트 제외). 우선순위는 LIMIT > LATE > REPORT > LOG이다.
 
-> P0에서는 판단 함수와 테스트까지 구현했다. 알림 저장·푸시 발송(P1)과 리포트 생성(P2)은 다음 단계에서 이 함수를 호출한다.
+알림 문구는 `templates.ts`의 `alertMessage`가 서버 값으로 만든다. 기준 알림은 80% 이상(`오늘 기준의 80%를 넘었어요`), 기준 도달(`오늘 기준 400mg에 닿았어요`), 기준 초과(`오늘 기준 400mg을 넘었어요`)를 구분하고, 늦은 시간 알림은 설정 시각(`오후 5시 이후 카페인이에요`)을, 주간 리포트 알림은 저장된 리포트의 평균과 초과일을 쓴다.
+
+> 판단·문구·리포트 생성까지 구현했다. 알림 저장·푸시 발송(P1)은 다음 단계에서 이 함수들을 호출하고, 리포트 문장의 Claude 다듬기와 월간 리포트는 P2에서 붙인다.
 
 ## 2. API
 
@@ -41,6 +44,7 @@
 | GET | `/api/caffeine/coach/advice` | → `{ date, todayMg, limitMg, remainingMg, overMg, unknownCount, advice }` (대화 화면 상단 바). AI를 부르지 않는다. |
 | POST | `/api/caffeine/coach/chat` | `{ message(1~200자), lat?, lng? }` → `{ intent, reply, model, today, menus: { recommended, excluded, notice }, recommendationConditions }` |
 | GET | `/api/caffeine/coach/messages` | → 최근 대화 30개(오래된 순) `[{ id, role: USER/COACH, content, context, createdAt }]` |
+| GET | `/api/caffeine/coach/reports/weekly` | → 지난주 리포트 `{ stats, summaryText, model, generatedAt }`. 없으면 이때 만들어 저장하고, 있으면 저장된 것을 준다(기간당 하나) |
 | GET | `/api/caffeine/coach/settings` | → `CoachSettings` (행이 없으면 기본값) |
 | PATCH | `/api/caffeine/coach/settings` | 바꿀 필드만 → 합친 `CoachSettings` |
 
@@ -51,7 +55,7 @@
 
 | intent | 응답 |
 | --- | --- |
-| `CAN_DRINK_MORE` | 남은 여유량 이하 메뉴 후보(`recommended`, 추천 검색 재사용)와 남은 양을 넘어서 뺀 메뉴(`excluded[].reason`, 예: "아메리카노 Large(200mg)은 남은 50mg을 넘어서 뺐어요."). 위치가 있으면 도보 15분 안에서 찾는다. 기준에 닿았거나 오후 2시 이후 섭취 비율이 50% 이상이면 `recommendationConditions: { tastes: ['DECAF'] }`를 준다. |
+| `CAN_DRINK_MORE` | 남은 여유량 이하 메뉴 후보(`recommended`, 추천 검색 재사용)와 남은 양을 넘어서 뺀 메뉴(`excluded[].reason`, 예: "더벤티 행신역점의 아메리카노 Large(168mg)은 남은 121mg을 넘어서 뺐어요."). 함량은 소수 첫째 자리까지 보여 주고, 뺀 메뉴는 올림해서 남은 양과 같아 보이지 않게 한다. 위치가 있으면 도보 15분 안에서 찾는다. 기준에 닿았거나 오후 2시 이후 섭취 비율이 50% 이상이면 `recommendationConditions: { tastes: ['DECAF'] }`를 준다. |
 | `WEEK_SUMMARY` | 최근 7일 기록일, 하루 평균, 기준 초과일 |
 | `TODAY_LOG` | 오늘 건수와 합계 |
 | `SYMPTOM` | 고정 전문가 상담 안내(다듬지 않음) |

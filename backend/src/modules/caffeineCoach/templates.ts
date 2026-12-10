@@ -1,3 +1,5 @@
+import type { AlertType } from './decide';
+import type { PeriodStats } from './report';
 import type { CaffeineSnapshot } from './snapshot';
 
 // AI를 쓰지 못하거나 검증에 실패했을 때 쓰는 문장입니다. 숫자는 모두 서버 계산값입니다.
@@ -32,6 +34,35 @@ export function weekSummaryText(s: CaffeineSnapshot): string {
   if (!recordedDays) return '최근 7일 동안 카페인 기록이 없어요.';
   const over = overLimitDays ? `기준 ${s.limitMg}mg을 넘은 날은 ${overLimitDays}일이에요.` : `기준 ${s.limitMg}mg을 넘은 날은 없어요.`;
   return `최근 7일 중 ${recordedDays}일 기록했고 하루 평균 ${averageMg}mg이에요. ${over}`;
+}
+
+const clock = (value: string) => {
+  const hour = Number(value.slice(0, 2)), minute = Number(value.slice(3, 5));
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 === 0 ? 12 : hour % 12}시${minute ? ` ${minute}분` : ''}`;
+};
+
+// 알림 제목·본문. 판단(decide)이 고른 유형과 서버 계산값으로 만듭니다(P1 발송부에서 사용).
+export function alertMessage(
+  type: AlertType, s: CaffeineSnapshot,
+  extra: { lateAlertTime?: string; report?: PeriodStats } = {},
+): { title: string; body: string } {
+  if (type === 'CAFFEINE_LIMIT') {
+    if (s.overMg > 0) return { title: `오늘 기준 ${s.limitMg}mg을 넘었어요`, body: `지금까지 ${s.todayMg}mg 마셨어요. 오늘은 카페인을 쉬거나 디카페인을 골라 보세요.` };
+    if (s.remainingMg === 0) return { title: `오늘 기준 ${s.limitMg}mg에 닿았어요`, body: `지금까지 ${s.todayMg}mg 마셨어요. 더 마신다면 디카페인을 추천해요.` };
+    return { title: '오늘 기준의 80%를 넘었어요', body: `지금까지 ${s.todayMg}mg, 기준 ${s.limitMg}mg까지 ${s.remainingMg}mg 남았어요.` };
+  }
+  if (type === 'CAFFEINE_LATE') {
+    const after = extra.lateAlertTime ? `${clock(extra.lateAlertTime)} 이후` : '설정한 시각 이후';
+    return { title: `${after} 카페인이에요`, body: '잠들기 전이라면 다음 잔은 디카페인을 고려해 보세요.' };
+  }
+  if (type === 'CAFFEINE_REPORT') {
+    const r = extra.report;
+    return {
+      title: '지난주 카페인 리포트가 도착했어요',
+      body: !r || !r.recordedDays ? '지난주에는 카페인 기록이 없어요.' : `하루 평균 ${r.averageMg}mg · 기준을 넘은 날 ${r.overLimitDays}일`,
+    };
+  }
+  return { title: '평소 커피를 마시는 시간이에요', body: '마신 음료가 있다면 기록해 두세요.' };
 }
 
 export function todayLogText(s: CaffeineSnapshot): string {

@@ -13,7 +13,7 @@ export type MidtermProposal = {
   proposal_id: string;
   suggested_constraints: MidtermConditions;
   proposal: { evidence: Record<string, string>; unresolved: string[] };
-  extraction_mode: 'mock' | 'gemini';
+  extraction_mode: 'mock' | 'claude';
 };
 export type MidtermResult = {
   status: 'RESULT' | 'QUESTION';

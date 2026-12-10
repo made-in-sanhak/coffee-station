@@ -6,7 +6,7 @@
     "dev": "node ../scripts/dev.cjs",
     "dev:mvp": "node scripts/start-mvp.cjs mock",
     "dev:mvp:db": "node scripts/start-mvp.cjs mysql-seed",
-    "dev:mvp:gemini": "node scripts/start-mvp.cjs mysql-seed gemini",
+    "dev:mvp:claude": "node scripts/start-mvp.cjs mysql-seed claude",
     "smoke:mvp": "node scripts/smoke-mvp.cjs",
     "check:payment": "npm run build && node scripts/check-payment.cjs",
     "payment:relay": "node scripts/payment-callback-relay.cjs",

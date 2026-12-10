@@ -1,54 +1,82 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { AppError } from './AppError';
+import { aiPolicy } from '../config/aiPolicy';
 import { env } from '../config/env';
 
-// 서버 공용 LLM 클라이언트(Claude). 실패하면 예외 대신 null을 돌려주고,
-// 호출하는 쪽은 null이면 템플릿 문장으로 대체합니다. 응답 값은 호출하는 쪽에서 다시 검증합니다.
+// 서버 공용 LLM 클라이언트(Claude). 응답 값은 호출하는 쪽에서 반드시 다시 검증합니다.
+// - extract: 실패하면 AppError(429 한도, 504 시간 초과, 502 그 밖, 503 설정 없음)를 던집니다.
+// - json: 실패하면 null을 돌려주고, 호출하는 쪽은 템플릿 문장으로 대체합니다.
 export type JsonSchema = Record<string, unknown>;
 export interface LlmJsonRequest {
   system: string;
   user: string;
   schema: JsonSchema;
   maxTokens?: number;
+  // 기본은 기존 추천 경로와 같은 시도 1번, aiPolicy.providerTimeoutMs(10초)입니다.
+  // 앱의 요청 제한(20초) 안에 (시도 수 × 시간)과 DB 조회가 들어가야 합니다.
+  timeoutMs?: number;
+  retries?: number;
 }
 
-// 앱의 요청 제한(20초) 안에 끝나도록, 시도당 8초 × (재시도 1회 포함) 2번까지만 기다립니다.
-const timeoutMs = 8_000;
 let client: Anthropic | null = null;
 
 function anthropic(): Anthropic | null {
   if (!env.anthropic.apiKey) return null;
-  client ??= new Anthropic({ apiKey: env.anthropic.apiKey, timeout: timeoutMs, maxRetries: 1 });
+  client ??= new Anthropic({ apiKey: env.anthropic.apiKey, timeout: aiPolicy.providerTimeoutMs, maxRetries: 0 });
   return client;
 }
 
-function failure(error: unknown) {
+function failure(error: unknown): AppError {
   // 키나 요청 본문은 남기지 않고, 상태 코드만 남깁니다.
   const status = error instanceof Anthropic.APIError ? String(error.status ?? 'network') : 'unknown';
   console.warn(`[llm] Claude 호출 실패 (${status})`);
+  if (error instanceof Anthropic.RateLimitError) return new AppError(429, 'AI 호출 한도에 도달했어요. 잠시 후 다시 시도해 주세요.');
+  if (error instanceof Anthropic.APIConnectionTimeoutError) return new AppError(504, 'AI 응답 시간이 초과되었어요.');
+  return new AppError(502, 'AI 응답을 받지 못했어요.');
 }
 
+// 구조화 출력 스키마는 모든 필드를 필수로 두므로, 값이 없는 근거(null)는 서버에서 지웁니다.
+export function withoutNulls(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value as Record<string, string>;
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null)) as Record<string, string>;
+}
+
+// 구조화 출력용: 값이 null이거나 주어진 타입인 필드
+export const nullable = (schema: JsonSchema): JsonSchema => ({ anyOf: [schema, { type: 'null' }] });
+
 export const llm = {
-  // 템플릿 대신 Claude를 쓸 수 있는지. 리포트의 model 컬럼에는 이 값을 저장합니다.
+  // 템플릿 대신 Claude를 쓸 수 있는지. 저장할 때는 이 모델명을 남깁니다.
   model(): string | null {
     return env.anthropic.apiKey ? env.anthropic.model : null;
   },
   // 테스트는 이 메서드를 바꿔 끼웁니다.
-  async json(request: LlmJsonRequest): Promise<unknown | null> {
+  async extract(request: LlmJsonRequest): Promise<unknown> {
     const api = anthropic();
-    if (!api) return null;
+    if (!api) throw new AppError(503, 'Claude 설정을 확인해 주세요.');
+    let response: Anthropic.Message;
     try {
-      const response = await api.messages.create({
+      response = await api.messages.create({
         model: env.anthropic.model,
         max_tokens: request.maxTokens ?? 2048,
         system: request.system,
         messages: [{ role: 'user', content: request.user }],
         output_config: { effort: 'low', format: { type: 'json_schema', schema: request.schema } },
-      });
-      if (response.stop_reason !== 'end_turn') return null;
-      const text = response.content.map(block => (block.type === 'text' ? block.text : '')).join('');
-      return JSON.parse(text);
+      }, { timeout: request.timeoutMs ?? aiPolicy.providerTimeoutMs, maxRetries: request.retries ?? 0 });
     } catch (error) {
-      failure(error);
+      throw failure(error);
+    }
+    if (response.stop_reason !== 'end_turn') throw new AppError(502, 'AI 응답을 확인할 수 없어요.');
+    const text = response.content.map(block => (block.type === 'text' ? block.text : '')).join('');
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new AppError(502, 'AI 응답을 확인할 수 없어요.');
+    }
+  },
+  async json(request: LlmJsonRequest): Promise<unknown | null> {
+    try {
+      return await llm.extract(request);
+    } catch {
       return null;
     }
   },

@@ -25,7 +25,7 @@ export const mockMidtermExtractor: MidtermExtractor = async message => {
   return {conditions:base,evidence:{},unresolved:['모의 추출은 등록된 두 예시만 지원합니다. 칩 입력을 사용하세요.']};
 };
 
-export async function prepareMidterm(message: unknown, extractor: MidtermExtractor = mockMidtermExtractor, mode: 'mock' | 'gemini' = 'mock') {
+export async function prepareMidterm(message: unknown, extractor: MidtermExtractor = mockMidtermExtractor, mode: 'mock' | 'claude' = 'mock') {
   if (typeof message !== 'string' || !message.trim() || message.length > 4000) { throw new AppError(422,'요청 문장을 확인하세요.'); }
   let p: Extracted;
   try {
@@ -47,7 +47,7 @@ export async function prepareMidterm(message: unknown, extractor: MidtermExtract
   const body = Buffer.from(JSON.stringify({purpose:'midterm-mock-v1',proposal:p,expires:Date.now()+aiPolicy.proposalTtlSeconds*1000})).toString('base64url');
   return {status:p.unresolved.length?'NEEDS_CLARIFICATION':'AWAITING_CONFIRMATION',
     proposal_id:`${body}.${sign(body).toString('base64url')}`,proposal:p,suggested_constraints:p.conditions,
-    extraction_mode:mode,llm_calls:mode === 'gemini' ? 1 : 0,expires_in_seconds:aiPolicy.proposalTtlSeconds};
+    extraction_mode:mode,llm_calls:mode === 'claude' ? 1 : 0,expires_in_seconds:aiPolicy.proposalTtlSeconds};
 }
 
 export function confirmMidterm(token: unknown, input: unknown): MidtermConditions {

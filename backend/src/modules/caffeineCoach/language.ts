@@ -10,6 +10,10 @@ export interface IntentResult {
   source: 'rules' | 'model';
 }
 
+// 대화 한 번에 Claude를 최대 두 번(의도 추출, 문장 다듬기) 부릅니다.
+// 시도당 4초, 재시도 1회라 두 호출을 합쳐도 16초 안에 끝나 앱의 20초 제한 안에 들어갑니다.
+export const coachCall = { timeoutMs: 4_000, retries: 1 } as const;
+
 // 증상 언급은 AI 판단과 관계없이 항상 고정 안내로 보냅니다.
 const symptom = /두근|심장|가슴|불면|잠이\s*안|잠을\s*못|못\s*자|어지러|메스꺼|구역질|손\s*떨|떨려|불안/;
 const rules: Array<[Intent, RegExp]> = [
@@ -47,6 +51,7 @@ OTHER: 그 밖의 모든 질문.
     user: message,
     schema: intentSchema,
     maxTokens: 1024,
+    ...coachCall,
   });
   if (!output || typeof output !== 'object') return fallback();
   const { intent, menuName } = output as Record<string, unknown>;
@@ -77,6 +82,7 @@ export async function polish(draft: string): Promise<{ text: string; model: stri
     user: draft,
     schema: textSchema,
     maxTokens: 1024,
+    ...coachCall,
   });
   const text = output && typeof output === 'object' ? (output as Record<string, unknown>).text : null;
   const expected = new Set(numbersIn(draft));

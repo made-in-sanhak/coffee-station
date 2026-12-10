@@ -17,7 +17,7 @@ export interface ProductProposal {
   conditions: ProductConditions;
   evidence: Record<string,string>;
   unresolved: string[];
-  extractionMode: 'mock' | 'gemini';
+  extractionMode: 'mock' | 'claude';
 }
 
 export function toProductConditions(request: RecommendationRequest): ProductConditions {

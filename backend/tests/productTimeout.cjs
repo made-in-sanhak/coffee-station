@@ -1,59 +1,40 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 process.env.NODE_ENV='test';
-process.env.EXTRACTION_MODE='gemini';
-process.env.GEMINI_API_KEY='test-key';
-process.env.GEMINI_MODEL='test-model';
+process.env.EXTRACTION_MODE='claude';
+process.env.ANTHROPIC_API_KEY='test-key';
 const {aiPolicy}=require('../dist/config/aiPolicy');
+const {AppError}=require('../dist/common/AppError');
+const {llm}=require('../dist/common/llm');
+const {coachCall}=require('../dist/modules/caffeineCoach/language');
 const {explainProducts}=require('../dist/modules/recommendations/productReasons');
-const {geminiProductExtractor,prepareProductChat}=require('../dist/modules/recommendations/productChat');
+const {claudeProductExtractor,prepareProductChat}=require('../dist/modules/recommendations/productChat');
 
 const base={mode:'rules',notice:'시연 가격',items:[{
   cafe:{id:'11',distance:100},matchedMenu:{id:'101',price:3000},
   reasons:['DB 시연 가격 3000원'],score:0,
 }]};
-
-// Drive the provider deadline without real waiting or external requests.
-function delayedProvider(t, delayBody) {
-  const controller=new AbortController();
-  t.mock.method(AbortSignal,'timeout',milliseconds=>{
-    assert.equal(milliseconds,10000);
-    return controller.signal;
-  });
-  let started;
-  const ready=new Promise(resolve=>{started=resolve;});
-  const waitForAbort=signal=>new Promise((_,reject)=>{
-    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
-    started();
-  });
-  return {
-    ready,
-    abort:()=>controller.abort(new DOMException('provider deadline','TimeoutError')),
-    request:async(_url,options)=>delayBody
-      ? {ok:true,json:()=>waitForAbort(options.signal)}
-      : waitForAbort(options.signal),
-  };
-}
+// 공용 클라이언트는 시간 초과를 504 AppError로 알립니다(실제 대기·외부 요청 없음).
+const timeout=()=>{throw new AppError(504,'AI 응답 시간이 초과되었어요.');};
 
 test('DB and AI timeout budget leaves room within the app request limit',()=>{
+  // 추천: 시도 1번(재시도 없음)
   assert.ok(3000 + 5000 + aiPolicy.providerTimeoutMs < 20000);
+  // 카페인 코치: 의도 추출과 문장 다듬기, 각각 재시도 1회
+  assert.ok(2 * coachCall.timeoutMs * (coachCall.retries + 1) + 3000 < 20000);
 });
 
-for (const delayBody of [false,true]) {
-  test(`reason timeout during ${delayBody?'body':'headers'} returns unchanged DB results`,async t=>{
-    const provider=delayedProvider(t,delayBody);
-    const pending=explainProducts(base,provider.request);
-    await provider.ready;
-    provider.abort();
-    assert.deepEqual(await pending,base);
-  });
+test('reason timeout returns unchanged DB results',async()=>{
+  const original=llm.extract;llm.extract=async()=>timeout();
+  try { assert.deepEqual(await explainProducts(base),base); } finally {llm.extract=original;}
+});
 
-  test(`extraction timeout during ${delayBody?'body':'headers'} reports a retryable error`,async t=>{
-    const provider=delayedProvider(t,delayBody);
-    const pending=prepareProductChat('1','디카페인',geminiProductExtractor(provider.request));
-    const rejected=assert.rejects(pending,error=>error.status===504 && error.message.includes('조건 칩'));
-    await provider.ready;
-    provider.abort();
-    await rejected;
-  });
-}
+test('extraction timeout reports a retryable error without retrying',async()=>{
+  const original=llm.extract;let calls=0;
+  llm.extract=async request=>{calls++;assert.equal(request.retries,undefined);return timeout();};
+  try {
+    await assert.rejects(prepareProductChat('1','디카페인',claudeProductExtractor()),
+      error=>error.status===504 && error.message.includes('조건 칩'));
+    assert.equal(calls,1);
+  } finally {llm.extract=original;}
+});

@@ -20,16 +20,23 @@ test('provider validation is 502 and does not mutate input',()=>{
  const p={...proposal(),sort_by:'distance',evidence:{sort_by:'가까운'}};
  const result=validateProposal(p,'가까운'); assert.equal(p.unresolved.length,0); assert.equal(result.unresolved.length,1);
 });
-test('injected provider success and errors without network',async()=>{
- const old=env.extractionMode; env.extractionMode='gemini';
- env.geminiApiKey='test-only'; env.geminiModel='test-model';
- const response=text=>async()=>new Response(JSON.stringify({candidates:[{content:{parts:[{text}]}}]}));
+test('injected Claude success and errors without network',async()=>{
+ const {llm}=require('../dist/common/llm');
+ const {AppError}=require('../dist/common/AppError');
+ const old=env.extractionMode, original=llm.extract; env.extractionMode='claude';
+ const respond=value=>{llm.extract=async()=>value;};
  try {
-  assert.deepEqual(await extract('',response(JSON.stringify(proposal()))),proposal());
-  for(const text of ['{',JSON.stringify({...proposal(),category:['COFFEE']}),JSON.stringify({...proposal(),category:'COFFEE',evidence:{category:'커피'}})])
-   await assert.rejects(extract('',response(text)),e=>e.status===502);
-  await assert.rejects(extract('',async()=>new Response('{}')),e=>e.status===502);
-  for(const status of [429,503]) await assert.rejects(extract('',async()=>new Response('{}',{status})),e=>e.status===(status===429?429:502));
-  await assert.rejects(extract('',async()=>{throw new DOMException('timeout','TimeoutError')}),e=>e.status===502);
- } finally {env.extractionMode=old;env.geminiApiKey='';env.geminiModel='';}
+  respond(proposal()); assert.deepEqual(await extract(''),proposal());
+  // 구조화 출력의 빈 근거(null)는 서버가 지운다
+  respond({...proposal(),evidence:{max_price_krw:null,category:null,sort_by:null}}); assert.deepEqual(await extract(''),proposal());
+  for(const value of ['{',{...proposal(),category:['COFFEE']},{...proposal(),category:'COFFEE',evidence:{category:'커피'}},null]) {
+   respond(value); await assert.rejects(extract(''),e=>e.status===502);
+  }
+  for(const status of [429,502,503,504]) {
+   llm.extract=async()=>{throw new AppError(status,'provider');};
+   await assert.rejects(extract(''),e=>e.status===(status===429?429:502));
+  }
+  llm.extract=async()=>{throw new Error('secret');};
+  await assert.rejects(extract(''),e=>e.status===502&&!e.message.includes('secret'));
+ } finally {env.extractionMode=old;llm.extract=original;}
 });

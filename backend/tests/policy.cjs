@@ -11,9 +11,16 @@ test('advertised TTL matches signed expiry and existing defaults',async()=>{
  assert.ok(data.expires>=before+p.expires_in_seconds*1000 && data.expires<=after+p.expires_in_seconds*1000);
  assert.deepEqual({...aiPolicy},{proposalTtlSeconds:600,providerTimeoutMs:10000,localRateWindowMs:60000,localRateRequests:10,localRateKeys:1000});
 });
+const loadEnv=change=>spawnSync(process.execPath,['-e',"console.log(require('./dist/config/env').env.extractionMode)"],{cwd:require('node:path').resolve(__dirname,'..'),encoding:'utf8',timeout:5000,env:{SystemRoot:process.env.SystemRoot,NODE_ENV:'test',...change}});
 test('invalid configuration fails during module startup',()=>{
- for(const change of [{EXTRACTION_MODE:'invalid'},{PORT:'0'},{EXTRACTION_MODE:'gemini'}]){
-  const r=spawnSync(process.execPath,['-e',"require('./dist/config/env')"],{cwd:require('node:path').resolve(__dirname,'..'),encoding:'utf8',timeout:5000,env:{SystemRoot:process.env.SystemRoot,NODE_ENV:'test',...change}});
-  assert.notEqual(r.status,0);assert.match(r.stderr,/Invalid setting|Gemini mode requires/);
+ for(const change of [{EXTRACTION_MODE:'invalid'},{PORT:'0'},{EXTRACTION_MODE:'claude'}]){
+  const r=loadEnv(change);
+  assert.notEqual(r.status,0);assert.match(r.stderr,/Invalid setting|Claude mode requires/);
  }
+});
+test('legacy EXTRACTION_MODE=gemini keeps the server running and warns',()=>{
+ let r=loadEnv({EXTRACTION_MODE:'gemini'});
+ assert.equal(r.status,0);assert.equal(r.stdout.trim(),'mock');assert.match(r.stderr,/EXTRACTION_MODE=gemini/);
+ r=loadEnv({EXTRACTION_MODE:'gemini',ANTHROPIC_API_KEY:'test-only'});
+ assert.equal(r.status,0);assert.equal(r.stdout.trim(),'claude');assert.equal(r.stderr.includes('test-only'),false);
 });

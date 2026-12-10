@@ -17,13 +17,20 @@ export function loadSettings(values: NodeJS.ProcessEnv) {
     return Number(value);
   };
   const nodeEnv = values.NODE_ENV ?? 'development';
-  const extractionMode = values.EXTRACTION_MODE ?? 'mock';
+  const anthropicKey = values.ANTHROPIC_API_KEY?.trim() ?? '';
+  let extractionMode = values.EXTRACTION_MODE ?? 'mock';
+  // AI 제공자가 Gemini에서 Claude로 바뀌었습니다. 예전 설정값 gemini는 키가 있으면 claude로,
+  // 없으면 서버가 멈추지 않도록 mock으로 바꾸고 알립니다.
+  if (extractionMode === 'gemini') {
+    extractionMode = anthropicKey ? 'claude' : 'mock';
+    console.warn(`EXTRACTION_MODE=gemini는 더 이상 쓰지 않습니다. ${extractionMode} 모드로 실행합니다. EXTRACTION_MODE=claude와 ANTHROPIC_API_KEY를 설정해 주세요.`);
+  }
   const catalogMode = values.MVP_CATALOG_MODE ?? 'mock';
   if (!['mock', 'mysql-seed'].includes(catalogMode)) { throw new Error('Invalid setting: MVP_CATALOG_MODE'); }
   if (!['development', 'test', 'production'].includes(nodeEnv)) { throw new Error('Invalid setting: NODE_ENV'); }
-  if (!['mock', 'gemini'].includes(extractionMode)) { throw new Error('Invalid setting: EXTRACTION_MODE'); }
-  if (extractionMode === 'gemini' && (!values.GEMINI_API_KEY?.trim() || !/^[a-zA-Z0-9._-]+$/.test(values.GEMINI_MODEL ?? ''))) {
-    throw new Error('Gemini mode requires GEMINI_API_KEY and a valid GEMINI_MODEL');
+  if (!['mock', 'claude'].includes(extractionMode)) { throw new Error('Invalid setting: EXTRACTION_MODE'); }
+  if (extractionMode === 'claude' && !anthropicKey) {
+    throw new Error('Claude mode requires ANTHROPIC_API_KEY');
   }
   const anthropicModel = values.ANTHROPIC_MODEL?.trim() || 'claude-haiku-5-5';
   if (!/^[a-z0-9.-]+$/.test(anthropicModel)) { throw new Error('Invalid setting: ANTHROPIC_MODEL'); }
@@ -46,12 +53,10 @@ export function loadSettings(values: NodeJS.ProcessEnv) {
       clientSecret: values.KAKAO_CLIENT_SECRET ?? '',
       redirectUri: values.KAKAO_REDIRECT_URI ?? '',
     },
-    extractionMode,
+    extractionMode: extractionMode as 'mock' | 'claude',
     catalogMode,
-    geminiApiKey: values.GEMINI_API_KEY ?? '',
-    geminiModel: values.GEMINI_MODEL ?? '',
-    // 서버에서만 씁니다. 키가 없으면 Claude를 부르지 않고 템플릿 문장으로 동작합니다.
-    anthropic: { apiKey: values.ANTHROPIC_API_KEY?.trim() ?? '', model: anthropicModel },
+    // 서버에서만 씁니다. 카페인 코치는 키가 없으면 Claude를 부르지 않고 템플릿 문장으로 동작합니다.
+    anthropic: { apiKey: anthropicKey, model: anthropicModel },
     reviewSummaryFile: values.MOCK_REVIEW_SUMMARY_FILE ?? path.resolve(__dirname, '../../artifacts/mock-review-summary.json'),
   };
 }

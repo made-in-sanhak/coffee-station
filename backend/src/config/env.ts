@@ -25,6 +25,8 @@ export function loadSettings(values: NodeJS.ProcessEnv) {
   if (extractionMode === 'gemini' && (!values.GEMINI_API_KEY?.trim() || !/^[a-zA-Z0-9._-]+$/.test(values.GEMINI_MODEL ?? ''))) {
     throw new Error('Gemini mode requires GEMINI_API_KEY and a valid GEMINI_MODEL');
   }
+  const anthropicModel = values.ANTHROPIC_MODEL?.trim() || 'claude-haiku-5-5';
+  if (!/^[a-z0-9.-]+$/.test(anthropicModel)) { throw new Error('Invalid setting: ANTHROPIC_MODEL'); }
   return {
     port: number('PORT', 8080, 65535),
     host: values.HOST ?? '0.0.0.0',
@@ -48,6 +50,8 @@ export function loadSettings(values: NodeJS.ProcessEnv) {
     catalogMode,
     geminiApiKey: values.GEMINI_API_KEY ?? '',
     geminiModel: values.GEMINI_MODEL ?? '',
+    // 서버에서만 씁니다. 키가 없으면 Claude를 부르지 않고 템플릿 문장으로 동작합니다.
+    anthropic: { apiKey: values.ANTHROPIC_API_KEY?.trim() ?? '', model: anthropicModel },
     reviewSummaryFile: values.MOCK_REVIEW_SUMMARY_FILE ?? path.resolve(__dirname, '../../artifacts/mock-review-summary.json'),
   };
 }

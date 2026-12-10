@@ -1,0 +1,126 @@
+import type { RowDataPacket } from 'mysql2/promise';
+import { pool } from '../../config/db';
+
+// 분석 단계. 최근 30일 섭취 기록에서 서버가 숫자를 계산합니다.
+// 기존 caffeine_intakes는 기록을 intake JSON에 저장하고 삭제하면 행을 지우므로, 남아 있는 행만 읽습니다.
+export interface IntakeRecord {
+  menuName: string;
+  quantity: number;
+  consumedAt: string;
+  totalCaffeineMg: number | null;
+}
+
+export interface CaffeineSnapshot {
+  date: string;
+  limitMg: number;
+  todayMg: number;
+  todayUnknownCount: number;
+  remainingMg: number;
+  overMg: number;
+  todayItems: IntakeRecord[];
+  periodDays: number;
+  recordedDays: number;
+  averageMg: number;
+  overLimitDays: number;
+  unknownCount: number;
+  // 일요일(0)부터 토요일(6)까지, 기록한 날의 평균
+  weekdayAverageMg: number[];
+  // 0~23시 시간대별 합계와, 그 시간대에 기록이 있던 날 수
+  hourlyMg: number[];
+  hourlyDays: number[];
+  // 함량을 아는 섭취량 중 오후 2시 이후 비율(0~1)
+  afternoonShare: number;
+  week: { recordedDays: number; averageMg: number; overLimitDays: number };
+}
+
+export const periodDays = 30;
+const hourMs = 3_600_000;
+
+// 한국은 서머타임이 없어 UTC+9로 계산합니다.
+export function kst(time: Date) {
+  const shifted = new Date(time.getTime() + 9 * hourMs);
+  return {
+    date: shifted.toISOString().slice(0, 10),
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+    weekday: shifted.getUTCDay(),
+  };
+}
+
+export function addDays(date: string, days: number) {
+  return new Date(Date.parse(date + 'T00:00:00Z') + days * 24 * hourMs).toISOString().slice(0, 10);
+}
+
+const weekdayOf = (date: string) => new Date(date + 'T00:00:00Z').getUTCDay();
+const average = (values: number[]) => (values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0);
+
+export function summarize(records: IntakeRecord[], now: Date, limitMg: number): CaffeineSnapshot {
+  const today = kst(now).date;
+  const first = addDays(today, -(periodDays - 1));
+  const weekStart = addDays(today, -6);
+  const days = new Map<string, number>();
+  const hourlyMg = Array<number>(24).fill(0);
+  const hourDays = Array.from({ length: 24 }, () => new Set<string>());
+  let unknownCount = 0, knownTotal = 0, afternoon = 0;
+  const todayItems: IntakeRecord[] = [];
+  for (const record of records) {
+    const time = new Date(record.consumedAt);
+    if (!Number.isFinite(time.getTime())) continue;
+    const { date, hour } = kst(time);
+    if (date < first || date > today) continue;
+    const mg = record.totalCaffeineMg;
+    days.set(date, (days.get(date) ?? 0) + (mg ?? 0));
+    hourDays[hour].add(date);
+    if (date === today) todayItems.push(record);
+    if (mg === null) { unknownCount++; continue; }
+    hourlyMg[hour] += mg;
+    knownTotal += mg;
+    if (hour >= 14) afternoon += mg;
+  }
+  const totals = [...days.entries()];
+  const todayMg = Math.round(days.get(today) ?? 0);
+  const weekTotals = totals.filter(([date]) => date >= weekStart).map(([, mg]) => mg);
+  todayItems.sort((a, b) => a.consumedAt.localeCompare(b.consumedAt));
+  return {
+    date: today,
+    limitMg,
+    todayMg,
+    todayUnknownCount: todayItems.filter(item => item.totalCaffeineMg === null).length,
+    remainingMg: Math.max(0, limitMg - todayMg),
+    overMg: Math.max(0, todayMg - limitMg),
+    todayItems,
+    periodDays,
+    recordedDays: totals.length,
+    averageMg: average(totals.map(([, mg]) => mg)),
+    overLimitDays: totals.filter(([, mg]) => Math.round(mg) > limitMg).length,
+    unknownCount,
+    weekdayAverageMg: [0, 1, 2, 3, 4, 5, 6].map(day =>
+      average(totals.filter(([date]) => weekdayOf(date) === day).map(([, mg]) => mg))),
+    hourlyMg: hourlyMg.map(Math.round),
+    hourlyDays: hourDays.map(set => set.size),
+    afternoonShare: knownTotal ? Math.round((afternoon / knownTotal) * 100) / 100 : 0,
+    week: {
+      recordedDays: weekTotals.length,
+      averageMg: average(weekTotals),
+      overLimitDays: weekTotals.filter(mg => Math.round(mg) > limitMg).length,
+    },
+  };
+}
+
+export async function buildSnapshot(userId: number, now: Date, limitMg: number): Promise<CaffeineSnapshot> {
+  const today = kst(now).date;
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    'SELECT intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on BETWEEN ? AND ?',
+    [userId, addDays(today, -(periodDays - 1)), today],
+  );
+  const records = rows.map(row => {
+    const intake = row.intake as Record<string, unknown>;
+    return {
+      menuName: String(intake.menuName ?? ''),
+      quantity: Number(intake.quantity ?? 1),
+      consumedAt: String(intake.consumedAt ?? ''),
+      totalCaffeineMg: typeof intake.totalCaffeineMg === 'number' ? intake.totalCaffeineMg : null,
+    };
+  });
+  return summarize(records, now, limitMg);
+}

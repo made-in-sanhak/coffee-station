@@ -1,0 +1,74 @@
+# 카페인 코치 · API 및 구현 기준
+
+섭취 기록([카페인 섭취 기록](caffeine-intake-api.md))을 바탕으로 오늘 남은 여유량을 알려 주고, 질문에 답하고, 알림을 판단하는 기능이다. 백엔드 모듈은 `backend/src/modules/caffeineCoach/`이다.
+
+**원칙**
+- 판단과 숫자는 서버 규칙이 정한다. AI(Claude)는 질문의 의도를 분류하고, 서버가 만든 문장을 다듬는 데만 쓴다.
+- AI가 다듬은 문장의 숫자가 서버 초안의 숫자와 하나라도 다르거나 빠지면, 또는 의학적 표현이 들어가면 초안(템플릿)을 쓴다.
+- AI 호출이 실패하거나 사용자별 한도를 넘거나 `ANTHROPIC_API_KEY`가 없으면 규칙과 템플릿으로 계속 동작한다.
+- 진단이나 의학적 조언은 하지 않는다. 두근거림·불면 같은 증상을 말하면 AI 판단과 관계없이 고정 문구로 전문가 상담을 안내한다.
+- 기준은 식약처 성인 하루 최대 권고량 400mg이고, 사용자가 300 또는 200으로 낮출 수 있다.
+
+## 1. 단계
+
+| 단계 | 파일 | 내용 |
+| --- | --- | --- |
+| 분석 | `snapshot.ts` | 최근 30일(한국 시간) 기록으로 오늘 합계, 남은 여유량, 기록한 날 평균, 기준 초과일, 요일·시간대별 값, 함량 미확인 건수, 최근 7일 요약을 계산한다. 함량을 모르는 기록은 0으로 세지 않고 따로 센다. |
+| 판단 | `decide.ts` | DB·현재 시각에 의존하지 않는 순수 함수. 아래 알림 규칙과 걸러내기를 적용한다. |
+| 문장화·검증 | `language.ts`, `numbers.ts`, `templates.ts` | 의도 추출, 문장 다듬기, 숫자 검증, 템플릿 |
+| 대화·조언 | `coach.ts` | 조언, 대화, 메뉴 후보, 대화 저장 |
+| 설정 | `settings.ts` | 설정 조회·부분 변경. 행이 없으면 기본값 |
+
+### 알림 판단 규칙(`decide`)
+
+| 유형 | 조건 | `dedupe_key` |
+| --- | --- | --- |
+| `CAFFEINE_LIMIT` | 오늘 합계가 내 기준의 80% 이상 | `LIMIT:YYYY-MM-DD` |
+| `CAFFEINE_LATE` | 방금 저장한 기록의 섭취 시각이 설정 시각(기본 17:00) 이후 | `LATE:YYYY-MM-DD` |
+| `CAFFEINE_REPORT` | 스케줄 실행 중 월요일 09시 | `REPORT:W:YYYY-MM-DD` |
+| `CAFFEINE_LOG` | 스케줄 실행 중, 최근 30일 중 4일 이상 기록한 시간대인데 오늘 그 시간대 기록이 없음(기본 꺼짐) | `LOG:YYYY-MM-DD:HH` |
+
+걸러내기: 방해 금지 시간(기본 22:00~08:00, 시작=끝이면 사용 안 함), 하루 최대 알림 수(기본 3), 꺼진 유형, 이미 만든 `dedupe_key`, "그만 받기"한 유형, 최근 7일 3번 이상 무시한 유형(리포트 제외). 우선순위는 LIMIT > LATE > REPORT > LOG이다.
+
+> P0에서는 판단 함수와 테스트까지 구현했다. 알림 저장·푸시 발송(P1)과 리포트 생성(P2)은 다음 단계에서 이 함수를 호출한다.
+
+## 2. API
+
+모든 경로는 로그인이 필요하고 본인 데이터만 읽고 쓴다. 응답 형식은 공통 `{ success, data, message }`이다.
+
+| Method | 경로 | 요청 → 응답 `data` |
+| --- | --- | --- |
+| GET | `/api/caffeine/coach/advice` | → `{ date, todayMg, limitMg, remainingMg, overMg, unknownCount, advice }` (대화 화면 상단 바). AI를 부르지 않는다. |
+| POST | `/api/caffeine/coach/chat` | `{ message(1~200자), lat?, lng? }` → `{ intent, reply, model, today, menus: { recommended, excluded, notice }, recommendationConditions }` |
+| GET | `/api/caffeine/coach/messages` | → 최근 대화 30개(오래된 순) `[{ id, role: USER/COACH, content, context, createdAt }]` |
+| GET | `/api/caffeine/coach/settings` | → `CoachSettings` (행이 없으면 기본값) |
+| PATCH | `/api/caffeine/coach/settings` | 바꿀 필드만 → 합친 `CoachSettings` |
+
+`CoachSettings`: `dailyLimitMg`(200/300/400만), `remainingAlert`, `lateAlert`, `lateAlertTime`(HH:MM), `logHelper`, `weeklyReport`, `quietStart`, `quietEnd`(HH:MM), `maxAlertsPerDay`(0~10).
+기획안의 `PUT`은 앱의 공용 API 도우미에 맞춰 부분 변경 `PATCH`로 바꿨다.
+
+### 대화 의도
+
+| intent | 응답 |
+| --- | --- |
+| `CAN_DRINK_MORE` | 남은 여유량 이하 메뉴 후보(`recommended`, 추천 검색 재사용)와 남은 양을 넘어서 뺀 메뉴(`excluded[].reason`, 예: "아메리카노 Large(200mg)은 남은 50mg을 넘어서 뺐어요."). 위치가 있으면 도보 15분 안에서 찾는다. 기준에 닿았거나 오후 2시 이후 섭취 비율이 50% 이상이면 `recommendationConditions: { tastes: ['DECAF'] }`를 준다. |
+| `WEEK_SUMMARY` | 최근 7일 기록일, 하루 평균, 기준 초과일 |
+| `TODAY_LOG` | 오늘 건수와 합계 |
+| `SYMPTOM` | 고정 전문가 상담 안내(다듬지 않음) |
+| `OTHER` | "카페인 관련 질문만 도와드려요" 고정 안내 |
+
+`model`은 AI가 다듬은 문장을 썼을 때 모델명, 템플릿이면 `null`이다. 대화는 `caffeine_coach_messages`에 USER/COACH로 저장하고, COACH 행의 `context`에 의도, 오늘 합계·기준·여유량, 추천 `priceIds`를 남긴다.
+
+### 오류
+
+잘못된 입력 400, 미로그인 401, DB 장애 503. 메뉴 후보를 불러오지 못하면(카탈로그 모드가 `mysql-seed`가 아니거나 조회 실패) 대화는 성공하고 `menus.notice`로 알린다. AI 한도 초과는 오류가 아니라 템플릿 응답으로 처리한다.
+
+## 3. AI 설정과 한도
+
+- `ANTHROPIC_API_KEY`(서버 전용), `ANTHROPIC_MODEL`(기본 `claude-haiku-5-5`). 키는 앱 번들, 응답, 로그에 넣지 않는다.
+- 공용 클라이언트 `backend/src/common/llm.ts`: 시도당 8초, 재시도 1회, 실패 시 `null`, JSON 스키마 구조화 출력.
+- 사용자별 한도(AI_COACH): 추천과 같은 `MysqlQuotaStore`에 `coach:{userId}` 키로 분 5회, 하루 30회, 동시 1회. 대화 1번이 1회다(의도 추출과 문장 다듬기 포함).
+
+## 4. DB
+
+`backend/sql/migrations/012_caffeine_coach.sql`이 `caffeine_coach_settings`, `caffeine_coach_messages`, `caffeine_reports`, `notifications`, `push_tokens`를 추가한다(ERD 정의 기준). 기존 `caffeine_intakes`(JSON 저장 구조)는 바꾸지 않는다.

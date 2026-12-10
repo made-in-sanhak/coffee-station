@@ -1,0 +1,293 @@
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const { once } = require('node:events');
+const { test } = require('node:test');
+
+process.env.NODE_ENV = 'test';
+process.env.MVP_CATALOG_MODE = 'mysql-seed';
+process.env.ANTHROPIC_API_KEY = 'fixture-key';
+process.env.ANTHROPIC_MODEL = 'claude-haiku-5-5';
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
+const { app } = require('../dist/app');
+const { pool } = require('../dist/config/db');
+const { llm } = require('../dist/common/llm');
+const { signAccessToken } = require('../dist/modules/auth/tokens');
+const { userStore } = require('../dist/modules/auth/userStore');
+const { decide } = require('../dist/modules/caffeineCoach/decide');
+const { summarize } = require('../dist/modules/caffeineCoach/snapshot');
+const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffeineCoach/settings');
+const { extractIntent, polish, ruleIntent } = require('../dist/modules/caffeineCoach/language');
+const { onlyKnownNumbers, numbersIn } = require('../dist/modules/caffeineCoach/numbers');
+const { otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
+
+// 2026-12-07은 월요일입니다. 한국 시간 17:30 = UTC 08:30
+const monday = (time) => new Date(`2026-12-07T${time}:00+09:00`);
+const intake = (time, mg, day = '2026-12-07') => ({
+  menuName: '아메리카노', quantity: 1, consumedAt: `${day}T${time}:00+09:00`, totalCaffeineMg: mg,
+});
+const noHistory = { sentToday: 0, sentKeys: [], mutedTypes: [], recentDismissals: {} };
+const settings = { ...defaultSettings };
+
+test('decide: 월요일 17:30, 합계 330mg / 기준 400이면 LIMIT 1건', () => {
+  const now = monday('17:30');
+  const snapshot = summarize([intake('09:00', 180), intake('16:50', 150)], now, 400);
+  assert.equal(snapshot.todayMg, 330);
+  const alerts = decide(snapshot, settings, noHistory, now, { kind: 'INTAKE', consumedAt: intake('16:50', 150).consumedAt });
+  assert.deepEqual(alerts, [{ type: 'CAFFEINE_LIMIT', dedupeKey: 'LIMIT:2026-12-07' }]);
+});
+
+test('decide: 방해 금지 시간이면 0건, 오늘 이미 3건 보냈으면 0건', () => {
+  const late = monday('22:30');
+  const snapshot = summarize([intake('09:00', 380)], late, 400);
+  const trigger = { kind: 'INTAKE', consumedAt: intake('22:20', 0).consumedAt };
+  assert.deepEqual(decide(snapshot, settings, noHistory, late, trigger), []);
+  const now = monday('17:30');
+  const busy = summarize([intake('09:00', 380)], now, 400);
+  assert.deepEqual(decide(busy, settings, { ...noHistory, sentToday: 3 }, now, { kind: 'SCHEDULE' }), []);
+  // 방해 금지를 끄면(시작=끝) 같은 시각에도 보냅니다.
+  const off = { ...settings, quietStart: '00:00', quietEnd: '00:00' };
+  assert.equal(decide(snapshot, off, noHistory, late, trigger).length, 2);
+});
+
+test('decide: 늦은 시간 기록, 그만 받기, 무시 누적, 주간 리포트, 기록 도우미', () => {
+  const now = monday('17:30');
+  const snapshot = summarize([intake('17:20', 100)], now, 400);
+  const lateTrigger = { kind: 'INTAKE', consumedAt: intake('17:20', 100).consumedAt };
+  assert.deepEqual(decide(snapshot, settings, noHistory, now, lateTrigger).map(a => a.type), ['CAFFEINE_LATE']);
+  assert.deepEqual(decide(snapshot, settings, { ...noHistory, mutedTypes: ['CAFFEINE_LATE'] }, now, lateTrigger), []);
+  assert.deepEqual(decide(snapshot, settings, { ...noHistory, recentDismissals: { CAFFEINE_LATE: 3 } }, now, lateTrigger), []);
+  assert.deepEqual(decide(snapshot, settings, { ...noHistory, sentKeys: ['LATE:2026-12-07'] }, now, lateTrigger), []);
+  // 300mg 기준이면 240mg부터 LIMIT
+  const strict = summarize([intake('10:00', 250)], now, 300);
+  assert.deepEqual(decide(strict, { ...settings, dailyLimitMg: 300 }, noHistory, now, { kind: 'SCHEDULE' }).map(a => a.type), ['CAFFEINE_LIMIT']);
+
+  const nine = monday('09:00');
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+  const habit = summarize(days.map(day => intake('09:10', 150, day)), nine, 400);
+  const helper = { ...settings, logHelper: true };
+  assert.deepEqual(decide(habit, helper, noHistory, nine, { kind: 'SCHEDULE' }), [
+    { type: 'CAFFEINE_REPORT', dedupeKey: 'REPORT:W:2026-12-07' },
+    { type: 'CAFFEINE_LOG', dedupeKey: 'LOG:2026-12-07:09' },
+  ]);
+  // 리포트는 무시가 쌓여도 보냅니다. 기록 도우미는 기본값이 꺼짐입니다.
+  assert.deepEqual(decide(habit, settings, { ...noHistory, recentDismissals: { CAFFEINE_REPORT: 9 } }, nine, { kind: 'SCHEDULE' })
+    .map(a => a.type), ['CAFFEINE_REPORT']);
+});
+
+test('summarize: 미확인 함량은 0으로 세지 않고 따로 세며, 30일 밖과 미래 기록은 뺍니다', () => {
+  const now = monday('20:00');
+  const snapshot = summarize([
+    intake('09:00', 200), intake('15:00', null), intake('15:30', 250),
+    intake('10:00', 450, '2026-12-01'), intake('10:00', 999, '2026-11-01'), intake('10:00', 999, '2026-12-08'),
+  ], now, 400);
+  assert.equal(snapshot.todayMg, 450);
+  assert.equal(snapshot.todayUnknownCount, 1);
+  assert.equal(snapshot.unknownCount, 1);
+  assert.equal(snapshot.remainingMg, 0);
+  assert.equal(snapshot.overMg, 50);
+  assert.equal(snapshot.recordedDays, 2);
+  assert.equal(snapshot.overLimitDays, 2);
+  assert.equal(snapshot.averageMg, 450);
+  assert.deepEqual(snapshot.week, { recordedDays: 2, averageMg: 450, overLimitDays: 2 });
+  assert.equal(snapshot.weekdayAverageMg[1], 450);
+  assert.equal(snapshot.hourlyMg[15], 250);
+  assert.equal(snapshot.afternoonShare, 0.28);
+});
+
+test('숫자 검증: 서버에 없는 숫자가 있으면 템플릿을 씁니다', async () => {
+  assert.deepEqual(numbersIn('오늘 1,200mg, 0.5잔'), [1200, 0.5]);
+  assert.equal(onlyKnownNumbers('오늘 330mg 남은 70mg', [330, 70, 400]), true);
+  assert.equal(onlyKnownNumbers('오늘 330mg 남은 80mg', [330, 70, 400]), false);
+  const draft = '오늘 330mg 마셨어요. 기준 400mg까지 70mg 남았어요.';
+  const original = llm.json;
+  try {
+    llm.json = async () => ({ text: '오늘 330mg이에요! 400mg까지 80mg 남았어요.' });
+    assert.deepEqual(await polish(draft), { text: draft, model: null });
+    llm.json = async () => ({ text: '오늘 330mg 드셨네요. 기준 400mg까지 70mg 여유가 있어요.' });
+    assert.deepEqual(await polish(draft), { text: '오늘 330mg 드셨네요. 기준 400mg까지 70mg 여유가 있어요.', model: 'claude-haiku-5-5' });
+    // 숫자를 빠뜨리거나 의학적 표현을 쓰면 템플릿
+    llm.json = async () => ({ text: '오늘 330mg 드셨네요. 기준까지 여유가 있어요.' });
+    assert.equal((await polish(draft)).text, draft);
+    llm.json = async () => ({ text: '오늘 330mg, 400mg까지 70mg 남았으니 치료가 필요해요.' });
+    assert.equal((await polish(draft)).text, draft);
+    llm.json = async () => null;
+    assert.deepEqual(await polish(draft), { text: draft, model: null });
+  } finally {
+    llm.json = original;
+  }
+});
+
+test('의도: 증상은 AI와 관계없이 SYMPTOM, AI가 잘못 답하면 규칙으로 처리', async () => {
+  assert.equal(ruleIntent('지금 한 잔 더 마셔도 돼?'), 'CAN_DRINK_MORE');
+  assert.equal(ruleIntent('이번 주 어땠어?'), 'WEEK_SUMMARY');
+  assert.equal(ruleIntent('오늘 기록 보기'), 'TODAY_LOG');
+  assert.equal(ruleIntent('밤에 잠이 안 와요'), 'SYMPTOM');
+  assert.equal(ruleIntent('날씨 어때?'), 'OTHER');
+  const original = llm.json;
+  try {
+    let called = 0;
+    llm.json = async () => { called++; return { intent: 'OTHER', menuName: '' }; };
+    assert.equal((await extractIntent('커피 마시고 가슴이 두근거려요')).intent, 'SYMPTOM');
+    assert.equal(called, 0);
+    llm.json = async () => ({ intent: 'MAKE_ORDER', menuName: '' });
+    assert.deepEqual(await extractIntent('이번 주 어땠어?'), { intent: 'WEEK_SUMMARY', slots: { menuName: null }, source: 'rules' });
+    llm.json = async () => ({ intent: 'CAN_DRINK_MORE', menuName: '바닐라라떼' });
+    assert.deepEqual(await extractIntent('라떼 한 잔 더 괜찮을까'), { intent: 'CAN_DRINK_MORE', slots: { menuName: null }, source: 'model' });
+  } finally {
+    llm.json = original;
+  }
+});
+
+test('설정 값 검증: 하루 기준은 200/300/400만 허용', () => {
+  assert.deepEqual(parseSettingsPatch({ dailyLimitMg: 300, logHelper: true }), { dailyLimitMg: 300, logHelper: true });
+  for (const bad of [{ dailyLimitMg: 250 }, {}, { quietStart: '24:00' }, { extra: 1 }, { lateAlert: 'yes' }, { maxAlertsPerDay: 11 }]) {
+    assert.throws(() => parseSettingsPatch(bad), /코치 설정/);
+  }
+});
+
+test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유·증상·AI 실패 시 템플릿), 계정 분리', async () => {
+  const fetch = global.fetch;
+  const now = Date.now();
+  // 자정 직후에 돌려도 같은 날이 되도록 몇 초 전으로 둡니다.
+  const at = (secondsAgo) => new Date(now - secondsAgo * 1000).toISOString();
+  const intakes = new Map([
+    [7, [{ menuName: '아메리카노', quantity: 1, consumedAt: at(3), totalCaffeineMg: 150 },
+      { menuName: '라떼', quantity: 1, consumedAt: at(2), totalCaffeineMg: 100 },
+      { menuName: '편의점 커피', quantity: 1, consumedAt: at(1), totalCaffeineMg: null }]],
+    [8, []],
+  ]);
+  const settingsRows = new Map();
+  const messages = [];
+  const menuRow = (priceId, name, size, mg) => ({
+    cafe_id: priceId, cafe_name: '행신 카페', address: '고양시', latitude: 37.6, longitude: 126.8, rating_avg: 4.5,
+    review_count: 3, has_drive_thru: 0, price_id: priceId, menu_name: name, category: 'COFFEE', size,
+    option_name: 'ICE', caffeine_mg: mg, price: 2000, source: 'DEMO', price_scope: 'STORE', owner_verified: 0, checked_at: null,
+  });
+  const searches = [];
+  const execute = async (sql, params) => {
+    if (sql.includes('FOR UPDATE') || sql.includes('recommendation_quota')) return [[]];
+    if (sql.startsWith('SELECT intake FROM caffeine_intakes')) {
+      return [(intakes.get(params[0]) ?? []).map(item => ({ intake: item }))];
+    }
+    if (sql.startsWith('SELECT daily_limit_mg')) {
+      const row = settingsRows.get(params[0]);
+      return [row ? [row] : []];
+    }
+    if (sql.startsWith('INSERT INTO caffeine_coach_settings')) {
+      const [userId, limit, remaining, late, lateTime, log, weekly, quietStart, quietEnd, max] = params;
+      settingsRows.set(userId, {
+        daily_limit_mg: limit, remaining_alert: remaining, late_alert: late, late_alert_time: lateTime,
+        log_helper: log, weekly_report: weekly, quiet_start: quietStart, quiet_end: quietEnd, max_alerts_per_day: max,
+      });
+      return [[]];
+    }
+    if (sql.startsWith('INSERT INTO caffeine_coach_messages')) {
+      messages.push({ id: String(messages.length + 1), userId: params[0], role: params[1], content: params[2],
+        context: params[3] && JSON.parse(params[3]), created_at: Math.floor(now / 1000) });
+      return [[]];
+    }
+    if (sql.includes('FROM caffeine_coach_messages')) {
+      return [messages.filter(m => m.userId === params[0]).reverse()];
+    }
+    throw new Error(sql);
+  };
+  const connection = {
+    execute,
+    query: async () => [[{ now_ms: now }]],
+    beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release() {},
+  };
+  pool.getConnection = async () => connection;
+  pool.execute = execute;
+  const catalog = [menuRow('11', '아메리카노', 'Regular', 150), menuRow('12', '아메리카노', 'Large', 200)];
+  pool.query = async ({ sql }, params) => {
+    searches.push(params);
+    const bound = params.at(-1);
+    if (sql.includes('BETWEEN 0 AND ?')) return [catalog.filter(row => row.caffeine_mg <= bound)];
+    if (sql.includes('> ?')) return [catalog.filter(row => row.caffeine_mg > bound)];
+    throw new Error(sql);
+  };
+  userStore.authenticate = async claims => ({ id: claims.userId, role: 'USER' });
+  const original = llm.json;
+  let llmCalls = 0;
+  llm.json = async () => { llmCalls++; throw new Error('AI should not be called here'); };
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const base = `http://127.0.0.1:${server.address().port}/api/caffeine/coach`;
+    const call = async (path, method = 'GET', body, userId = 7) => {
+      const response = await fetch(base + path, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(userId && { Authorization: `Bearer ${signAccessToken({
+            userId, role: 'USER', sessionId: '11111111-1111-4111-8111-111111111111',
+          })}` }),
+        },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    assert.equal((await call('/advice', 'GET', undefined, null)).status, 401);
+
+    const initial = await call('/settings');
+    assert.deepEqual(initial.body.data, defaultSettings);
+    assert.equal((await call('/settings', 'PATCH', { dailyLimitMg: 250 })).status, 400);
+    const saved = await call('/settings', 'PATCH', { dailyLimitMg: 300, quietStart: '23:00' });
+    assert.equal(saved.body.data.dailyLimitMg, 300);
+    assert.equal((await call('/settings')).body.data.quietStart, '23:00');
+    assert.equal((await call('/settings', 'GET', undefined, 8)).body.data.dailyLimitMg, 400);
+
+    const advice = (await call('/advice')).body.data;
+    assert.equal(advice.todayMg, 250);
+    assert.equal(advice.limitMg, 300);
+    assert.equal(advice.remainingMg, 50);
+    assert.equal(advice.unknownCount, 1);
+    assert.match(advice.advice, /250mg.*300mg.*50mg.*1건/);
+
+    // AI가 실패하면(null) 규칙과 템플릿으로 답합니다.
+    llm.json = async () => { llmCalls++; return null; };
+    const answer = (await call('/chat', 'POST', { message: '지금 한 잔 더 마셔도 돼?', lat: 37.6, lng: 126.8 })).body.data;
+    assert.equal(answer.intent, 'CAN_DRINK_MORE');
+    assert.equal(answer.model, null);
+    assert.equal(answer.today.remainingMg, 50);
+    assert.deepEqual(searches.map(params => params.at(-1)), [50, 50]);
+    assert.equal(answer.menus.recommended.length, 0);
+    assert.equal(answer.menus.excluded.length, 2);
+    assert.match(answer.menus.excluded[0].reason, /아메리카노 Regular\(150mg\)은 남은 50mg을 넘어서 뺐어요/);
+    assert.match(answer.reply, /250mg.*300mg.*50mg.*찾지 못했어요/);
+    assert.ok(llmCalls >= 1);
+
+    // AI가 숫자를 바꾸면 템플릿, 그대로 두면 다듬은 문장을 씁니다.
+    settingsRows.delete(7);
+    llm.json = async request => request.schema.properties.intent
+      ? { intent: 'CAN_DRINK_MORE', menuName: '' }
+      : { text: '오늘 250mg 드셨고 400mg 기준까지 150mg 남았어요. 아메리카노 Regular(150mg)까지 괜찮아요.' };
+    const polished = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
+    assert.equal(polished.model, 'claude-haiku-5-5');
+    assert.equal(polished.menus.recommended[0].priceId, '11');
+    assert.match(polished.reply, /드셨고/);
+    llm.json = async request => request.schema.properties.intent
+      ? { intent: 'CAN_DRINK_MORE', menuName: '' } : { text: '오늘 250mg, 기준까지 200mg 남았어요.' };
+    const checked = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
+    assert.equal(checked.model, null);
+    assert.match(checked.reply, /^오늘 250mg 마셨고 기준 400mg까지 150mg 남았어요/);
+
+    const symptom = (await call('/chat', 'POST', { message: '커피 마시고 잠이 안 와요' })).body.data;
+    assert.equal(symptom.intent, 'SYMPTOM');
+    assert.equal(symptom.reply, symptomReply);
+    llm.json = async () => ({ intent: 'OTHER', menuName: '' });
+    assert.equal((await call('/chat', 'POST', { message: '주식 추천해 줘' })).body.data.reply, otherReply);
+    assert.equal((await call('/chat', 'POST', { message: '' })).status, 400);
+    assert.equal((await call('/chat', 'POST', { message: '안녕', lat: 37.6 })).status, 400);
+
+    const history = (await call('/messages')).body.data;
+    assert.equal(history.length, 10);
+    assert.deepEqual(history.slice(0, 2).map(m => m.role), ['USER', 'COACH']);
+    assert.equal(history[1].context.remainingMg, 50);
+    assert.equal((await call('/messages', 'GET', undefined, 8)).body.data.length, 0);
+  } finally {
+    llm.json = original;
+    server.close();
+    global.fetch = fetch;
+  }
+});

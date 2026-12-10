@@ -1,4 +1,4 @@
-# 배포용: backend 만 실행합니다. (실시간 AI 추천은 Express 에서 Gemini 를 직접 호출)
+# 배포용: backend 만 실행합니다. (실시간 AI 추천은 Express 에서 Claude 를 호출)
 # DB는 AWS RDS(MySQL)를 사용하고 .env 의 DB_HOST 를 RDS 주소로 지정합니다.
 # ALB 뒤 EC2 2대에 같은 이미지·같은 .env 로 실행합니다. (JWT_SECRET 이 다르면 토큰 검증 실패)
 services:

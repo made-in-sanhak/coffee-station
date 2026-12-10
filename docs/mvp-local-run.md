@@ -17,11 +17,11 @@ npm run dev:mvp:db
 ```
 
 두 명령 모두 자연어 추출은 mock으로 고정하여 외부 AI 호출을 하지 않습니다.
-AI 추천 탭에서 실제 Gemini 조건 추출을 확인할 때는 기존 서버를 종료하고
-`npm run dev:mvp:gemini`로 실행합니다. 루트 로컬 `.env`에
-`GEMINI_API_KEY`, `GEMINI_MODEL`, MySQL 접속 설정이 필요합니다.
-일반 추천 탭을 테스트하려면 카카오로 로그인합니다. Gemini 사용 시 MySQL에 추천 호출 제한 테이블(`001_recommendation_quota.sql`)이 적용되어 있어야 합니다.
-탭에서 자연어를 입력하면 `/api/recommendations/chat/prepare`가 Gemini로 조건을 추출합니다.
+AI 추천 탭에서 실제 Claude 조건 추출을 확인할 때는 기존 서버를 종료하고
+`npm run dev:mvp:claude`로 실행합니다. 루트 로컬 `.env`에
+`ANTHROPIC_API_KEY`(모델은 `ANTHROPIC_MODEL`, 기본 `claude-haiku-5-5`), MySQL 접속 설정이 필요합니다.
+일반 추천 탭을 테스트하려면 카카오로 로그인합니다. Claude 사용 시 MySQL에 추천 호출 제한 테이블(`001_recommendation_quota.sql`)이 적용되어 있어야 합니다.
+탭에서 자연어를 입력하면 `/api/recommendations/chat/prepare`가 Claude로 조건을 추출합니다.
 조건 확인과 칩 검색은 MySQL로 후보를 조회합니다.
 
 DB 모드는 루트 .env의 DB_*를 사용하며 데이터 생성·수정·초기화를 하지 않습니다.
@@ -59,7 +59,7 @@ USB 실기기는 `adb reverse tcp:8080 tcp:8080` 후 개발 앱 설정에서
 가격 카드에는 매장·메뉴·온도·원문 사이즈·가격·이유·데이터 모드를 표시합니다.
 DB 가격은 시연 자료이며 현재 판매 가격이나 검증된 확인일로 주장하지 않습니다.
 자연어 mock은 위 두 문장만 지원합니다. 분당 제한(10회)에 걸리면 기다려야 합니다.
-실제 Gemini는 별도 품질/비용 검증 과제로 남깁니다.
+실제 Claude는 별도 품질/비용 검증 과제로 남깁니다.
 
 ## 실제 검증
 

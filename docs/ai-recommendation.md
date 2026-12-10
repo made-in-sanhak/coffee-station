@@ -1,6 +1,6 @@
 # 실시간 추천 — Express
 
-발표용 정확한 메뉴/온도/사이즈 조건은 별도 `/api/recommendations/mvp/search·prepare·confirm` 경로를 사용한다. [MVP 계약](midterm-recommendation-contract.md)을 따른다. 기존 category 기반 API와 DTO가 다르며 프런트 통합 전이다. MVP prepare도 EXTRACTION_MODE에 따라 mock/Gemini를 선택하고 나머지 검색은 현재 모의 데이터다. 실제 API 추가 호출은 사용자 확인 후 진행한다.
+발표용 정확한 메뉴/온도/사이즈 조건은 별도 `/api/recommendations/mvp/search·prepare·confirm` 경로를 사용한다. [MVP 계약](midterm-recommendation-contract.md)을 따른다. 기존 category 기반 API와 DTO가 다르며 프런트 통합 전이다. MVP prepare도 EXTRACTION_MODE에 따라 mock/Claude를 선택하고 나머지 검색은 현재 모의 데이터다. 실제 API 추가 호출은 사용자 확인 후 진행한다.
 
 기준: 2026-11-10 현재 코드. 팀 화면·인증 계약은 아직 합의 전이다. 앱의 실시간 요청은 [Express 라우터](../backend/src/modules/recommendations/router.ts)가 처리한다. Python HTTP 서버는 없다.
 
@@ -10,7 +10,7 @@
 
 | 경로 | 입력 | 현재 처리 |
 |---|---|---|
-| `POST /api/recommendations/prepare` | `message`(1~4000 UTF-16 코드 단위), 선택적 `location:{latitude,longitude}` | 모의 또는 Gemini 추출 결과를 근거·미해결 조건과 함께 제안. `proposal_id`, `suggested_constraints`, 600초 만료 반환 |
+| `POST /api/recommendations/prepare` | `message`(1~4000 UTF-16 코드 단위), 선택적 `location:{latitude,longitude}` | 모의 또는 Claude 추출 결과를 근거·미해결 조건과 함께 제안. `proposal_id`, `suggested_constraints`, 600초 만료 반환 |
 | `POST /api/recommendations/confirm` | `proposal_id`, `confirmed:true`, `constraints` | 제안 서명·만료·미해결 여부를 검사하고 확정 조건 검색. 수정 조건 자체는 원 제안과 비교되지 않음 |
 | `POST /api/recommendations/` | `constraints` | 구조화 조건 직접 검색. 현재 개발 경로이며 인증 정책 확정 전 |
 | `GET /api/cafes/:cafeId/review-summary` | 모의 매장 `990001` | [Python 모의 파일](ai-review-analysis.md)을 읽어 검증 후 반환. 운영에서는 503 |
@@ -23,13 +23,13 @@
 
 ## 모의 검증
 
-`backend` 디렉터리에서 `npm run build` 후 `node --test tests/recommendations.cjs`를 실행한다. 테스트가 임시 리뷰 파일을 만들고 정리하므로 Python 선행 작업은 필요 없다. 모의 추출은 등록된 예시 문장만 지원하며 실제 Gemini 품질 검증이 아니다. Gemini 모드에는 키와 모델 설정이 필요하지만 실제 API 평가는 별도 승인된 작업에서 수행한다.
+`backend` 디렉터리에서 `npm run build` 후 `node --test tests/recommendations.cjs`를 실행한다. 테스트가 임시 리뷰 파일을 만들고 정리하므로 Python 선행 작업은 필요 없다. 모의 추출은 등록된 예시 문장만 지원하며 실제 Claude 품질 검증이 아니다. Claude 모드에는 `ANTHROPIC_API_KEY`가 필요하지만 실제 API 평가는 별도 승인된 작업에서 수행한다.
 
 프런트 요청·응답과 지도·탭 진입점은 담당자와 합의 전이다. 운영 활성화 전에는 인증, 사용자별 공유 제한, 제안 소유권·수정 규칙, 실제 가격·좌표 검색, 여러 서버 통합 검증이 필요하다.
 
 ## 모듈별 책임
 
-기능 코드는 [modules/recommendations](../backend/src/modules/recommendations)에 모인다. router는 HTTP, service는 준비·추천 조합, contracts는 입력/모델 출력 검증, extraction은 모의/Gemini 호출, repository/mysqlRepository는 데이터 접근, proposals/ownedProposals는 제안 검증, quota는 할당량 계약, ranking은 오프라인 순위 실험이다. 리뷰 파일 조회와 검증은 [modules/reviewSummaries](../backend/src/modules/reviewSummaries)에 있다.
+기능 코드는 [modules/recommendations](../backend/src/modules/recommendations)에 모인다. router는 HTTP, service는 준비·추천 조합, contracts는 입력/모델 출력 검증, extraction은 모의/Claude 호출, repository/mysqlRepository는 데이터 접근, proposals/ownedProposals는 제안 검증, quota는 할당량 계약, ranking은 오프라인 순위 실험이다. 리뷰 파일 조회와 검증은 [modules/reviewSummaries](../backend/src/modules/reviewSummaries)에 있다.
 
 ### 제안과 호출 제한
 

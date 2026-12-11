@@ -26,9 +26,11 @@ async function open(gcTime = 0) {
 }
 beforeEach(() => {
   requests.length = 0; enabled = true;
+  // 서버 주소를 먼저 되돌립니다. 앞 테스트가 다른 주소로 바꿔 둔 상태에서 세션을 먼저 만들면,
+  // 주소를 되돌리는 순간이 '서버 변경'이 되어 방금 만든 세션이 로그아웃됩니다.
+  useConfigStore.setState({ backendUrl: '', hydrated: true });
   useAuthStore.getState().setSession({ accessToken: 'service-token', refreshToken: 'service-refresh',
     user: { id: 42, nickname: '회원', profileImageUrl: null } });
-  useConfigStore.setState({ backendUrl: '', hydrated: true });
   globalThis.fetch = jest.fn(async (url: string | URL | Request) => {
     requests.push(String(url));
     return { ok: true, json: async () => ({ success: true, data: ['actual-service-response'], message: null }) } as Response;

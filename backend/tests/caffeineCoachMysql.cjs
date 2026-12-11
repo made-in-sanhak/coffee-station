@@ -16,9 +16,9 @@ test(
     const { pool } = require('../dist/config/db');
     let server;
     try {
-      // 012는 두 번 적용해도 같아야 합니다(CREATE TABLE IF NOT EXISTS).
+      // 013은 두 번 적용해도 같아야 합니다(CREATE TABLE IF NOT EXISTS).
       for (const name of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_caffeine_intakes.sql',
-        'migrations/012_caffeine_coach.sql', 'migrations/012_caffeine_coach.sql']) {
+        'migrations/013_caffeine_coach.sql', 'migrations/013_caffeine_coach.sql']) {
         const sql = fs.readFileSync(path.join(__dirname, '../sql', name), 'utf8');
         for (const statement of sql.replace(/^\s*--.*$/gm, '').split(';').filter(s => s.trim())) await pool.query(statement);
       }

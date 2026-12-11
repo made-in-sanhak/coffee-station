@@ -97,4 +97,4 @@
 
 ## 4. DB
 
-`backend/sql/migrations/012_caffeine_coach.sql`이 `caffeine_coach_settings`, `caffeine_coach_messages`, `caffeine_reports`, `notifications`, `push_tokens`를 추가한다(ERD 정의 기준). 기존 `caffeine_intakes`(JSON 저장 구조)는 바꾸지 않는다.
+`backend/sql/migrations/013_caffeine_coach.sql`이 `caffeine_coach_settings`, `caffeine_coach_messages`, `caffeine_reports`, `notifications`, `push_tokens`를 추가한다(ERD 정의 기준). 기존 `caffeine_intakes`(JSON 저장 구조)는 바꾸지 않는다.

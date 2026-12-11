@@ -18,6 +18,8 @@ export interface CaffeineSnapshot {
   todayUnknownCount: number;
   remainingMg: number;
   overMg: number;
+  // 반올림 전 남은 양. 메뉴 검색 상한에는 이 값을 씁니다(350.4mg이면 49.6mg).
+  remainingExactMg: number;
   todayItems: IntakeRecord[];
   periodDays: number;
   recordedDays: number;
@@ -82,7 +84,11 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
     if (hour >= 14) afternoon += mg;
   }
   const totals = [...days.entries()];
-  const todayMg = Math.round(days.get(today) ?? 0);
+  const exactToday = days.get(today) ?? 0;
+  // 보여 주는 값은 소수 첫째 자리입니다. 오늘 합계는 올림, 남은 양은 내림이라 둘을 더하면 기준과 같고
+  // 남은 양을 실제보다 크게 말하지 않습니다(185.81mg → 185.9mg, 남은 214.1mg).
+  const todayMg = Math.ceil(exactToday * 10 - 1e-9) / 10;
+  const remainingExactMg = Math.max(0, limitMg - exactToday);
   const weekTotals = totals.filter(([date]) => date >= weekStart).map(([, mg]) => mg);
   todayItems.sort((a, b) => a.consumedAt.localeCompare(b.consumedAt));
   return {
@@ -90,8 +96,9 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
     limitMg,
     todayMg,
     todayUnknownCount: todayItems.filter(item => item.totalCaffeineMg === null).length,
-    remainingMg: Math.max(0, limitMg - todayMg),
-    overMg: Math.max(0, todayMg - limitMg),
+    remainingMg: Math.floor(remainingExactMg * 10 + 1e-9) / 10,
+    overMg: Math.max(0, Math.round((todayMg - limitMg) * 10) / 10),
+    remainingExactMg,
     todayItems,
     periodDays,
     recordedDays: totals.length,
@@ -112,8 +119,11 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
 }
 
 // 한국 날짜 from~to(포함)의 섭취 기록
-export async function readRecords(userId: number, from: string, to: string): Promise<IntakeRecord[]> {
-  const [rows] = await pool.execute<RowDataPacket[]>(
+// 트랜잭션 안에서 부를 때는 그 연결(db)을 넘겨, 연결을 하나 더 빌리지 않게 합니다.
+export type Db = Pick<typeof pool, 'execute'>;
+
+export async function readRecords(userId: number, from: string, to: string, db: Db = pool): Promise<IntakeRecord[]> {
+  const [rows] = await db.execute<RowDataPacket[]>(
     'SELECT id, intake FROM caffeine_intakes WHERE user_id = ? AND consumed_on BETWEEN ? AND ?',
     [userId, from, to],
   );
@@ -129,7 +139,7 @@ export async function readRecords(userId: number, from: string, to: string): Pro
   });
 }
 
-export async function buildSnapshot(userId: number, now: Date, limitMg: number): Promise<CaffeineSnapshot> {
+export async function buildSnapshot(userId: number, now: Date, limitMg: number, db: Db = pool): Promise<CaffeineSnapshot> {
   const today = kst(now).date;
-  return summarize(await readRecords(userId, addDays(today, -(periodDays - 1)), today), now, limitMg);
+  return summarize(await readRecords(userId, addDays(today, -(periodDays - 1)), today, db), now, limitMg);
 }

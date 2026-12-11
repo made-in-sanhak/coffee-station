@@ -18,15 +18,20 @@ export function adviceText(s: CaffeineSnapshot): string {
   return `오늘 ${s.todayMg}mg 마셨어요. 기준 ${s.limitMg}mg까지 ${s.remainingMg}mg 남았어요.${unknownNote(s.todayUnknownCount)}`;
 }
 
-export function canDrinkMoreText(s: CaffeineSnapshot, best: { name: string; caffeineMg: number } | null, suggestDecaf: boolean): string {
-  const decaf = suggestDecaf ? ' 오후에 마시는 양이 많은 편이라 디카페인도 생각해 보세요.' : '';
+// 코치 답변은 두 부분입니다. facts는 섭취량·기준·잔여량 같은 숫자를 서버가 고정 문구에 넣은 문장이고
+// AI가 손대지 않습니다. tip은 숫자가 없는 제안 문장으로, AI가 다듬을 수 있는 유일한 부분입니다.
+export interface CoachReply { facts: string; tip: string }
+export const joinReply = ({ facts, tip }: CoachReply) => (tip ? `${facts} ${tip}` : facts);
+
+export function canDrinkMoreText(s: CaffeineSnapshot, best: { name: string; caffeineMg: number } | null, suggestDecaf: boolean): CoachReply {
+  const decaf = suggestDecaf ? '오후에 마시는 양이 많은 편이라 디카페인도 생각해 보세요.' : '';
   if (s.remainingMg <= 0) {
     const reached = s.overMg > 0 ? '을 넘었어요' : '에 닿았어요';
-    return `오늘 ${s.todayMg}mg으로 기준 ${s.limitMg}mg${reached}. 더 마신다면 디카페인을 추천해요.`;
+    return { facts: `오늘 ${s.todayMg}mg으로 기준 ${s.limitMg}mg${reached}.`, tip: '더 마신다면 카페인이 없는 음료를 골라 보세요.' };
   }
   const head = `오늘 ${s.todayMg}mg 마셨고 기준 ${s.limitMg}mg까지 ${s.remainingMg}mg 남았어요.`;
-  if (!best) return `${head} 남은 양 안에서 고를 수 있는 메뉴를 찾지 못했어요.${decaf}`;
-  return `${head} ${best.name}(${best.caffeineMg}mg)까지는 기준 안이에요.${decaf}`;
+  if (!best) return { facts: head, tip: ['남은 양 안에서 고를 수 있는 메뉴를 찾지 못했어요.', decaf].filter(Boolean).join(' ') };
+  return { facts: `${head} ${best.name}(${best.caffeineMg}mg)까지는 기준 안이에요.`, tip: decaf };
 }
 
 export function weekSummaryText(s: CaffeineSnapshot): string {

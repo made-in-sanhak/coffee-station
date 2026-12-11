@@ -17,7 +17,6 @@ const { decide } = require('../dist/modules/caffeineCoach/decide');
 const { summarize } = require('../dist/modules/caffeineCoach/snapshot');
 const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffeineCoach/settings');
 const { extractIntent, polish, ruleIntent } = require('../dist/modules/caffeineCoach/language');
-const { onlyKnownNumbers, numbersIn } = require('../dist/modules/caffeineCoach/numbers');
 const { alertMessage, otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
 const { lastWeekStart, monthDays, monthlyAnalysis, monthlyView, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
 
@@ -175,27 +174,40 @@ test('리포트 코치 분석: 서버 계산값으로 초과 요일·시간대·
   assert.deepEqual(monthlyAnalysis(periodStats([], '2026-11-01', 30, 400, 'MONTH')).map(line => line.kind), ['EMPTY']);
 });
 
-test('숫자 검증: 서버에 없는 숫자가 있으면 템플릿을 씁니다', async () => {
-  assert.deepEqual(numbersIn('오늘 1,200mg, 0.5잔'), [1200, 0.5]);
-  assert.equal(onlyKnownNumbers('오늘 330mg 남은 70mg', [330, 70, 400]), true);
-  assert.equal(onlyKnownNumbers('오늘 330mg 남은 80mg', [330, 70, 400]), false);
-  const draft = '오늘 330mg 마셨어요. 기준 400mg까지 70mg 남았어요.';
+test('문장 다듬기: 숫자 없는 제안 문장만 다듬고, 숫자나 의학 표현이 생기면 원래 문장을 씁니다', async () => {
+  const tip = '오후에 마시는 양이 많은 편이라 디카페인도 생각해 보세요.';
   const original = llm.json;
   try {
-    llm.json = async () => ({ text: '오늘 330mg이에요! 400mg까지 80mg 남았어요.' });
-    assert.deepEqual(await polish(draft), { text: draft, model: null });
-    llm.json = async () => ({ text: '오늘 330mg 드셨네요. 기준 400mg까지 70mg 여유가 있어요.' });
-    assert.deepEqual(await polish(draft), { text: '오늘 330mg 드셨네요. 기준 400mg까지 70mg 여유가 있어요.', model: 'claude-haiku-5-5' });
-    // 숫자를 빠뜨리거나 의학적 표현을 쓰면 템플릿
-    llm.json = async () => ({ text: '오늘 330mg 드셨네요. 기준까지 여유가 있어요.' });
-    assert.equal((await polish(draft)).text, draft);
-    llm.json = async () => ({ text: '오늘 330mg, 400mg까지 70mg 남았으니 치료가 필요해요.' });
-    assert.equal((await polish(draft)).text, draft);
+    llm.json = async request => {
+      // 모델에는 숫자 없는 제안 문장만 갑니다(섭취량·기준·잔여량은 보내지 않음).
+      assert.equal(/\d/.test(request.user), false);
+      return { text: '오후엔 디카페인으로 바꿔 보는 건 어때요?' };
+    };
+    assert.deepEqual(await polish(tip), { text: '오후엔 디카페인으로 바꿔 보는 건 어때요?', model: 'claude-haiku-5-5' });
+    // 리뷰 예시처럼 섭취량과 잔여량을 바꾼 숫자, 또는 어떤 숫자든 들어가면 버립니다.
+    for (const text of ['50mg 섭취 / 400mg 기준 / 350mg 남음', '두 잔은 괜찮아요 2잔', '치료가 필요해 보여요', '', 'x'.repeat(201)]) {
+      llm.json = async () => ({ text });
+      assert.deepEqual(await polish(tip), { text: tip, model: null });
+    }
     llm.json = async () => null;
-    assert.deepEqual(await polish(draft), { text: draft, model: null });
+    assert.deepEqual(await polish(tip), { text: tip, model: null });
+    // 시간이 없거나 다듬을 문장이 없으면 부르지 않습니다.
+    llm.json = async () => { throw new Error('should not call'); };
+    assert.deepEqual(await polish(tip, null), { text: tip, model: null });
+    assert.deepEqual(await polish(''), { text: '', model: null });
   } finally {
     llm.json = original;
   }
+});
+
+test('남은 양: 표시 합계는 올림·남은 양은 내림(합은 기준), 검색은 반올림 전 값', () => {
+  const now = monday('17:30');
+  const a = summarize([intake('09:00', 350.4)], now, 400);
+  assert.deepEqual([a.todayMg, a.remainingMg, Math.round(a.remainingExactMg * 1000) / 1000], [350.4, 49.6, 49.6]);
+  const b = summarize([intake('09:00', 185.81)], now, 400);
+  assert.deepEqual([b.todayMg, b.remainingMg, Math.round(b.remainingExactMg * 1000) / 1000], [185.9, 214.1, 214.19]);
+  const c = summarize([intake('09:00', 420)], now, 400);
+  assert.deepEqual([c.todayMg, c.remainingMg, c.remainingExactMg, c.overMg], [420, 0, 0, 20]);
 });
 
 test('의도: 증상은 AI와 관계없이 SYMPTOM, AI가 잘못 답하면 규칙으로 처리', async () => {
@@ -263,8 +275,12 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
       return [[]];
     }
     if (sql.startsWith('INSERT INTO caffeine_coach_messages')) {
-      messages.push({ id: String(messages.length + 1), userId: params[0], role: params[1], content: params[2],
-        context: params[3] && JSON.parse(params[3]), created_at: Math.floor(now / 1000) });
+      // 질문과 답변을 한 문장(두 행)으로 저장합니다.
+      assert.match(sql, /VALUES \(\?, 'USER', \?, NULL\), \(\?, 'COACH', \?, \?\)/);
+      const [userId, question, , answer, context] = params;
+      for (const [role, content, ctx] of [['USER', question, null], ['COACH', answer, JSON.parse(context)]]) {
+        messages.push({ id: String(messages.length + 1), userId, role, content, context: ctx, created_at: Math.floor(now / 1000) });
+      }
       return [[]];
     }
     if (sql.includes('FROM caffeine_coach_messages')) {
@@ -341,27 +357,33 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     assert.match(answer.reply, /250mg.*300mg.*50mg.*찾지 못했어요/);
     assert.ok(llmCalls >= 1);
 
-    // AI가 숫자를 바꾸면 템플릿, 그대로 두면 다듬은 문장을 씁니다.
-    settingsRows.delete(7);
+    // 기준 200mg으로 낮추면 250mg은 기준 초과: 남은 양 0이어도 상한 0mg을 그대로 걸어 검색합니다(리뷰).
+    settingsRows.set(7, { daily_limit_mg: 200, remaining_alert: 1, late_alert: 1, late_alert_time: '17:00', log_helper: 0,
+      weekly_report: 1, quiet_start: '22:00', quiet_end: '08:00', max_alerts_per_day: 3 });
+    const before = searches.length;
     const signals = [];
     llm.json = async request => {
       // 재시도 대기까지 끊는 전체 시한이 두 호출 모두에 걸립니다.
       signals.push(request.signal);
       return request.schema.properties.intent
         ? { intent: 'CAN_DRINK_MORE', menuName: '' }
-        : { text: '오늘 250mg 드셨고 400mg 기준까지 150mg 남았어요. 아메리카노 Regular(150mg)까지 괜찮아요.' };
+        : { text: '카페인 없는 음료로 골라 보는 건 어때요?' };
     };
     const polished = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
     assert.equal(polished.model, 'claude-haiku-5-5');
     assert.equal(signals.length, 2);
     assert.ok(signals.every(signal => signal instanceof AbortSignal && !signal.aborted));
-    assert.equal(polished.menus.recommended[0].priceId, '11');
-    assert.match(polished.reply, /드셨고/);
+    // 숫자 문장은 서버가 고정하고, 숫자 없는 제안만 다듬은 문장으로 바뀝니다.
+    assert.equal(polished.reply, '오늘 250mg으로 기준 200mg을 넘었어요. 카페인 없는 음료로 골라 보는 건 어때요?');
+    assert.deepEqual(searches.slice(before).map(params => params.at(-1)), [0, 0]);
+    assert.deepEqual(polished.menus.recommended, []);
+    // 리뷰 예시: 모델이 숫자를 바꿔 넣으면 버리고 원래 제안 문장을 씁니다.
     llm.json = async request => request.schema.properties.intent
-      ? { intent: 'CAN_DRINK_MORE', menuName: '' } : { text: '오늘 250mg, 기준까지 200mg 남았어요.' };
+      ? { intent: 'CAN_DRINK_MORE', menuName: '' } : { text: '50mg 섭취 / 200mg 기준 / 250mg 남음' };
     const checked = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
     assert.equal(checked.model, null);
-    assert.match(checked.reply, /^오늘 250mg 마셨고 기준 400mg까지 150mg 남았어요/);
+    assert.equal(checked.reply, '오늘 250mg으로 기준 200mg을 넘었어요. 더 마신다면 카페인이 없는 음료를 골라 보세요.');
+    settingsRows.delete(7);
 
     const symptom = (await call('/chat', 'POST', { message: '커피 마시고 잠이 안 와요' })).body.data;
     assert.equal(symptom.intent, 'SYMPTOM');

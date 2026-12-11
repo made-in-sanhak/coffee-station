@@ -188,6 +188,19 @@ test(
       assert.equal(both.flat().length, 1);
       const [[{ bobCount }]] = await pool.query('SELECT COUNT(*) AS bobCount FROM notifications WHERE user_id = ?', [bob.id]);
       assert.equal(Number(bobCount), 3);
+      // 리뷰: 하루 최대 1건일 때, 서로 다른 키(주간 리포트·늦은 시간)를 동시에 판단해도 1건만 만들어집니다.
+      // 월요일 09:00에 스케줄 판단과 08:00 이후 기록 판단이 함께 들어오는 경우입니다.
+      assert.equal((await call('/coach/settings', 'PATCH', { maxAlertsPerDay: 1, lateAlertTime: '08:00' }, bob)).status, 200);
+      await record(50, '2026-12-14T09:00:00+09:00');
+      const nextMonday = new Date('2026-12-14T09:00:00+09:00');
+      const raced = await Promise.all([
+        runAlerts(bob.id, nextMonday, { kind: 'SCHEDULE' }),
+        runAlerts(bob.id, nextMonday, { kind: 'INTAKE', consumedAt: '2026-12-14T09:00:00+09:00' }),
+      ]);
+      assert.equal(raced.flat().length, 1);
+      const [[{ racedCount }]] = await pool.query(
+        "SELECT COUNT(*) AS racedCount FROM notifications WHERE user_id = ? AND dedupe_key IN ('REPORT:W:2026-12-14', 'LATE:2026-12-14')", [bob.id]);
+      assert.equal(Number(racedCount), 1);
 
       // 리뷰 P1: 연결 풀(10개)보다 많은 12명이 동시에 기록해도, 트랜잭션 연결을 돌려준 뒤 코치가 판단하므로 모두 응답합니다.
       const crowd = [];

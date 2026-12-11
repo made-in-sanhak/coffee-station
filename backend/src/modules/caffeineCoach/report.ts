@@ -1,6 +1,6 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
-import { addDays, kst, readRecords, type IntakeRecord } from './snapshot';
+import { addDays, kst, readRecords, type Db, type IntakeRecord } from './snapshot';
 
 // 주간 리포트. 숫자는 서버가 계산하고 stats JSON으로 저장합니다.
 // 문장은 아직 템플릿이며(model = NULL), Claude 문장화와 숫자 검증은 다음 단계(P2)에서 붙입니다.
@@ -81,15 +81,15 @@ export function weeklyReportText(stats: PeriodStats): string {
 }
 
 // 지난주 리포트를 만들어 저장하고 돌려줍니다. 이미 있으면(다른 서버가 먼저 만든 경우 포함) 저장된 것을 씁니다.
-export async function weeklyReport(userId: number, now: Date, limitMg: number): Promise<WeeklyReport & { created: boolean }> {
+export async function weeklyReport(userId: number, now: Date, limitMg: number, db: Db = pool): Promise<WeeklyReport & { created: boolean }> {
   const start = lastWeekStart(now);
-  const stats = periodStats(await readRecords(userId, start, addDays(start, 6)), start, 7, limitMg);
-  const [result] = await pool.execute(
+  const stats = periodStats(await readRecords(userId, start, addDays(start, 6), db), start, 7, limitMg);
+  const [result] = await db.execute(
     `INSERT IGNORE INTO caffeine_reports (user_id, period_type, period_start, stats, summary_text, model)
      VALUES (?, 'WEEK', ?, ?, ?, NULL)`,
     [userId, start, JSON.stringify(stats), weeklyReportText(stats)],
   );
-  const [rows] = await pool.execute<RowDataPacket[]>(
+  const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT report_id, stats, summary_text, model, UNIX_TIMESTAMP(generated_at) AS generated_at
      FROM caffeine_reports WHERE user_id = ? AND period_type = 'WEEK' AND period_start = ?`,
     [userId, start],

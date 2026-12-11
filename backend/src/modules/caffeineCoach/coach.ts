@@ -10,7 +10,7 @@ import { aiSignal, coachBudget, extractIntent, polish, ruleIntent, type Intent, 
 import { settingsStore } from './settings';
 import { buildSnapshot, type CaffeineSnapshot } from './snapshot';
 import {
-  adviceText, canDrinkMoreText, otherReply, symptomReply, todayLogText, weekSummaryText,
+  adviceText, canDrinkMoreText, joinReply, otherReply, symptomReply, todayLogText, weekSummaryText,
 } from './templates';
 
 // 사용자별 AI 호출 한도(AI_COACH). 추천과 같은 저장소를 쓰고 키 앞에 coach:를 붙여 따로 셉니다.
@@ -58,13 +58,18 @@ async function withAi<T>(userId: number, work: () => Promise<T>, fallback: () =>
 }
 
 type Search = typeof searchProducts;
-// 시드 함량은 185.81처럼 소수가 많아 소수 첫째 자리까지만 보여 줍니다. 남은 양(정수) 이하 메뉴는 반올림해도
-// 남은 양을 넘지 않고, 넘는 메뉴는 올림해서 121.04mg이 "121mg인데 넘는다"로 보이지 않게 합니다.
-const displayMg = (value: number | null, round = Math.round) => (value === null ? null : round(value * 10) / 10);
+// 시드 함량은 185.81처럼 소수가 많아 소수 첫째 자리까지만 보여 줍니다. 남은 양 안의 메뉴는 내림(남은 양도 내림 표시)하고,
+// 넘는 메뉴는 올림해서 121.04mg이 "121mg인데 넘는다"처럼 보이지 않게 합니다. 0.3×10 같은 부동소수 오차는 보정합니다.
+const displayMg = (value: number | null, round = Math.round) => {
+  if (value === null) return null;
+  const nudge = round === Math.floor ? 1e-9 : round === Math.ceil ? -1e-9 : 0;
+  return round(value * 10 + nudge) / 10;
+};
 async function menus(snapshot: CaffeineSnapshot, location: Location | undefined, search: Search) {
   const conditions = {
     maxPrice: null, purpose: null, knownCaffeineOnly: true,
-    tastes: snapshot.remainingMg > 0 ? [] : ['DECAF'],
+    // 남은 양이 0이어도 상한(0mg)을 그대로 걸어, 함량이 있는 디카페인도 후보에 넣지 않습니다.
+    tastes: [],
     ...(location && { lat: location.lat, lng: location.lng, travelMode: 'walk', travelMinutes: walkMinutes }),
   };
   const card = (item: Awaited<ReturnType<Search>>['items'][number], round = Math.round): MenuCard => ({
@@ -80,11 +85,13 @@ async function menus(snapshot: CaffeineSnapshot, location: Location | undefined,
   try {
     // 두 조회를 동시에 해서 DB가 느릴 때도 기다리는 시간이 한 번(최대 5초)으로 끝나게 합니다.
     const [within, over] = await Promise.all([
-      search(conditions, undefined, snapshot.remainingMg > 0 ? { maxMg: snapshot.remainingMg } : {}),
-      snapshot.remainingMg > 0 ? search(conditions, undefined, { overMg: snapshot.remainingMg }) : Promise.resolve({ items: [] }),
+      // 반올림 전 남은 양으로 검색해야 합계가 기준을 넘는 메뉴가 들어오지 않습니다.
+      search(conditions, undefined, { maxMg: snapshot.remainingExactMg }),
+      search(conditions, undefined, { overMg: snapshot.remainingExactMg }),
     ]);
     return {
-      recommended: within.items.map(item => card(item)),
+      // 남은 양(내림 표시) 안의 메뉴는 내림해서, 보여 주는 함량이 보여 주는 남은 양을 넘지 않게 합니다.
+      recommended: within.items.map(item => card(item, Math.floor)),
       excluded: over.items.slice(0, 2).map(item => card(item, Math.ceil)).map(menu => ({
         ...menu,
         reason: `${menu.cafeName}의 ${menu.name} ${menu.size}(${menu.caffeineMg}mg)은 남은 ${snapshot.remainingMg}mg을 넘어서 뺐어요.`,
@@ -97,10 +104,12 @@ async function menus(snapshot: CaffeineSnapshot, location: Location | undefined,
   }
 }
 
-async function saveMessage(userId: number, role: 'USER' | 'COACH', content: string, context: unknown) {
+// 질문과 답변을 한 문장으로 함께 저장합니다. 따로 저장하면 답변 저장이 실패했을 때 질문만 남아,
+// 앱이 같은 질문을 다시 보내면 대화 기록에 질문이 두 번 쌓입니다.
+async function saveExchange(userId: number, question: string, answer: string, context: unknown) {
   await pool.execute(
-    'INSERT INTO caffeine_coach_messages (user_id, role, content, context) VALUES (?, ?, ?, ?)',
-    [userId, role, content, context === null ? null : JSON.stringify(context)],
+    `INSERT INTO caffeine_coach_messages (user_id, role, content, context) VALUES (?, 'USER', ?, NULL), (?, 'COACH', ?, ?)`,
+    [userId, question, userId, answer, JSON.stringify(context)],
   );
 }
 
@@ -112,19 +121,18 @@ export async function chat(userId: number, message: string, location?: Location,
     const found = await extractIntent(message, aiSignal(deadline, coachBudget.intentMs));
     const answer = await answerFor(found.intent, snapshot, location, search);
     // 고정 안내(증상·기타)는 다듬지 않습니다.
-    const phrased = answer.polish ? await polish(answer.text, aiSignal(deadline)) : { text: answer.text, model: null };
-    return { found, answer, reply: phrased.text, model: phrased.model };
+    const phrased = answer.polish ? await polish(answer.reply.tip, aiSignal(deadline)) : { text: answer.reply.tip, model: null };
+    return { found, answer, reply: joinReply({ facts: answer.reply.facts, tip: phrased.text }), model: phrased.model };
   }, () => null);
   const found = result?.found ?? fallbackIntent();
   const answer = result?.answer ?? await answerFor(found.intent, snapshot, location, search);
-  const reply = result?.reply ?? answer.text;
+  const reply = result?.reply ?? joinReply(answer.reply);
   const model = result?.model ?? null;
   const context = {
     intent: found.intent, intentSource: found.source, slots: found.slots, model,
     ...today(snapshot), priceIds: answer.menus.recommended.map(menu => menu.priceId),
   };
-  await saveMessage(userId, 'USER', message, null);
-  await saveMessage(userId, 'COACH', reply, context);
+  await saveExchange(userId, message, reply, context);
   return {
     intent: found.intent, reply, model, today: today(snapshot),
     menus: answer.menus,
@@ -134,15 +142,17 @@ export async function chat(userId: number, message: string, location?: Location,
 
 async function answerFor(intent: Intent, snapshot: CaffeineSnapshot, location: Location | undefined, search: Search) {
   const empty = { recommended: [] as MenuCard[], excluded: [] as Array<MenuCard & { reason: string }>, notice: null as string | null };
-  if (intent === 'SYMPTOM') return { text: symptomReply, polish: false, menus: empty, suggestDecaf: false };
-  if (intent === 'OTHER') return { text: otherReply, polish: false, menus: empty, suggestDecaf: false };
-  if (intent === 'WEEK_SUMMARY') return { text: weekSummaryText(snapshot), polish: true, menus: empty, suggestDecaf: false };
-  if (intent === 'TODAY_LOG') return { text: todayLogText(snapshot), polish: true, menus: empty, suggestDecaf: false };
+  // 고정 안내와 숫자뿐인 요약은 다듬지 않습니다.
+  const fixed = (facts: string) => ({ reply: { facts, tip: '' }, polish: false, menus: empty, suggestDecaf: false });
+  if (intent === 'SYMPTOM') return fixed(symptomReply);
+  if (intent === 'OTHER') return fixed(otherReply);
+  if (intent === 'WEEK_SUMMARY') return fixed(weekSummaryText(snapshot));
+  if (intent === 'TODAY_LOG') return fixed(todayLogText(snapshot));
   const found = await menus(snapshot, location, search);
   const suggestDecaf = snapshot.remainingMg <= 0 || snapshot.afternoonShare >= afternoonDecafShare;
   const first = found.recommended.find(menu => menu.caffeineMg !== null);
   const best = snapshot.remainingMg > 0 && first ? { name: `${first.name} ${first.size}`, caffeineMg: first.caffeineMg as number } : null;
-  return { text: canDrinkMoreText(snapshot, best, snapshot.remainingMg > 0 && snapshot.afternoonShare >= afternoonDecafShare), polish: true, menus: found, suggestDecaf };
+  return { reply: canDrinkMoreText(snapshot, best, snapshot.remainingMg > 0 && snapshot.afternoonShare >= afternoonDecafShare), polish: true, menus: found, suggestDecaf };
 }
 
 export async function readMessages(userId: number, limit = 30) {

@@ -16,8 +16,8 @@ const { userStore } = require('../dist/modules/auth/userStore');
 const { decide } = require('../dist/modules/caffeineCoach/decide');
 const { summarize } = require('../dist/modules/caffeineCoach/snapshot');
 const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffeineCoach/settings');
-const { extractIntent, polish, ruleIntent } = require('../dist/modules/caffeineCoach/language');
-const { alertMessage, otherReply, symptomReply } = require('../dist/modules/caffeineCoach/templates');
+const { chooseTips, extractIntent, ruleIntent } = require('../dist/modules/caffeineCoach/language');
+const { adviceText, alertMessage, canDrinkMoreText, joinReply, otherReply, symptomReply, tipVariants } = require('../dist/modules/caffeineCoach/templates');
 const { lastWeekStart, monthDays, monthlyAnalysis, monthlyView, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
 
 // 2026-12-07은 월요일입니다. 한국 시간 17:30 = UTC 08:30
@@ -174,27 +174,29 @@ test('리포트 코치 분석: 서버 계산값으로 초과 요일·시간대·
   assert.deepEqual(monthlyAnalysis(periodStats([], '2026-11-01', 30, 400, 'MONTH')).map(line => line.kind), ['EMPTY']);
 });
 
-test('문장 다듬기: 숫자 없는 제안 문장만 다듬고, 숫자나 의학 표현이 생기면 원래 문장을 씁니다', async () => {
-  const tip = '오후에 마시는 양이 많은 편이라 디카페인도 생각해 보세요.';
+test('권고 문장: AI는 서버가 승인한 동의 문장의 번호만 고르고, 잘못 고르면 첫 문장을 씁니다', async () => {
+  const tips = ['NONE_FOUND', 'DECAF_AFTERNOON'];
   const original = llm.json;
   try {
     llm.json = async request => {
-      // 모델에는 숫자 없는 제안 문장만 갑니다(섭취량·기준·잔여량은 보내지 않음).
-      assert.equal(/\d/.test(request.user), false);
-      return { text: '오후엔 디카페인으로 바꿔 보는 건 어때요?' };
+      // 모델에는 질문과 승인된 문장 목록만 갑니다. 섭취량·기준·잔여량은 보내지 않습니다.
+      const sent = JSON.parse(request.user);
+      assert.deepEqual(sent.options, [tipVariants.NONE_FOUND, tipVariants.DECAF_AFTERNOON]);
+      return { choices: [1, 2] };
     };
-    assert.deepEqual(await polish(tip), { text: '오후엔 디카페인으로 바꿔 보는 건 어때요?', model: 'claude-haiku-5-5' });
-    // 리뷰 예시처럼 섭취량과 잔여량을 바꾼 숫자, 또는 어떤 숫자든 들어가면 버립니다.
-    for (const text of ['50mg 섭취 / 400mg 기준 / 350mg 남음', '두 잔은 괜찮아요 2잔', '치료가 필요해 보여요', '', 'x'.repeat(201)]) {
-      llm.json = async () => ({ text });
-      assert.deepEqual(await polish(tip), { text: tip, model: null });
+    assert.deepEqual(await chooseTips(tips, '한 잔 더?'), { choices: [1, 2], model: 'claude-haiku-5-5' });
+    assert.equal(joinReply({ facts: '고정 문장.', tips }, [1, 2]), `고정 문장. ${tipVariants.NONE_FOUND[1]} ${tipVariants.DECAF_AFTERNOON[2]}`);
+    // 리뷰 예시처럼 반대 권고 문장을 돌려주거나 번호가 맞지 않으면 모두 첫 문장
+    for (const output of [{ text: '에스프레소 한 잔 더 마셔도 괜찮아요' }, { choices: [1] }, { choices: [9, 0] }, { choices: [1.5, 0] }, { choices: [-1, 0] }, null]) {
+      llm.json = async () => output;
+      assert.deepEqual(await chooseTips(tips, '한 잔 더?'), { choices: [0, 0], model: null });
     }
-    llm.json = async () => null;
-    assert.deepEqual(await polish(tip), { text: tip, model: null });
-    // 시간이 없거나 다듬을 문장이 없으면 부르지 않습니다.
+    // 시간이 없거나 권고가 없으면 부르지 않습니다.
     llm.json = async () => { throw new Error('should not call'); };
-    assert.deepEqual(await polish(tip, null), { text: tip, model: null });
-    assert.deepEqual(await polish(''), { text: '', model: null });
+    assert.deepEqual(await chooseTips(tips, 'q', null), { choices: [0, 0], model: null });
+    assert.deepEqual(await chooseTips([], 'q'), { choices: [], model: null });
+    // 번호가 없거나 범위를 벗어나도 joinReply는 첫 문장을 씁니다.
+    assert.equal(joinReply({ facts: 'A.', tips: ['NO_CAFFEINE'] }, [7]), `A. ${tipVariants.NO_CAFFEINE[0]}`);
   } finally {
     llm.json = original;
   }
@@ -208,6 +210,21 @@ test('남은 양: 표시 합계는 올림·남은 양은 내림(합은 기준), 
   assert.deepEqual([b.todayMg, b.remainingMg, Math.round(b.remainingExactMg * 1000) / 1000], [185.9, 214.1, 214.19]);
   const c = summarize([intake('09:00', 420)], now, 400);
   assert.deepEqual([c.todayMg, c.remainingMg, c.remainingExactMg, c.overMg], [420, 0, 0, 20]);
+  // 리뷰: 399.8mg이면 검색 상한이 0.19999…가 아니라 정확히 0.2mg
+  assert.equal(summarize([intake('09:00', 399.8)], now, 400).remainingExactMg, 0.2);
+  assert.equal(summarize([intake('09:00', 199.9), intake('10:00', 199.9)], now, 400).remainingExactMg, 0.2);
+  // 리뷰: 399.95mg이면 실제로 0.05mg 남았으므로 '닿았다'가 아니라 '0.1mg 미만 남았다'
+  const almost = summarize([intake('09:00', 399.95)], now, 400);
+  assert.deepEqual([almost.todayMg, almost.remainingMg, almost.remainingExactMg], [400, 0, 0.05]);
+  assert.equal(adviceText(almost), '오늘 400mg 마셨어요. 기준 400mg까지 0.1mg 미만 남았어요.');
+  assert.equal(joinReply(canDrinkMoreText(almost, null, false)), `오늘 400mg 마셨고 기준 400mg까지 0.1mg 미만 남았어요. ${tipVariants.NONE_FOUND[0]}`);
+  assert.equal(alertMessage('CAFFEINE_LIMIT', almost).body, '지금까지 400mg, 기준 400mg까지 0.1mg 미만 남았어요.');
+  // 정확히 400mg이면 닿았고, 400.01mg이면 넘었습니다(표시값이 아니라 실제 합계로 판단).
+  const exact = summarize([intake('09:00', 400)], now, 400);
+  assert.equal(joinReply(canDrinkMoreText(exact, null, false)), `오늘 400mg으로 기준 400mg에 닿았어요. ${tipVariants.NO_CAFFEINE[0]}`);
+  const over = summarize([intake('09:00', 400.01)], now, 400);
+  assert.equal(joinReply(canDrinkMoreText(over, null, false)), `오늘 400.1mg으로 기준 400mg을 넘었어요. ${tipVariants.NO_CAFFEINE[0]}`);
+  assert.equal(alertMessage('CAFFEINE_LIMIT', over).title, '오늘 기준 400mg을 넘었어요');
 });
 
 test('의도: 증상은 AI와 관계없이 SYMPTOM, AI가 잘못 답하면 규칙으로 처리', async () => {
@@ -300,8 +317,11 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
   pool.query = async ({ sql }, params) => {
     searches.push(params);
     const bound = params.at(-1);
-    if (sql.includes('BETWEEN 0 AND ?')) return [catalog.filter(row => row.caffeine_mg <= bound)];
-    if (sql.includes('> ?')) return [catalog.filter(row => row.caffeine_mg > bound)];
+    // 상한은 백만분의 1mg 단위 정수로 비교합니다.
+    assert.match(sql, /ROUND\(.*\* 1000000\)/s);
+    const micro = row => Math.round(row.caffeine_mg * 1_000_000);
+    if (sql.includes('BETWEEN 0 AND ?')) return [catalog.filter(row => micro(row) <= bound)];
+    if (sql.includes('> ?')) return [catalog.filter(row => micro(row) > bound)];
     throw new Error(sql);
   };
   userStore.authenticate = async claims => ({ id: claims.userId, role: 'USER' });
@@ -348,7 +368,7 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     assert.equal(answer.intent, 'CAN_DRINK_MORE');
     assert.equal(answer.model, null);
     assert.equal(answer.today.remainingMg, 50);
-    assert.deepEqual(searches.map(params => params.at(-1)), [50, 50]);
+    assert.deepEqual(searches.map(params => params.at(-1)), [50_000_000, 50_000_000]);
     assert.equal(answer.menus.recommended.length, 0);
     assert.equal(answer.menus.excluded.length, 2);
     assert.match(answer.menus.excluded[0].reason, /^행신 카페의 아메리카노 Regular\(150mg\)은 남은 50mg을 넘어서 뺐어요/);
@@ -367,19 +387,19 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
       signals.push(request.signal);
       return request.schema.properties.intent
         ? { intent: 'CAN_DRINK_MORE', menuName: '' }
-        : { text: '카페인 없는 음료로 골라 보는 건 어때요?' };
+        : { choices: [1] };
     };
     const polished = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
     assert.equal(polished.model, 'claude-haiku-5-5');
     assert.equal(signals.length, 2);
     assert.ok(signals.every(signal => signal instanceof AbortSignal && !signal.aborted));
-    // 숫자 문장은 서버가 고정하고, 숫자 없는 제안만 다듬은 문장으로 바뀝니다.
-    assert.equal(polished.reply, '오늘 250mg으로 기준 200mg을 넘었어요. 카페인 없는 음료로 골라 보는 건 어때요?');
+    // 숫자 문장은 서버가 고정하고, 권고는 승인된 동의 문장 중 모델이 고른 번호(1)를 씁니다.
+    assert.equal(polished.reply, `오늘 250mg으로 기준 200mg을 넘었어요. ${tipVariants.NO_CAFFEINE[1]}`);
     assert.deepEqual(searches.slice(before).map(params => params.at(-1)), [0, 0]);
     assert.deepEqual(polished.menus.recommended, []);
-    // 리뷰 예시: 모델이 숫자를 바꿔 넣으면 버리고 원래 제안 문장을 씁니다.
+    // 리뷰 예시: 모델이 승인되지 않은 문장(반대 권고)을 돌려주면 버리고 첫 승인 문장을 씁니다.
     llm.json = async request => request.schema.properties.intent
-      ? { intent: 'CAN_DRINK_MORE', menuName: '' } : { text: '50mg 섭취 / 200mg 기준 / 250mg 남음' };
+      ? { intent: 'CAN_DRINK_MORE', menuName: '' } : { text: '에스프레소 한 잔 더 마셔도 괜찮아요' };
     const checked = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
     assert.equal(checked.model, null);
     assert.equal(checked.reply, '오늘 250mg으로 기준 200mg을 넘었어요. 더 마신다면 카페인이 없는 음료를 골라 보세요.');

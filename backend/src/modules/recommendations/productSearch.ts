@@ -48,11 +48,13 @@ export async function searchProducts(
   if (c.tastes.includes("DECAF")) filters.push("m.is_decaf = 1");
   if (c.tastes.includes("MILK")) filters.push("m.has_milk = 1");
   if (c.knownCaffeineOnly) filters.push(`${menuCaffeineMgSql} >= 0`);
-  for (const [bound, sql] of [[caffeine.maxMg, `${menuCaffeineMgSql} BETWEEN 0 AND ?`], [caffeine.overMg, `${menuCaffeineMgSql} > ?`]] as const) {
+  // 경계를 정확히 비교하도록 백만분의 1mg 단위 정수로 바꿔 비교합니다(함량은 DECIMAL(8,3), 0.2mg = 200000).
+  const microSql = `ROUND(${menuCaffeineMgSql} * 1000000)`;
+  for (const [bound, sql] of [[caffeine.maxMg, `${microSql} BETWEEN 0 AND ?`], [caffeine.overMg, `${microSql} > ?`]] as const) {
     if (bound === undefined) continue;
     if (!Number.isFinite(bound) || bound < 0) throw new AppError(422, "추천 조건을 확인해 주세요.");
     filters.push(sql);
-    params.push(bound);
+    params.push(Math.round(bound * 1_000_000));
   }
   let rows: Row[];
   try {

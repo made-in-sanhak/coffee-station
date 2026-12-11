@@ -14,6 +14,8 @@ export interface IntakeRecord {
 export interface CaffeineSnapshot {
   date: string;
   limitMg: number;
+  // 실제(반올림 전) 오늘 합계. 기준에 닿았는지·넘었는지는 이 값으로 판단합니다.
+  exactTodayMg: number;
   todayMg: number;
   todayUnknownCount: number;
   remainingMg: number;
@@ -38,6 +40,8 @@ export interface CaffeineSnapshot {
 
 export const periodDays = 30;
 const hourMs = 3_600_000;
+// 백만분의 1mg
+const micro = 1_000_000;
 
 // 한국은 서머타임이 없어 UTC+9로 계산합니다.
 export function kst(time: Date) {
@@ -64,7 +68,7 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
   const days = new Map<string, number>();
   const hourlyMg = Array<number>(24).fill(0);
   const hourDays = Array.from({ length: 24 }, () => new Set<string>());
-  let unknownCount = 0, knownTotal = 0, afternoon = 0;
+  let unknownCount = 0, knownTotal = 0, afternoon = 0, todayMicro = 0;
   const todayItems: IntakeRecord[] = [];
   for (const record of records) {
     const time = new Date(record.consumedAt);
@@ -79,16 +83,20 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
     // 함량을 모르는 기록은 0mg으로 세지 않고 건수만 셉니다(그런 기록만 있는 날은 기록한 날·평균에서 빠짐).
     if (mg === null) { unknownCount++; continue; }
     days.set(date, (days.get(date) ?? 0) + mg);
+    if (date === today) todayMicro += Math.round(mg * micro);
     hourlyMg[hour] += mg;
     knownTotal += mg;
     if (hour >= 14) afternoon += mg;
   }
   const totals = [...days.entries()];
-  const exactToday = days.get(today) ?? 0;
+  // 오늘 합계와 남은 양은 백만분의 1mg 단위 정수로 계산합니다. 저장된 함량(소수 6자리·DECIMAL(8,3))과 같은
+  // 정밀도라, 399.8mg이면 남은 양이 0.19999…가 아니라 정확히 0.2mg이 되어 0.2mg 메뉴 비교가 맞습니다.
+  const remainingMicro = Math.max(0, limitMg * micro - todayMicro);
+  const exactToday = todayMicro / micro;
   // 보여 주는 값은 소수 첫째 자리입니다. 오늘 합계는 올림, 남은 양은 내림이라 둘을 더하면 기준과 같고
   // 남은 양을 실제보다 크게 말하지 않습니다(185.81mg → 185.9mg, 남은 214.1mg).
-  const todayMg = Math.ceil(exactToday * 10 - 1e-9) / 10;
-  const remainingExactMg = Math.max(0, limitMg - exactToday);
+  const todayMg = Math.ceil(todayMicro / (micro / 10)) / 10;
+  const remainingExactMg = remainingMicro / micro;
   const weekTotals = totals.filter(([date]) => date >= weekStart).map(([, mg]) => mg);
   todayItems.sort((a, b) => a.consumedAt.localeCompare(b.consumedAt));
   return {
@@ -96,8 +104,9 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
     limitMg,
     todayMg,
     todayUnknownCount: todayItems.filter(item => item.totalCaffeineMg === null).length,
-    remainingMg: Math.floor(remainingExactMg * 10 + 1e-9) / 10,
+    remainingMg: Math.floor(remainingMicro / (micro / 10)) / 10,
     overMg: Math.max(0, Math.round((todayMg - limitMg) * 10) / 10),
+    exactTodayMg: exactToday,
     remainingExactMg,
     todayItems,
     periodDays,

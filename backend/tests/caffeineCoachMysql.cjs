@@ -224,6 +224,27 @@ test(
       const quiet = kstMinutes >= 22 * 60 || kstMinutes < 8 * 60;
       assert.equal(Number(crowdAlerts), quiet ? 0 : 12);
 
+      // 리뷰: 소수 경곗값. 400 - 399.8 = 0.19999…로 넘어와도 실제 DB(DECIMAL(8,3))의 0.2mg 메뉴는 상한 안에 들어갑니다.
+      const { env } = require('../dist/config/env');
+      const { searchProducts } = require('../dist/modules/recommendations/productSearch');
+      await pool.query("INSERT INTO cafes (cafe_id, name, address, latitude, longitude) VALUES (9001, '경계 카페', '주소', 37.6, 126.8)");
+      await pool.query("INSERT INTO menus (menu_id, standard_name, category) VALUES (901, '보리차', 'TEA'), (902, '현미차', 'TEA')");
+      await pool.query(`INSERT INTO menu_prices (price_id, cafe_id, menu_id, size, option_name, price, source, verified_at)
+        VALUES (901, 9001, 901, 'Regular', 'ICE', 1000, 'DEMO', CURRENT_DATE), (902, 9001, 902, 'Regular', 'ICE', 1100, 'DEMO', CURRENT_DATE)`);
+      await pool.query('INSERT INTO menu_option_caffeine (price_id, caffeine_mg, verified_at) VALUES (901, 0.2, CURRENT_DATE), (902, 0.201, CURRENT_DATE)');
+      const catalogMode = env.catalogMode;
+      env.catalogMode = 'mysql-seed';
+      try {
+        const bound = 400 - 399.8;
+        assert.notEqual(bound, 0.2);
+        const conditions = { maxPrice: null, purpose: null, tastes: [], knownCaffeineOnly: true };
+        const ids = result => result.items.map(item => item.matchedMenu.id);
+        assert.deepEqual(ids(await searchProducts(conditions, undefined, { maxMg: bound })), ['901']);
+        assert.deepEqual(ids(await searchProducts(conditions, undefined, { overMg: bound })), ['902']);
+      } finally {
+        env.catalogMode = catalogMode;
+      }
+
       // DB 제약: 기준은 200/300/400만, 발화자는 USER/COACH만, 리포트 기간은 사용자별로 하나
       await assert.rejects(pool.query('UPDATE caffeine_coach_settings SET daily_limit_mg = 250 WHERE user_id = ?', [alice.id]));
       await assert.rejects(pool.query("INSERT INTO caffeine_coach_messages (user_id, role, content) VALUES (?, 'BOT', 'x')", [alice.id]));

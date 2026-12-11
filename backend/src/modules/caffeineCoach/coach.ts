@@ -6,11 +6,11 @@ import { MysqlQuotaStore } from '../recommendations/mysqlQuota';
 import { recommendationsAvailable } from '../recommendations/availability';
 import { searchProducts } from '../recommendations/productSearch';
 import { createQuota } from '../recommendations/quota';
-import { aiSignal, coachBudget, extractIntent, polish, ruleIntent, type Intent, type IntentResult } from './language';
+import { aiSignal, chooseTips, coachBudget, extractIntent, ruleIntent, type Intent, type IntentResult } from './language';
 import { settingsStore } from './settings';
 import { buildSnapshot, type CaffeineSnapshot } from './snapshot';
 import {
-  adviceText, canDrinkMoreText, joinReply, otherReply, symptomReply, todayLogText, weekSummaryText,
+  adviceText, canDrinkMoreText, joinReply, otherReply, remainingLabel, symptomReply, todayLogText, weekSummaryText, type TipKey,
 } from './templates';
 
 // 사용자별 AI 호출 한도(AI_COACH). 추천과 같은 저장소를 쓰고 키 앞에 coach:를 붙여 따로 셉니다.
@@ -94,7 +94,7 @@ async function menus(snapshot: CaffeineSnapshot, location: Location | undefined,
       recommended: within.items.map(item => card(item, Math.floor)),
       excluded: over.items.slice(0, 2).map(item => card(item, Math.ceil)).map(menu => ({
         ...menu,
-        reason: `${menu.cafeName}의 ${menu.name} ${menu.size}(${menu.caffeineMg}mg)은 남은 ${snapshot.remainingMg}mg을 넘어서 뺐어요.`,
+        reason: `${menu.cafeName}의 ${menu.name} ${menu.size}(${menu.caffeineMg}mg)은 남은 ${remainingLabel(snapshot)}을 넘어서 뺐어요.`,
       })),
       notice: null as string | null,
     };
@@ -121,8 +121,9 @@ export async function chat(userId: number, message: string, location?: Location,
     const found = await extractIntent(message, aiSignal(deadline, coachBudget.intentMs));
     const answer = await answerFor(found.intent, snapshot, location, search);
     // 고정 안내(증상·기타)는 다듬지 않습니다.
-    const phrased = answer.polish ? await polish(answer.reply.tip, aiSignal(deadline)) : { text: answer.reply.tip, model: null };
-    return { found, answer, reply: joinReply({ facts: answer.reply.facts, tip: phrased.text }), model: phrased.model };
+    // 권고 문장은 서버가 승인한 동의 문장 중에서만 고릅니다(고정 안내와 숫자뿐인 요약은 권고가 없음).
+    const picked = await chooseTips(answer.reply.tips, message, aiSignal(deadline));
+    return { found, answer, reply: joinReply(answer.reply, picked.choices), model: picked.model };
   }, () => null);
   const found = result?.found ?? fallbackIntent();
   const answer = result?.answer ?? await answerFor(found.intent, snapshot, location, search);
@@ -143,16 +144,16 @@ export async function chat(userId: number, message: string, location?: Location,
 async function answerFor(intent: Intent, snapshot: CaffeineSnapshot, location: Location | undefined, search: Search) {
   const empty = { recommended: [] as MenuCard[], excluded: [] as Array<MenuCard & { reason: string }>, notice: null as string | null };
   // 고정 안내와 숫자뿐인 요약은 다듬지 않습니다.
-  const fixed = (facts: string) => ({ reply: { facts, tip: '' }, polish: false, menus: empty, suggestDecaf: false });
+  const fixed = (facts: string) => ({ reply: { facts, tips: [] as TipKey[] }, menus: empty, suggestDecaf: false });
   if (intent === 'SYMPTOM') return fixed(symptomReply);
   if (intent === 'OTHER') return fixed(otherReply);
   if (intent === 'WEEK_SUMMARY') return fixed(weekSummaryText(snapshot));
   if (intent === 'TODAY_LOG') return fixed(todayLogText(snapshot));
   const found = await menus(snapshot, location, search);
-  const suggestDecaf = snapshot.remainingMg <= 0 || snapshot.afternoonShare >= afternoonDecafShare;
+  const suggestDecaf = snapshot.remainingExactMg <= 0 || snapshot.afternoonShare >= afternoonDecafShare;
   const first = found.recommended.find(menu => menu.caffeineMg !== null);
-  const best = snapshot.remainingMg > 0 && first ? { name: `${first.name} ${first.size}`, caffeineMg: first.caffeineMg as number } : null;
-  return { reply: canDrinkMoreText(snapshot, best, snapshot.remainingMg > 0 && snapshot.afternoonShare >= afternoonDecafShare), polish: true, menus: found, suggestDecaf };
+  const best = snapshot.remainingExactMg > 0 && first ? { name: `${first.name} ${first.size}`, caffeineMg: first.caffeineMg as number } : null;
+  return { reply: canDrinkMoreText(snapshot, best, snapshot.remainingExactMg > 0 && snapshot.afternoonShare >= afternoonDecafShare), menus: found, suggestDecaf };
 }
 
 export async function readMessages(userId: number, limit = 30) {

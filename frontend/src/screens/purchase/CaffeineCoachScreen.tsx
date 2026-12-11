@@ -522,7 +522,11 @@ function Meter({ today }: { today: CoachAdvice }) {
       <Text style={s.meterText}>오늘 <Text style={s.meterNumber}>{today.todayMg}</Text>mg</Text>
       <View style={s.meterTrack}><View style={[s.meterFillLive, over && s.meterFillOver, { width: `${ratio}%` }]} /></View>
       <Text style={[s.meterText, over ? s.meterOver : s.meterGreen]}>
-        {over ? '초과 ' : '여유 '}<Text style={s.meterNumber}>{over ? today.overMg : today.remainingMg}</Text>mg
+        {over ? '초과 ' : '여유 '}
+        {/* 본문과 같은 표시를 쓰도록 서버 문구를 따릅니다(399.95mg이면 '0.1mg 미만'). */}
+        {over || today.remainingText === `${today.remainingMg}mg`
+          ? <><Text style={s.meterNumber}>{over ? today.overMg : today.remainingMg}</Text>mg</>
+          : today.remainingText}
       </Text>
     </View>
   );

@@ -168,7 +168,7 @@ test('실제 서버 모드의 리포트를 불러오지 못하면 다시 불러�
 
 test('실제 서버 모드의 대화는 서버 합계와 답, 제외 사유를 보여 주고 실패하면 질문을 되돌린다', async () => {
   mockEnv.useMockApi = false;
-  const today = { date: '2026-12-11', todayMg: 250, limitMg: 300, remainingMg: 50, overMg: 0, unknownCount: 1 };
+  const today = { date: '2026-12-11', todayMg: 250, limitMg: 300, remainingMg: 50, overMg: 0, remainingText: '50mg', unknownCount: 1 };
   mockResources['/api/caffeine/coach/advice'] = { ...today, advice: '오늘 250mg 마셨어요. 기준 300mg까지 50mg 남았어요.' };
   mockResources['/api/caffeine/coach/messages'] = [{ id: '1', role: 'USER', content: '어제 질문', createdAt: '2026-12-10T01:00:00.000Z' }];
   const { tree, navigation } = render('chat');
@@ -203,6 +203,17 @@ test('실제 서버 모드의 대화는 서버 합계와 답, 제외 사유를 �
   await act(async () => { pressable(tree, '보내기').props.onPress(); });
   expect(texts(tree)).toContain('잠시 후 다시 시도해 주세요.');
   expect(tree.root.findByType(TextInput).props.value).toBe('이번 주 어땠어?');
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 상단 계기는 본문과 같이 0.1mg 미만 잔여량을 보여 준다', () => {
+  mockEnv.useMockApi = false;
+  mockResources['/api/caffeine/coach/advice'] = { date: '2026-12-11', todayMg: 400, limitMg: 400, remainingMg: 0, overMg: 0,
+    remainingText: '0.1mg 미만', unknownCount: 0, advice: '오늘 400mg 마셨어요. 기준 400mg까지 0.1mg 미만 남았어요.' };
+  mockResources['/api/caffeine/coach/messages'] = [];
+  const { tree } = render('chat');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['여유 0.1mg 미만', '오늘 400mg 마셨어요. 기준 400mg까지 0.1mg 미만 남았어요.']));
+  expect(texts(tree)).not.toContain('여유 0mg');
   act(() => tree.unmount());
 });
 

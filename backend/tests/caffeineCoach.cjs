@@ -34,6 +34,9 @@ test('decide: 월요일 17:30, 합계 330mg / 기준 400이면 LIMIT 1건', () =
   assert.equal(snapshot.todayMg, 330);
   const alerts = decide(snapshot, settings, noHistory, now, { kind: 'INTAKE', consumedAt: intake('16:50', 150).consumedAt });
   assert.deepEqual(alerts, [{ type: 'CAFFEINE_LIMIT', dedupeKey: 'LIMIT:2026-12-07' }]);
+  // 리뷰: 80% 조건도 실제 합계로 판단합니다. 319.95mg은 400mg의 80% 미만이라 알림이 없고, 320mg부터 보냅니다.
+  assert.deepEqual(decide(summarize([intake('09:00', 319.95)], now, 400), settings, noHistory, now, { kind: 'SCHEDULE' }), []);
+  assert.deepEqual(decide(summarize([intake('09:00', 320)], now, 400), settings, noHistory, now, { kind: 'SCHEDULE' }).map(a => a.dedupeKey), ['LIMIT:2026-12-07']);
   // 80% 알림을 받은 날에도 기준을 넘으면 초과 알림을 한 번 더 보내고, 그 뒤로는 보내지 않습니다.
   const over = summarize([intake('09:00', 450)], now, 400);
   const sent80 = { ...noHistory, sentToday: 1, sentKeys: ['LIMIT:2026-12-07'] };
@@ -360,6 +363,7 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     assert.equal(advice.limitMg, 300);
     assert.equal(advice.remainingMg, 50);
     assert.equal(advice.unknownCount, 1);
+    assert.equal(advice.remainingText, '50mg');
     assert.match(advice.advice, /250mg.*300mg.*50mg.*1건/);
 
     // AI가 실패하면(null) 규칙과 템플릿으로 답합니다.

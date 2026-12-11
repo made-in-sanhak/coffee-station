@@ -61,7 +61,7 @@
 
 | Method | 경로 | 요청 → 응답 `data` |
 | --- | --- | --- |
-| GET | `/api/caffeine/coach/advice` | → `{ date, todayMg, limitMg, remainingMg, overMg, unknownCount, advice }` (대화 화면 상단 바). AI를 부르지 않는다. |
+| GET | `/api/caffeine/coach/advice` | → `{ date, todayMg, limitMg, remainingMg, overMg, remainingText, unknownCount, advice }` (대화 화면 상단 바). `remainingText`는 본문과 같은 남은 양 표시(`'49.6mg'`, 0.1mg보다 작게 남으면 `'0.1mg 미만'`). AI를 부르지 않는다. |
 | POST | `/api/caffeine/coach/chat` | `{ message(1~200자), lat?, lng? }` → `{ intent, reply, model, today, menus: { recommended, excluded, notice }, recommendationConditions }` |
 | GET | `/api/caffeine/coach/messages` | → 최근 대화 30개(오래된 순) `[{ id, role: USER/COACH, content, context, createdAt }]` |
 | GET | `/api/caffeine/monthly?month=YYYY-MM` | 구매 캘린더 카페인 보기 → `{ month, limitMg, stats: { recordedDays, averageMg, overLimitDays, unknownCount, peakHour, ... }, days: [{ date, totalMg, unknownCount, items }] }`. 날짜는 한국 시간, 기준 초과는 내 코치 기준으로 센다. `analysis`는 리포트 화면의 코치 분석(기준 초과 요일·날짜, 가장 많이 마신 시, 미확인 건수, 디카페인 제안)으로, 서버 계산값만 쓴 템플릿 문장이다 |

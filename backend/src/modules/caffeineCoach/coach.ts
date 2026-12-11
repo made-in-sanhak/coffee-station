@@ -34,8 +34,10 @@ export interface MenuCard {
   isDemo: boolean;
 }
 
+// remainingText는 화면이 남은 양을 본문과 같게 보여 주도록 서버가 만든 표시 문구입니다('49.6mg', '0.1mg 미만').
 const today = (s: CaffeineSnapshot) => ({
   date: s.date, todayMg: s.todayMg, limitMg: s.limitMg, remainingMg: s.remainingMg, overMg: s.overMg,
+  remainingText: remainingLabel(s),
   unknownCount: s.todayUnknownCount,
 });
 

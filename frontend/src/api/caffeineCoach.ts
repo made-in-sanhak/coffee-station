@@ -12,6 +12,8 @@ export type CoachToday = {
   limitMg: number;
   remainingMg: number;
   overMg: number;
+  // 서버가 본문과 같게 만든 남은 양 표시('49.6mg', 실제로 남았지만 0.1mg보다 작으면 '0.1mg 미만')
+  remainingText: string;
   unknownCount: number;
 };
 

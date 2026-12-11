@@ -71,10 +71,12 @@ export function summarize(records: IntakeRecord[], now: Date, limitMg: number): 
     const { date, hour } = kst(time);
     if (date < first || date > today) continue;
     const mg = record.totalCaffeineMg;
-    days.set(date, (days.get(date) ?? 0) + (mg ?? 0));
+    // 마신 시간대 습관(기록 도우미)은 함량과 관계없이 셉니다.
     hourDays[hour].add(date);
     if (date === today) todayItems.push(record);
+    // 함량을 모르는 기록은 0mg으로 세지 않고 건수만 셉니다(그런 기록만 있는 날은 기록한 날·평균에서 빠짐).
     if (mg === null) { unknownCount++; continue; }
+    days.set(date, (days.get(date) ?? 0) + mg);
     hourlyMg[hour] += mg;
     knownTotal += mg;
     if (hour >= 14) afternoon += mg;

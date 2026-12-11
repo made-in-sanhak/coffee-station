@@ -44,9 +44,10 @@ export function periodStats(records: IntakeRecord[], start: string, days: number
     if (!Number.isFinite(time.getTime())) continue;
     const { date, hour } = kst(time);
     if (date < start || date > end) continue;
-    totals.set(date, (totals.get(date) ?? 0) + (record.totalCaffeineMg ?? 0));
-    if (record.totalCaffeineMg === null) unknownCount++;
-    else hours[hour] += record.totalCaffeineMg;
+    // 함량을 모르는 기록은 0mg으로 세지 않고 건수만 셉니다. 그런 기록만 있는 날은 기록한 날·평균·초과일에서 뺍니다.
+    if (record.totalCaffeineMg === null) { unknownCount++; continue; }
+    totals.set(date, (totals.get(date) ?? 0) + record.totalCaffeineMg);
+    hours[hour] += record.totalCaffeineMg;
   }
   const dailyMg = Array.from({ length: days }, (_, i) => addDays(start, i))
     .map(date => ({ date, mg: Math.round(totals.get(date) ?? 0) }));

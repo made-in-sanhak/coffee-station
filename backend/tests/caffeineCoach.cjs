@@ -35,6 +35,11 @@ test('decide: 월요일 17:30, 합계 330mg / 기준 400이면 LIMIT 1건', () =
   assert.equal(snapshot.todayMg, 330);
   const alerts = decide(snapshot, settings, noHistory, now, { kind: 'INTAKE', consumedAt: intake('16:50', 150).consumedAt });
   assert.deepEqual(alerts, [{ type: 'CAFFEINE_LIMIT', dedupeKey: 'LIMIT:2026-12-07' }]);
+  // 80% 알림을 받은 날에도 기준을 넘으면 초과 알림을 한 번 더 보내고, 그 뒤로는 보내지 않습니다.
+  const over = summarize([intake('09:00', 450)], now, 400);
+  const sent80 = { ...noHistory, sentToday: 1, sentKeys: ['LIMIT:2026-12-07'] };
+  assert.deepEqual(decide(over, settings, sent80, now, { kind: 'SCHEDULE' }), [{ type: 'CAFFEINE_LIMIT', dedupeKey: 'LIMIT:OVER:2026-12-07' }]);
+  assert.deepEqual(decide(over, settings, { ...sent80, sentToday: 2, sentKeys: ['LIMIT:2026-12-07', 'LIMIT:OVER:2026-12-07'] }, now, { kind: 'SCHEDULE' }), []);
 });
 
 test('decide: 방해 금지 시간이면 0건, 오늘 이미 3건 보냈으면 0건', () => {
@@ -93,6 +98,9 @@ test('summarize: 미확인 함량은 0으로 세지 않고 따로 세며, 30일 
   assert.equal(snapshot.weekdayAverageMg[1], 450);
   assert.equal(snapshot.hourlyMg[15], 250);
   assert.equal(snapshot.afternoonShare, 0.28);
+  // 함량을 모르는 기록만 있는 날은 0mg인 날로 평균에 넣지 않습니다(리뷰: 200, 200, 미확인 → 평균 200).
+  const unknownDay = summarize([intake('09:00', 200, '2026-12-05'), intake('09:00', 200, '2026-12-06'), intake('09:00', null, '2026-12-07')], now, 400);
+  assert.deepEqual([unknownDay.recordedDays, unknownDay.averageMg, unknownDay.unknownCount, unknownDay.todayUnknownCount], [2, 200, 1, 1]);
   // 기준 시각 이후 시각으로 적은 오늘 기록은 아직 세지 않습니다.
   const noon = summarize([intake('09:00', 200), intake('15:00', 250)], monday('12:00'), 400);
   assert.equal(noon.todayMg, 200);
@@ -121,12 +129,12 @@ test('주간 리포트: 지난주 월~일 통계와 템플릿 문장을 서버�
     intake('16:00', null, '2026-12-03'), intake('10:00', 999, '2026-11-29'), intake('10:00', 999, '2026-12-07'),
   ], '2026-11-30', 7, 400);
   assert.deepEqual({ ...stats, dailyMg: undefined }, {
-    periodType: 'WEEK', periodStart: '2026-11-30', periodEnd: '2026-12-06', limitMg: 400, recordedDays: 3, averageMg: 200,
+    periodType: 'WEEK', periodStart: '2026-11-30', periodEnd: '2026-12-06', limitMg: 400, recordedDays: 2, averageMg: 300,
     overLimitDays: 1, overDays: [{ date: '2026-11-30', mg: 420 }], unknownCount: 1, dailyMg: undefined, peakHour: 10,
   });
   assert.equal(stats.dailyMg.length, 7);
   assert.equal(weeklyReportText(stats),
-    '지난주(11/30(월)~12/6(일)) 3일 기록했고 하루 평균 200mg이에요. 기준 400mg을 넘은 날은 1일(11/30(월))이에요. 10시대에 가장 많이 마셨어요. 함량을 모르는 1건은 계산에서 빠졌어요.');
+    '지난주(11/30(월)~12/6(일)) 2일 기록했고 하루 평균 300mg이에요. 기준 400mg을 넘은 날은 1일(11/30(월))이에요. 10시대에 가장 많이 마셨어요. 함량을 모르는 1건은 계산에서 빠졌어요.');
 });
 
 test('월간 카페인 보기: 날짜별 합계·기록과 달 요약(내 기준)', () => {
@@ -141,7 +149,10 @@ test('월간 카페인 보기: 날짜별 합계·기록과 달 요약(내 기준
     ['2026-12-01', 75, 0, ['d']], ['2026-12-02', 350, 0, ['a', 'b']], ['2026-12-03', 0, 1, ['c']],
   ]);
   assert.deepEqual({ type: view.stats.periodType, recorded: view.stats.recordedDays, average: view.stats.averageMg, over: view.stats.overLimitDays, days: view.stats.dailyMg.length, peak: view.stats.peakHour },
-    { type: 'MONTH', recorded: 3, average: 142, over: 1, days: 31, peak: 9 });
+    { type: 'MONTH', recorded: 2, average: 213, over: 1, days: 31, peak: 9 });
+  // 리뷰 예시: 200mg, 200mg, 미확인 1잔인 사흘 → 기록한 날 2일, 평균 200mg
+  const review = periodStats([intake('09:00', 200, '2026-12-01'), intake('09:00', 200, '2026-12-02'), intake('09:00', null, '2026-12-03')], '2026-12-01', 31, 400, 'MONTH');
+  assert.deepEqual([review.recordedDays, review.averageMg, review.unknownCount], [2, 200, 1]);
 });
 
 test('리포트 코치 분석: 서버 계산값으로 초과 요일·시간대·미확인·제안을 만듭니다', () => {
@@ -332,11 +343,18 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
 
     // AI가 숫자를 바꾸면 템플릿, 그대로 두면 다듬은 문장을 씁니다.
     settingsRows.delete(7);
-    llm.json = async request => request.schema.properties.intent
-      ? { intent: 'CAN_DRINK_MORE', menuName: '' }
-      : { text: '오늘 250mg 드셨고 400mg 기준까지 150mg 남았어요. 아메리카노 Regular(150mg)까지 괜찮아요.' };
+    const signals = [];
+    llm.json = async request => {
+      // 재시도 대기까지 끊는 전체 시한이 두 호출 모두에 걸립니다.
+      signals.push(request.signal);
+      return request.schema.properties.intent
+        ? { intent: 'CAN_DRINK_MORE', menuName: '' }
+        : { text: '오늘 250mg 드셨고 400mg 기준까지 150mg 남았어요. 아메리카노 Regular(150mg)까지 괜찮아요.' };
+    };
     const polished = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
     assert.equal(polished.model, 'claude-haiku-5-5');
+    assert.equal(signals.length, 2);
+    assert.ok(signals.every(signal => signal instanceof AbortSignal && !signal.aborted));
     assert.equal(polished.menus.recommended[0].priceId, '11');
     assert.match(polished.reply, /드셨고/);
     llm.json = async request => request.schema.properties.intent
@@ -358,6 +376,19 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     assert.deepEqual(history.slice(0, 2).map(m => m.role), ['USER', 'COACH']);
     assert.equal(history[1].context.remainingMg, 50);
     assert.equal((await call('/messages', 'GET', undefined, 8)).body.data.length, 0);
+
+    // 운영에서 추천이 막혀 있으면 코치도 추천 검색을 부르지 않고 남은 양만 안내합니다.
+    const { env } = require('../dist/config/env');
+    const searchCount = searches.length;
+    llm.json = async () => null;
+    env.nodeEnv = 'production';
+    try {
+      const blocked = (await call('/chat', 'POST', { message: '한 잔 더 마셔도 돼?' })).body.data;
+      assert.deepEqual(blocked.menus, { recommended: [], excluded: [], notice: '메뉴 추천은 아직 준비 중이에요. 남은 양만 참고해 주세요.' });
+      assert.equal(searches.length, searchCount);
+    } finally {
+      env.nodeEnv = 'test';
+    }
   } finally {
     llm.json = original;
     server.close();

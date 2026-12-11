@@ -49,8 +49,10 @@ export function decide(snapshot: CaffeineSnapshot, settings: CoachSettings, hist
   if (room <= 0) return [];
   const { date, hour, weekday } = kst(now);
   const candidates: Alert[] = [];
+  // 기준 알림은 하루에 두 단계: 80% 이상(LIMIT:날짜)과 기준 초과(LIMIT:OVER:날짜).
+  // 80% 알림을 받은 날에도 기준을 넘으면 한 번 더 알리고, 처음부터 넘었으면 초과 알림만 보냅니다.
   if (settings.remainingAlert && snapshot.date === date && snapshot.todayMg >= snapshot.limitMg * 0.8) {
-    candidates.push({ type: 'CAFFEINE_LIMIT', dedupeKey: `LIMIT:${date}` });
+    candidates.push({ type: 'CAFFEINE_LIMIT', dedupeKey: snapshot.todayMg > snapshot.limitMg ? `LIMIT:OVER:${date}` : `LIMIT:${date}` });
   }
   if (settings.lateAlert && trigger.kind === 'INTAKE') {
     const intake = kst(new Date(trigger.consumedAt));

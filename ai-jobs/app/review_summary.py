@@ -42,7 +42,7 @@ class Review:
 
 
 class MockReviewSummarizer:
-    # Extractive preview, not a Gemini-generated opinion or quality score.
+    # Extractive preview, not an AI-generated opinion or quality score.
     version = 'mock-opinions-v2'
 
     def summarize(self, reviews):

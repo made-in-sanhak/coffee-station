@@ -4,8 +4,8 @@ const path = require('node:path');
 function mvpSettings(mode, values = process.env, extraction = 'mock') {
   if (!['mock', 'mysql-seed'].includes(mode))
     throw new Error('Choose mock or mysql-seed');
-  if (!['mock', 'gemini'].includes(extraction))
-    throw new Error('Choose mock or gemini');
+  if (!['mock', 'claude'].includes(extraction))
+    throw new Error('Choose mock or claude');
   return {
     ...values,
     NODE_ENV: 'development',

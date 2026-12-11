@@ -1,5 +1,7 @@
 # 추천 탭 DB 연동 MVP 구현 기준
 
+> 2026-12 변경: AI 제공자가 Gemini에서 Claude로 바뀌었다(`EXTRACTION_MODE=claude`, `ANTHROPIC_API_KEY`). 이 문서의 Gemini 표기와 검증 결과는 당시 기록이며, 현재 설정은 [AGENTS.md](../AGENTS.md)와 [카페인 코치](caffeine-coach.md)를 따른다.
+
 기준: 2026-11-11 `develop` 코드와 `산학프로젝트/최신 문서`의 API 명세서, 기능 명세서 F06, 요구사항 분석서 FR-20~23. 이 문서는 구현 계획이며 완료된 API를 뜻하지 않는다.
 
 ## 목표와 흐름

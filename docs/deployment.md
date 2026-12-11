@@ -10,7 +10,7 @@
 
 ## 환경과 실행
 
-.env.example의 기본 추출 모드는 mock이다. Gemini를 활성화하려면 키·모델 설정이 필요하지만 실서비스 활성화와 별개다. 비밀값은 환경으로 주입하고 로그·이미지·앱에 넣지 않는다. NODE_ENV 누락은 development, HOST 기본값은 0.0.0.0이므로 운영에서 production 지정과 차단을 확인해야 한다.
+.env.example의 기본 추출 모드는 mock이다. Claude를 활성화하려면 `EXTRACTION_MODE=claude`와 `ANTHROPIC_API_KEY`가 필요하지만 실서비스 활성화와 별개다. 비밀값은 환경으로 주입하고 로그·이미지·앱에 넣지 않는다. NODE_ENV 누락은 development, HOST 기본값은 0.0.0.0이므로 운영에서 production 지정과 차단을 확인해야 한다.
 
 Python은 ai-jobs의 유한 리뷰 작업을 실행하는 구조가 목표다. 현재 운영 작업 이미지/스케줄러/실제 DB 저장은 없다. 초기 제안은 같은 호스트의 일회성 작업 컨테이너이며 별도 작업 환경은 필요 시 검토한다. 확정·배포된 결정이 아니다. 로컬 export는 실제 Agent/운영 파이프라인을 대체하지 않는다.
 

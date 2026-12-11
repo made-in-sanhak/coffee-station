@@ -19,9 +19,17 @@ const id = (value: unknown) =>
 // 지도 도보 표기와 같은 분당 70m, 차량은 시속 30km로 직선 반경을 어림합니다.
 const metersPerMinute = { walk: 70, drive: 500 };
 
+// 카페인 코치 전용 서버 조건. 사용자 입력 조건(productConditions)에는 없습니다.
+// maxMg: 함량을 아는 메뉴 중 이 값 이하 / overMg: 이 값을 넘는 메뉴(제외 사유 안내용)
+export interface CaffeineBound {
+  maxMg?: number;
+  overMg?: number;
+}
+
 export async function searchProducts(
   input: unknown,
-  query: SelectProducts = select
+  query: SelectProducts = select,
+  caffeine: CaffeineBound = {}
 ) {
   const c: ProductConditions = productConditions(input);
   if (env.catalogMode !== "mysql-seed")
@@ -40,6 +48,14 @@ export async function searchProducts(
   if (c.tastes.includes("DECAF")) filters.push("m.is_decaf = 1");
   if (c.tastes.includes("MILK")) filters.push("m.has_milk = 1");
   if (c.knownCaffeineOnly) filters.push(`${menuCaffeineMgSql} >= 0`);
+  // 경계를 정확히 비교하도록 백만분의 1mg 단위 정수로 바꿔 비교합니다(함량은 DECIMAL(8,3), 0.2mg = 200000).
+  const microSql = `ROUND(${menuCaffeineMgSql} * 1000000)`;
+  for (const [bound, sql] of [[caffeine.maxMg, `${microSql} BETWEEN 0 AND ?`], [caffeine.overMg, `${microSql} > ?`]] as const) {
+    if (bound === undefined) continue;
+    if (!Number.isFinite(bound) || bound < 0) throw new AppError(422, "추천 조건을 확인해 주세요.");
+    filters.push(sql);
+    params.push(Math.round(bound * 1_000_000));
+  }
   let rows: Row[];
   try {
     rows = await query(

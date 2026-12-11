@@ -4,14 +4,14 @@ const { once } = require('node:events');
 const { test } = require('node:test');
 
 process.env.NODE_ENV = 'test';
-process.env.EXTRACTION_MODE = 'gemini';
-process.env.GEMINI_API_KEY = 'fixture-key';
-process.env.GEMINI_MODEL = 'fixture-model';
+process.env.EXTRACTION_MODE = 'claude';
+process.env.ANTHROPIC_API_KEY = 'fixture-key';
 process.env.JWT_SECRET = randomBytes(32).toString('hex');
 const { app } = require('../dist/app');
 const { pool } = require('../dist/config/db');
 const { signAccessToken } = require('../dist/modules/auth/tokens');
 const { userStore } = require('../dist/modules/auth/userStore');
+const { llm } = require('../dist/common/llm');
 
 test('caffeine API confirms records, separates unknown from zero and isolates accounts', async () => {
   const fetch = global.fetch;
@@ -61,10 +61,9 @@ test('caffeine API confirms records, separates unknown from zero and isolates ac
   pool.execute = execute;
   userStore.authenticate = async claims => ({ id: claims.userId, role: 'USER' });
   let extractedTime = null;
-  global.fetch = async () => Response.json({ candidates: [{
-    finishReason: 'STOP',
-    content: { parts: [{ text: JSON.stringify([{ menuName: '라떼', quantity: 1, consumedAt: extractedTime, caffeineMg: 800 }]) }] },
-  }] });
+  const extract = llm.extract;
+  // 모델이 함량(caffeineMg)을 지어내도 서버는 쓰지 않습니다.
+  llm.extract = async () => ({ items: [{ menuName: '라떼', quantity: 1, consumedAt: extractedTime, caffeineMg: 800 }] });
   const server = app.listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -144,6 +143,7 @@ test('caffeine API confirms records, separates unknown from zero and isolates ac
     assert.equal((await call(deletePath, 'DELETE')).status, 200);
     assert.equal((await call('/daily?date=2026-11-30')).data.knownCaffeineMg, 0);
   } finally {
+    llm.extract = extract;
     global.fetch = fetch;
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

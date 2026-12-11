@@ -68,6 +68,17 @@ export default function RecommendScreen({
   const submitting = useRef(false);
   const inputVersion = useRef(0);
   const appliedPreferences = useRef<string | null>(null);
+  // 다른 화면이 넘긴 취향 조건. 저장된 취향이 나중에 적용돼도 지워지지 않게 따로 기억합니다.
+  const requestedTastes = useRef<string[]>([]);
+  useEffect(() => {
+    const asked = route?.params?.tastes;
+    if (!asked?.length) return;
+    requestedTastes.current = [...new Set([...requestedTastes.current, ...asked])];
+    setProposal(null);
+    inputVersion.current++;
+    setRequest(previous => ({ ...previous, tastes: [...new Set([...previous.tastes, ...asked])] }));
+    navigation.setParams({ tastes: undefined });
+  }, [route?.params?.tastes, navigation]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -79,7 +90,10 @@ export default function RecommendScreen({
     const savedCriteria = {
       budget: preferences.priceMax,
       purposes: preferences.purposes.filter(value => value === '드라이브스루'),
-      tastes: preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
+      tastes: [...new Set([
+        ...preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
+        ...requestedTastes.current,
+      ])],
       travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
     };
     const signature = JSON.stringify(savedCriteria);

@@ -59,3 +59,9 @@ API 계약과 범위는 docs/screen-flows-purchases.md를 참조한다.
 011_commerce.sql은 타임딜, 재고 예약 주문, 결제 진행 상태와 주문 이력을 추가한다. 기존 메뉴/회원/구매 기록은 변경하지 않는다.
 로컬 개발 시 기존 DB 백업 후 자동 적용한다. 운영에서는 API 배포 전 승인된 migration 절차로 적용한다.
 키·CID·콜백 도메인 설정과 검증 범위는 docs/deals-orders-kakaopay.md를 참조한다.
+
+## 카페인 코치 (013)
+
+013_caffeine_coach.sql은 (develop의 012_ocr_budget과 번호가 겹치지 않도록 013을 쓴다) 카페인 코치 설정, 코치 대화, 주간·월간 리포트, 알림(중복 방지 키 포함), 푸시 토큰 테이블을 추가한다. 정의는 docs/erd/coffee_station_erd.sql을 따르며 기존 섭취 기록(caffeine_intakes)은 변경하지 않는다.
+로컬 개발 시 기존 DB 백업 후 자동 적용한다. 운영에서는 API 배포 전 승인된 migration 절차로 적용한다.
+설정 행이 없는 사용자는 서버 기본값(400mg, 방해 금지 22:00~08:00, 하루 최대 알림 3회)으로 동작한다. API는 docs/api.md의 카페인 코치 절을 참조한다.

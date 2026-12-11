@@ -7,7 +7,7 @@
 ```text
 React Native 앱 → Express/TypeScript 인증·조회·리뷰 API → MySQL
                                ↘ 개발용 DB 추천 / 모의 카탈로그
-                               ↘ Gemini 조건 추출 코드 (실제 품질 평가 전)
+                               ↘ Claude 조건 추출 코드 (실제 품질 평가 전)
 Python 리뷰 작업 → 모의 분석 저장소 / 모의 JSON 파일 → Express 모의 리뷰 조회
 ```
 
@@ -44,7 +44,7 @@ SQL SOURCE나 db:community를 fetch마다 따로 실행하지 않아도 됩니�
 
 중간발표 준비 순서와 단계별 실행 프롬프트는 [AI 추천 MVP 계획](docs/midterm-ai-mvp-plan.md)을 따른다. Python 리뷰 Agent의 실제 서비스 연결은 이번 발표용 추천의 선행 조건이 아니다.
 
-Node.js, Python 3.11 이상을 사용한다. `.env.example`을 복사해 필요한 값만 채우고 비밀값을 저장소에 넣지 않는다. 모의 추천 테스트에는 Gemini 키·실제 DB가 필요 없다.
+Node.js, Python 3.11 이상을 사용한다. `.env.example`을 복사해 필요한 값만 채우고 비밀값을 저장소에 넣지 않는다. 모의 추천 테스트에는 Claude 키·실제 DB가 필요 없다.
 
 ```powershell
 cd backend

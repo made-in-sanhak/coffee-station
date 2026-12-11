@@ -49,7 +49,8 @@ export type RootStackParamList = {
     quantity: number;
   };
   Compare: { menu?: string; size?: string; temperature?: 'HOT' | 'ICE' } | undefined;
-  Recommend: { emptyResult?: true } | undefined;
+  // tastes: 다른 화면(예: 카페인 코치의 디카페인 버튼)에서 미리 고른 취향 조건
+  Recommend: { emptyResult?: true; tastes?: Array<'디카페인'> } | undefined;
   RecommendationResult: { request: RecommendationRequest; proposalId?: string };
   Community:
     | { tab?: 'reviews' | 'meetups'; cafeId?: string; cafeName?: string }
@@ -62,7 +63,8 @@ export type RootStackParamList = {
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
   Calendar: undefined;
   Caffeine: { orderId?: string; menuName?: string; quantity?: number; cafeName?: string } | undefined;
-  CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings' } | undefined;
+  // month: 리포트로 볼 달(YYYY-MM). 없으면 이번 달
+  CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings'; month?: string } | undefined;
   Coupons: undefined;
   Owner: undefined;
   OwnerMenus: { cafeId?: string; mode?: 'event'; refreshedAt?: number } | undefined;

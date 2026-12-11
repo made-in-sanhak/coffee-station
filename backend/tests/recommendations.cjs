@@ -7,20 +7,21 @@ const path = require('node:path');
 process.env.EXTRACTION_MODE = 'mock';
 process.env.NODE_ENV = 'test';
 process.env.PORT='8080'; process.env.DB_PORT='3306';
-delete process.env.GEMINI_API_KEY;
-delete process.env.GEMINI_MODEL;
+delete process.env.ANTHROPIC_API_KEY;
 delete process.env.JWT_SECRET;
 const { app } = require('../dist/app');
 const { env, loadSettings } = require('../dist/config/env');
 const { pool } = require('../dist/config/db');
 pool.query = pool.execute = pool.getConnection = () => { throw new Error('DB calls forbidden in mock tests'); };
 
-test('settings reject invalid modes, ports and missing Gemini credentials', () => {
+test('settings reject invalid modes, ports and missing Claude credentials', () => {
  assert.equal(loadSettings({}).extractionMode, 'mock');
- for (const values of [{EXTRACTION_MODE:'other'}, {NODE_ENV:'prod'}, {PORT:'abc'}, {DB_PORT:'0'}, {EXTRACTION_MODE:'gemini'}]) {
+ for (const values of [{EXTRACTION_MODE:'other'}, {NODE_ENV:'prod'}, {PORT:'abc'}, {DB_PORT:'0'}, {EXTRACTION_MODE:'claude'}, {ANTHROPIC_MODEL:'bad model'}]) {
   assert.throws(() => loadSettings(values));
  }
- assert.equal(loadSettings({EXTRACTION_MODE:'gemini',GEMINI_API_KEY:'test-only',GEMINI_MODEL:'test-model'}).extractionMode,'gemini');
+ const claude = loadSettings({EXTRACTION_MODE:'claude',ANTHROPIC_API_KEY:'test-only'});
+ assert.equal(claude.extractionMode,'claude');
+ assert.equal(claude.anthropic.model,'claude-haiku-5-5');
 });
 test('Express prepares/confirms/searches without Python or LLM', async () => {
  const directory = await mkdtemp(path.join(tmpdir(),'coffee-agent-test-'));

@@ -1,4 +1,4 @@
-"""Offline mock analysis job. No HTTP server, actual DB, or Gemini access."""
+"""Offline mock analysis job. No HTTP server, actual DB, or external AI access."""
 from pathlib import Path
 import json
 import sys

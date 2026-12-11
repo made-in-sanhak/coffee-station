@@ -14,7 +14,7 @@ Backend (`backend/`):
 npm run dev                                   # full local setup, then tsx watch on port 8080
 npm run dev:mvp                               # mock catalog, no DB setup, no external AI
 npm run dev:mvp:db                            # queries an already prepared MySQL, no external AI
-npm run dev:mvp:gemini                        # same DB, real Gemini calls
+npm run dev:mvp:claude                        # same DB, real Claude calls
 npm run smoke:mvp                             # against a running dev:mvp server
 npm run typecheck
 npm test                                      # tsc build, then node --test tests/*.cjs
@@ -46,14 +46,14 @@ ai-jobs (`ai-jobs/`, Python 3.11+, after installing `requirements.txt`):
 
 ### MySQL tests
 
-`npm test` skips real-MySQL tests unless their variable is set: `QUOTA_TEST_PORT`, `COMMUNITY_TEST_DB`, `MIGRATION_TEST_DB`, `DEV_BOOTSTRAP_TEST`, `MENU_BOARD_TEST_DB`, `COMMERCE_TEST_DB`, `MEETUP_TEST_DB`, `OWNER_INVITE_TEST_DB`, `OWNER_MANAGEMENT_TEST_DB`, `PURCHASE_TEST_DB`. Run them only against an isolated test DB, never the app DB. CI (`backend-tests.yml`) covers the first six; it does not run the last four, nor any frontend check.
+`npm test` skips real-MySQL tests unless their variable is set: `QUOTA_TEST_PORT`, `COMMUNITY_TEST_DB`, `MIGRATION_TEST_DB`, `DEV_BOOTSTRAP_TEST`, `MENU_BOARD_TEST_DB`, `COMMERCE_TEST_DB`, `MEETUP_TEST_DB`, `OWNER_INVITE_TEST_DB`, `OWNER_MANAGEMENT_TEST_DB`, `PURCHASE_TEST_DB`, `COACH_TEST_DB`. Run them only against an isolated test DB, never the app DB; each expects its own DB name pattern (for example `coffee_coach_test_<n>`), and `OWNER_INVITE_TEST_DB` also needs `JWT_SECRET`. CI (`backend-tests.yml`) covers the first six; it does not run the last five, nor any frontend check.
 
 ## Configuration
 
 - One root `.env` serves both apps; `.env.example` lists names only. Do not read, edit or commit `.env`.
 - Backend: add new settings to `loadSettings` in `src/config/env.ts` instead of reading `process.env` in feature code (the existing OCR, KakaoPay and `DEV_OWNER_*` reads are exceptions). With `NODE_ENV=test` the `.env` file is not loaded.
 - Frontend: `babel.config.js` allowlists the few `.env` values that may enter the bundle. Server secrets must never be added there. Server addresses come from `config/app-environments.json`.
-- `EXTRACTION_MODE` (`mock` | `gemini`) selects natural-language extraction; `MVP_CATALOG_MODE` (`mock` | `mysql-seed`) selects the catalog. Product recommendation search requires `mysql-seed`. It serves DEMO rows and owner-verified OWNER rows: never present DEMO prices as verified.
+- `EXTRACTION_MODE` (`mock` | `claude`) selects natural-language extraction (`claude` needs `ANTHROPIC_API_KEY`; the old value `gemini` is mapped to `claude` when the key is set; without it development falls back to `mock` with a warning and production refuses to start). All Claude calls go through `src/common/llm.ts` (structured JSON output, server-side validation; tests replace `llm.extract`/`llm.json`); `MVP_CATALOG_MODE` (`mock` | `mysql-seed`) selects the catalog. Product recommendation search requires `mysql-seed`. It serves DEMO rows and owner-verified OWNER rows: never present DEMO prices as verified.
 
 ## Backend architecture
 
@@ -71,7 +71,7 @@ ai-jobs (`ai-jobs/`, Python 3.11+, after installing `requirements.txt`):
 - **Owner features**: `ownerInvites` (codes, `cafes.owner_id` linking, and the local-only `/auth/dev/owner` login), `ownerManagement` (menus, statistics, price requests), `commerce` (deals, orders) and `menuBoard` (OCR scan, diff, bulk apply, plus `/me` and `/dashboard`). Every query must be limited to the cafe owned by the logged-in account. The development owner must stay unusable outside loopback development.
 - **OCR** (`menuBoard/ocr.ts`, `routes/receipts.ts`): real CLOVA calls are paid, local-development-only, and share one monthly budget recorded in the directory from `config/ocrUsage.ts`. A call is reserved before sending and never retried. `CLOVA_OCR_CALL_LIMIT` defaults to 0.
 - **Personal records**: `purchases` (manual, unverified entries) and `caffeine` (intakes) accept batches with an idempotency key. Dates and months are computed in Korean time. The app calls `caffeine` through `frontend/src/api/caffeine.ts`, mainly from `CaffeineScreen`. Adult reference 400 mg is a server constant, and intakes with unknown caffeine are counted separately, never as 0.
-- **Recommendations** (`modules/recommendations`): three flows share one router. The product flow is `/search` and `/chat/prepare` → `/chat/confirm` (`productSearch`, `productChat`); `/mvp/*` is the development demo (`midterm*`); `/`, `/prepare`, `/confirm` are the older mock paths (`service`). In the product flow the model only extracts conditions; the server decides SQL, prices, cafes and ranking, and the user must confirm extracted conditions (a signed proposal) before searching. `productReasons` (Gemini-chosen reasons) exists but is not wired to the router, although `docs/api.md` still describes it.
+- **Recommendations** (`modules/recommendations`): three flows share one router. The product flow is `/search` and `/chat/prepare` → `/chat/confirm` (`productSearch`, `productChat`); `/mvp/*` is the development demo (`midterm*`); `/`, `/prepare`, `/confirm` are the older mock paths (`service`). In the product flow the model only extracts conditions; the server decides SQL, prices, cafes and ranking, and the user must confirm extracted conditions (a signed proposal) before searching. `productReasons` (Claude-chosen reasons) exists but is not wired to the router, although `docs/api.md` still describes it.
 - All recommendation routes and mock review summaries deliberately return 503 in production until shared quota and user binding are connected. Do not lift that guard incidentally. `MysqlQuotaStore` limits the caffeine natural-language preview (`caffeine/preview.ts`) but is not wired to the recommendation router, which still uses an in-memory limit per IP.
 - **Transactions**: use `transaction()` from `config/transaction.ts`. It destroys the connection when rollback fails.
 - **Tests** are `tests/*.cjs` with `node:test`. Set `process.env.NODE_ENV = 'test'` at the top before requiring `../dist/...`. Default tests stub `pool.query` and `fetch`.
@@ -102,4 +102,4 @@ ai-jobs (`ai-jobs/`, Python 3.11+, after installing `requirements.txt`):
 
 - PRs always target `develop`; `main` is only for releases and demos. Branches: `feature/<issue>-<name>`, `fix/<issue>-<name>`, `docs/<name>`, `chore/<name>`. Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `test:` followed by a Korean description.
 - Stage files individually (no `git add .`) and confirm `.env` is not staged.
-- Fill in `.github/PULL_REQUEST_TEMPLATE.md` and tick only checks that were actually performed. Mock tests do not count as verification of real MySQL, Gemini, Kakao, CLOVA or devices; report those separately.
+- Fill in `.github/PULL_REQUEST_TEMPLATE.md` and tick only checks that were actually performed. Mock tests do not count as verification of real MySQL, Claude, Kakao, CLOVA or devices; report those separately.

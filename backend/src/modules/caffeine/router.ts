@@ -8,6 +8,9 @@ import { authOf, requireAuth } from '../../middlewares/requireAuth';
 import { previewCaffeineIntakes } from './preview';
 import { koreaDate, parseConsumedAt, validDate } from './dates';
 import { menuCaffeineMgSql } from './menuCaffeine';
+import { afterIntakesSaved } from '../caffeineCoach/alerts';
+import { monthlyCaffeine } from '../caffeineCoach/report';
+import { settingsStore } from '../caffeineCoach/settings';
 
 const router = Router();
 const adultReferenceMg = 400;
@@ -104,6 +107,8 @@ router.post('/intakes/batch', async (req, res) => {
   const userId = authOf(res).userId;
   const conn = await pool.getConnection();
   let broken = false;
+  // 새로 저장한 기록. 연결을 돌려준 뒤에 코치 판단을 실행하려고 밖에 둡니다.
+  let saved: Intake[];
   try {
     await conn.beginTransaction();
     await conn.execute('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [userId]);
@@ -125,7 +130,7 @@ router.post('/intakes/batch', async (req, res) => {
       res.json(ok(ids.map(id => byId.get(id))));
       return;
     }
-    const saved: Intake[] = [];
+    saved = [];
     for (const { labelCaffeineMg, ...input } of inputs) {
       const menu = input.menuId ? await readMenuOption(conn, input.menuId) : undefined;
       const caffeineMg = menu ? menu.caffeineMg : labelCaffeineMg ?? null;
@@ -143,19 +148,30 @@ router.post('/intakes/batch', async (req, res) => {
       [userId, idempotencyKey, requestHash, JSON.stringify(saved.map(intake => intake.id))],
     );
     await conn.commit();
-    res.json(ok(saved));
   } catch (error) {
     try { await conn.rollback(); } catch { broken = true; }
     throw error;
   } finally {
     if (broken) conn.destroy(); else conn.release();
   }
+  // 트랜잭션 연결을 쥔 채로 코치가 연결을 더 빌리면, 동시 저장이 풀 크기를 넘을 때 서로를 기다리며 멈춥니다.
+  // 그래서 연결을 돌려준 뒤에 판단합니다. 새로 저장한 경우에만 실행합니다(같은 요청 재전송은 위에서 이미 응답).
+  await afterIntakesSaved(userId, saved.map(intake => intake.consumedAt));
+  res.json(ok(saved));
 });
 
 router.get('/daily', async (req, res) => {
   const { summary, items } = await readDay(authOf(res).userId, requestDate(req.query.date));
   items.sort((a, b) => a.consumedAt.localeCompare(b.consumedAt) || a.id.localeCompare(b.id));
   res.json(ok({ ...summary, items }));
+});
+
+// 구매 캘린더 카페인 보기: 한 달의 날짜별 합계·기록과 요약(기준은 내 코치 설정)
+router.get('/monthly', async (req, res) => {
+  const month = req.query.month;
+  if (typeof month !== 'string' || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || month < '2000-01') throw invalid();
+  const userId = authOf(res).userId;
+  res.json(ok(await monthlyCaffeine(userId, month, (await settingsStore.read(userId)).dailyLimitMg)));
 });
 
 router.get('/assessment', async (req, res) => {

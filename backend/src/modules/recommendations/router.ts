@@ -8,6 +8,7 @@ import { conditions, prepare, recommend, validateConfirmation } from './service'
 import midtermRouter from './midtermRouter';
 import { searchProducts } from './productSearch';
 import {prepareProductChat, confirmProductChat} from './productChat';
+import { recommendationsAvailable } from './availability';
 
 const router = Router();
 const rates = new Map<string, { count: number; until: number }>();
@@ -21,7 +22,7 @@ const limitIp: RequestHandler = (req, _res, next) => {
 };
 router.use((_req, _res, next) => {
   // 운영 추천 활성화는 #13에서 진행한다.
-  if (env.nodeEnv === 'production') { throw new AppError(503, '운영 추천은 아직 활성화되지 않았습니다.'); }
+  if (!recommendationsAvailable()) { throw new AppError(503, '운영 추천은 아직 활성화되지 않았습니다.'); }
   next();
 });
 router.post('/search', requireAuth, limitIp, async (req, res) => {

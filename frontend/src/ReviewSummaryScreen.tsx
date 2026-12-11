@@ -25,7 +25,7 @@ export default function ReviewSummaryScreen() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.badge}>모의 데이터 실습</Text>
       <Text style={styles.title}>가상 카페 · 리뷰 요약</Text>
-      <Text>현재는 실제 매장 데이터와 Gemini를 사용하지 않습니다.</Text>
+      <Text>현재는 실제 매장 데이터와 AI를 사용하지 않습니다.</Text>
       <View style={styles.controls}>
         <Button title="로컬 임시 리뷰" disabled={source === 'local'} onPress={() => setSource('local')} />
         <Button title="모의 서버 조회" disabled={source === 'server'} onPress={() => setSource('server')} />

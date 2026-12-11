@@ -22,7 +22,7 @@
 | GET | `/api/caffeine/assessment?menuId={priceId}&date=YYYY-MM-DD` | 일별 요약 필드와 선택한 메뉴 옵션 `candidate`, `projectedCaffeineMg`, `status`, `recommendationConditions` 반환. 날짜 생략 시 한국 시간 기준 오늘 | USER |
 | DELETE | `/api/caffeine/intakes/{intakeId}` | 잘못 등록한 내 기록 삭제 → `null`. 앱은 필요하면 수정한 값으로 다시 등록한다. | USER |
 
-성공은 `{ "success": true, "data": ..., "message": null }` 형식이다. 실패는 `{ "success": false, "data": null, "message": "사용자에게 보여 줄 문구" }` 형식이다. 잘못된 입력은 400, 토큰 누락·만료는 401, 타인 소유는 403, 대상 없음은 404, 주문 상태나 멱등 키 충돌은 409다. 자연어 호출 한도는 429, Gemini 오류는 502, DB 장애는 503을 사용한다.
+성공은 `{ "success": true, "data": ..., "message": null }` 형식이다. 실패는 `{ "success": false, "data": null, "message": "사용자에게 보여 줄 문구" }` 형식이다. 잘못된 입력은 400, 토큰 누락·만료는 401, 타인 소유는 403, 대상 없음은 404, 주문 상태나 멱등 키 충돌은 409다. 자연어 호출 한도는 429, AI(Claude) 오류는 502, DB 장애는 503을 사용한다.
 
 ### 입력·저장 필드
 
@@ -40,7 +40,7 @@
 
 ### 기록 후보와 저장
 
-- 자연어 미리보기는 기존 추천의 준비·확인 흐름을 따른다. Gemini는 메뉴명·수량·시각을 후보로 추출한다. 메뉴 옵션을 특정하려면 사이즈가 필요한 경우와 같이 확인할 항목이 있으면 `NEEDS_CLARIFICATION`과 `unresolved`를 반환한다. 확인 가능한 상태는 `AWAITING_CONFIRMATION`이다. 미리보기에서 확정하지 못한 필드는 생략한다. 사용자가 직접 입력으로 보완할 수 있다.
+- 자연어 미리보기는 기존 추천의 준비·확인 흐름을 따른다. Claude는 메뉴명·수량·시각을 후보로 추출한다. 메뉴 옵션을 특정하려면 사이즈가 필요한 경우와 같이 확인할 항목이 있으면 `NEEDS_CLARIFICATION`과 `unresolved`를 반환한다. 확인 가능한 상태는 `AWAITING_CONFIRMATION`이다. 미리보기에서 확정하지 못한 필드는 생략한다. 사용자가 직접 입력으로 보완할 수 있다.
 - 주문 미리보기는 서버가 로그인 사용자 소유의 `PICKED_UP` 주문인지 조회한다. 후보에 `orderedQuantity`를 담고 `quantity`는 사용자가 직접 정한다. 주문 상품이 정확한 메뉴 옵션에 연결되면 함량을 표시한다. 이미 기록한 주문이면 `status: "ALREADY_RECORDED"`, `items: []`, `unresolved: []`와 함께 `existingIntake`를 반환한다.
 - 저장 시 서버가 입력을 검사한다. 주문 연동 시에는 소유권·상태를 다시 확인하고, 한 주문에 섭취 기록 한 건을 허용하며 주문 수량을 넘기면 거절한다. 같은 사용자와 `idempotencyKey`로 동일한 저장 요청을 재시도하면 기존 결과를 반환한다. 키에 연결된 기록을 삭제했거나 같은 키로 다른 입력을 보내면 409다. 배치는 최대 20건이며 전부 저장되거나 전부 실패하도록 처리한다.
 
@@ -87,7 +87,7 @@
 
 ## 4. 구현 순서와 완료 기준
 
-로컬 `npm.cmd run dev`는 섭취 기록, 메뉴별 함량, AI 호출 제한을 적용한다. 수동으로 구성하는 DB는 [메뉴 함량 마이그레이션과 시드 실행 순서](../backend/sql/migrations/README.md#메뉴-옵션별-카페인-008-010)를 따른다. 별도로 DB를 관리하는 환경에서는 [섭취 기록 마이그레이션](../backend/sql/migrations/007_caffeine_intakes.sql)과 [AI 호출 제한 마이그레이션](../backend/sql/migrations/001_recommendation_quota.sql)을 적용한다. 자연어 미리보기는 `EXTRACTION_MODE=gemini`에서 기존 Gemini 키·모델을 사용한다. 기본 모드에서는 직접 입력 안내를 반환한다.
+로컬 `npm.cmd run dev`는 섭취 기록, 메뉴별 함량, AI 호출 제한을 적용한다. 수동으로 구성하는 DB는 [메뉴 함량 마이그레이션과 시드 실행 순서](../backend/sql/migrations/README.md#메뉴-옵션별-카페인-008-010)를 따른다. 별도로 DB를 관리하는 환경에서는 [섭취 기록 마이그레이션](../backend/sql/migrations/007_caffeine_intakes.sql)과 [AI 호출 제한 마이그레이션](../backend/sql/migrations/001_recommendation_quota.sql)을 적용한다. 자연어 미리보기는 `EXTRACTION_MODE=claude`에서 `ANTHROPIC_API_KEY`·`ANTHROPIC_MODEL`을 사용한다. 기본 모드에서는 직접 입력 안내를 반환한다.
 
 | 순서 | 작업 | 완료 기준 |
 | --- | --- | --- |

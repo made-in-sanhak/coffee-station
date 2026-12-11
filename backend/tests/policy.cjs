@@ -24,3 +24,9 @@ test('legacy EXTRACTION_MODE=gemini keeps the server running and warns',()=>{
  r=loadEnv({EXTRACTION_MODE:'gemini',ANTHROPIC_API_KEY:'test-only'});
  assert.equal(r.status,0);assert.equal(r.stdout.trim(),'claude');assert.equal(r.stderr.includes('test-only'),false);
 });
+test('legacy EXTRACTION_MODE=gemini without a key still stops a production server',()=>{
+ // 별도 프로세스로 띄우면 운영 모드가 개발자의 .env를 읽으므로, 설정 함수만 직접 검사합니다.
+ const {loadSettings}=require('../dist/config/env');
+ assert.throws(()=>loadSettings({EXTRACTION_MODE:'gemini',NODE_ENV:'production'}),/EXTRACTION_MODE=claude and ANTHROPIC_API_KEY/);
+ assert.equal(loadSettings({EXTRACTION_MODE:'gemini',NODE_ENV:'production',ANTHROPIC_API_KEY:'test-only'}).extractionMode,'claude');
+});

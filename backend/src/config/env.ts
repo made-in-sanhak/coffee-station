@@ -19,9 +19,12 @@ export function loadSettings(values: NodeJS.ProcessEnv) {
   const nodeEnv = values.NODE_ENV ?? 'development';
   const anthropicKey = values.ANTHROPIC_API_KEY?.trim() ?? '';
   let extractionMode = values.EXTRACTION_MODE ?? 'mock';
-  // AI 제공자가 Gemini에서 Claude로 바뀌었습니다. 예전 설정값 gemini는 키가 있으면 claude로,
-  // 없으면 서버가 멈추지 않도록 mock으로 바꾸고 알립니다.
+  // AI 제공자가 Gemini에서 Claude로 바뀌었습니다. 예전 설정값 gemini는 키가 있으면 claude로 바꿉니다.
+  // 키가 없을 때 개발에서는 mock으로 바꾸고 알리지만, 운영에서는 설정 실수가 드러나도록 예전처럼 시작을 막습니다.
   if (extractionMode === 'gemini') {
+    if (!anthropicKey && nodeEnv === 'production') {
+      throw new Error('EXTRACTION_MODE=gemini is no longer supported: set EXTRACTION_MODE=claude and ANTHROPIC_API_KEY');
+    }
     extractionMode = anthropicKey ? 'claude' : 'mock';
     console.warn(`EXTRACTION_MODE=gemini는 더 이상 쓰지 않습니다. ${extractionMode} 모드로 실행합니다. EXTRACTION_MODE=claude와 ANTHROPIC_API_KEY를 설정해 주세요.`);
   }

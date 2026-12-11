@@ -3,9 +3,10 @@ import { AppError } from '../../common/AppError';
 import { llm } from '../../common/llm';
 import { pool } from '../../config/db';
 import { MysqlQuotaStore } from '../recommendations/mysqlQuota';
+import { recommendationsAvailable } from '../recommendations/availability';
 import { searchProducts } from '../recommendations/productSearch';
 import { createQuota } from '../recommendations/quota';
-import { extractIntent, polish, ruleIntent, type Intent, type IntentResult } from './language';
+import { aiSignal, coachBudget, extractIntent, polish, ruleIntent, type Intent, type IntentResult } from './language';
 import { settingsStore } from './settings';
 import { buildSnapshot, type CaffeineSnapshot } from './snapshot';
 import {
@@ -72,9 +73,16 @@ async function menus(snapshot: CaffeineSnapshot, location: Location | undefined,
     price: item.matchedMenu.price, caffeineMg: displayMg(item.matchedMenu.caffeineMg, round), isDemo: item.matchedMenu.isDemo,
     ...('distance' in item.cafe && { distance: item.cafe.distance }),
   });
+  // 운영에서 추천이 막혀 있으면 코치도 메뉴 후보를 보내지 않고 남은 양만 안내합니다.
+  if (!recommendationsAvailable()) {
+    return { recommended: [], excluded: [], notice: '메뉴 추천은 아직 준비 중이에요. 남은 양만 참고해 주세요.' };
+  }
   try {
-    const within = await search(conditions, undefined, snapshot.remainingMg > 0 ? { maxMg: snapshot.remainingMg } : {});
-    const over = snapshot.remainingMg > 0 ? await search(conditions, undefined, { overMg: snapshot.remainingMg }) : { items: [] };
+    // 두 조회를 동시에 해서 DB가 느릴 때도 기다리는 시간이 한 번(최대 5초)으로 끝나게 합니다.
+    const [within, over] = await Promise.all([
+      search(conditions, undefined, snapshot.remainingMg > 0 ? { maxMg: snapshot.remainingMg } : {}),
+      snapshot.remainingMg > 0 ? search(conditions, undefined, { overMg: snapshot.remainingMg }) : Promise.resolve({ items: [] }),
+    ]);
     return {
       recommended: within.items.map(item => card(item)),
       excluded: over.items.slice(0, 2).map(item => card(item, Math.ceil)).map(menu => ({
@@ -99,11 +107,12 @@ async function saveMessage(userId: number, role: 'USER' | 'COACH', content: stri
 export async function chat(userId: number, message: string, location?: Location, now = new Date(), search: Search = searchProducts) {
   const snapshot = await snapshotFor(userId, now);
   const fallbackIntent = (): IntentResult => ({ intent: ruleIntent(message), slots: { menuName: null }, source: 'rules' });
+  const deadline = Date.now() + coachBudget.totalMs;
   const result = await withAi(userId, async () => {
-    const found = await extractIntent(message);
+    const found = await extractIntent(message, aiSignal(deadline, coachBudget.intentMs));
     const answer = await answerFor(found.intent, snapshot, location, search);
     // 고정 안내(증상·기타)는 다듬지 않습니다.
-    const phrased = answer.polish ? await polish(answer.text) : { text: answer.text, model: null };
+    const phrased = answer.polish ? await polish(answer.text, aiSignal(deadline)) : { text: answer.text, model: null };
     return { found, answer, reply: phrased.text, model: phrased.model };
   }, () => null);
   const found = result?.found ?? fallbackIntent();

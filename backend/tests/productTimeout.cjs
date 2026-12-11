@@ -6,7 +6,7 @@ process.env.ANTHROPIC_API_KEY='test-key';
 const {aiPolicy}=require('../dist/config/aiPolicy');
 const {AppError}=require('../dist/common/AppError');
 const {llm}=require('../dist/common/llm');
-const {coachCall}=require('../dist/modules/caffeineCoach/language');
+const {aiSignal,coachBudget}=require('../dist/modules/caffeineCoach/language');
 const {explainProducts}=require('../dist/modules/recommendations/productReasons');
 const {claudeProductExtractor,prepareProductChat}=require('../dist/modules/recommendations/productChat');
 
@@ -20,8 +20,12 @@ const timeout=()=>{throw new AppError(504,'AI 응답 시간이 초과되었어�
 test('DB and AI timeout budget leaves room within the app request limit',()=>{
   // 추천: 시도 1번(재시도 없음)
   assert.ok(3000 + 5000 + aiPolicy.providerTimeoutMs < 20000);
-  // 카페인 코치: 의도 추출과 문장 다듬기, 각각 재시도 1회
-  assert.ok(2 * coachCall.timeoutMs * (coachCall.retries + 1) + 3000 < 20000);
+  // 카페인 코치: AI 두 호출은 재시도 대기까지 포함해 전체 시한 안에서 끝나고, 메뉴 DB 조회 두 개는 동시에(최대 5초)
+  assert.ok(coachBudget.intentMs <= coachBudget.totalMs);
+  assert.ok(coachBudget.totalMs + 5000 + 2000 < 20000);
+  // 남은 시간이 짧으면 AI를 부르지 않고 템플릿을 씁니다(retry-after로 시한을 넘지 않게).
+  assert.equal(aiSignal(Date.now() + 500),null);
+  assert.ok(aiSignal(Date.now() + 10_000) instanceof AbortSignal);
 });
 
 test('reason timeout returns unchanged DB results',async()=>{

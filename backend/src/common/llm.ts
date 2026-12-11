@@ -16,6 +16,8 @@ export interface LlmJsonRequest {
   // 앱의 요청 제한(20초) 안에 (시도 수 × 시간)과 DB 조회가 들어가야 합니다.
   timeoutMs?: number;
   retries?: number;
+  // 재시도 대기(retry-after 포함)까지 끊는 전체 시한. 코치처럼 한 요청 안에서 시간을 나눠 쓸 때 넘깁니다.
+  signal?: AbortSignal;
 }
 
 let client: Anthropic | null = null;
@@ -31,7 +33,9 @@ function failure(error: unknown): AppError {
   const status = error instanceof Anthropic.APIError ? String(error.status ?? 'network') : 'unknown';
   console.warn(`[llm] Claude 호출 실패 (${status})`);
   if (error instanceof Anthropic.RateLimitError) return new AppError(429, 'AI 호출 한도에 도달했어요. 잠시 후 다시 시도해 주세요.');
-  if (error instanceof Anthropic.APIConnectionTimeoutError) return new AppError(504, 'AI 응답 시간이 초과되었어요.');
+  if (error instanceof Anthropic.APIConnectionTimeoutError || error instanceof Anthropic.APIUserAbortError) {
+    return new AppError(504, 'AI 응답 시간이 초과되었어요.');
+  }
   return new AppError(502, 'AI 응답을 받지 못했어요.');
 }
 
@@ -61,7 +65,11 @@ export const llm = {
         system: request.system,
         messages: [{ role: 'user', content: request.user }],
         output_config: { effort: 'low', format: { type: 'json_schema', schema: request.schema } },
-      }, { timeout: request.timeoutMs ?? aiPolicy.providerTimeoutMs, maxRetries: request.retries ?? 0 });
+      }, {
+        timeout: request.timeoutMs ?? aiPolicy.providerTimeoutMs,
+        maxRetries: request.retries ?? 0,
+        ...(request.signal && { signal: request.signal }),
+      });
     } catch (error) {
       throw failure(error);
     }

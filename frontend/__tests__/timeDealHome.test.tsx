@@ -2,7 +2,7 @@ import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Modal, ScrollView, Text, TextInput } from 'react-native';
 import EventsScreen from '../src/screens/events/EventsScreen';
-import MapScreen from '../src/screens/map/MapScreen';
+import HomeScreen from '../src/screens/home/HomeScreen';
 import { native } from '../src/app/native';
 import TimeDealPromotion from '../src/screens/events/TimeDealPromotion';
 import { usePromotionPreferences } from '../src/screens/events/promotionPreferences';
@@ -104,10 +104,10 @@ test('an unusable first event does not hide the next live deal and the order bar
   expect(text(tree!)).toContain('영수증 3번 인증');
   await act(() => tree!.unmount());
 });
-test('the first Map screen offers a live deal and suppression closes only the popup', async () => {
+test('the Home screen offers a live deal and suppression closes only the popup', async () => {
   let tree: Renderer.ReactTestRenderer;
   await act(async () => {
-    tree = Renderer.create(<MapScreen {...props} />);
+    tree = Renderer.create(<HomeScreen {...props} />);
   });
   const popup = () =>
     tree!.root.findAllByType(Modal).find(m => m.props.animationType === 'fade');

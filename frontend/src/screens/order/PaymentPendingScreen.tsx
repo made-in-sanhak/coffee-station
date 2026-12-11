@@ -1,24 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Linking, View } from 'react-native';
+import { Animated, AppState, Easing, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Check, MessageCircle } from 'lucide-react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { api, useResource } from '../../app/api';
-import { Button, Card, Empty, Screen, formatMoney } from '../../app/ui';
+import { Empty, Screen, tokens } from '../../app/ui';
 import type { Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import {
-  Asset,
-  ClockBanner,
-  DetailRow,
-  P,
-  Row,
-  Txt,
-  s,
-} from '../owner/ownerUi';
+  InfoRow,
+  OText,
+  OrderAmount,
+  OrderButton,
+  OrderHeader,
+  OrderTimer,
+  Pill,
+  orderStyles,
+} from './OrderParts';
 import {
   isPaymentReturn,
   paymentDestination,
   trustedPaymentUrl,
   paymentDeadline,
 } from './orderFlow';
+
+const STEPS = [
+  '주문서 만들기',
+  '카카오페이 결제 준비',
+  '카카오톡에서 결제 인증',
+  '결제 승인 확인',
+];
 
 export default function PaymentPendingScreen({
   navigation,
@@ -102,112 +112,112 @@ export default function PaymentPendingScreen({
   return (
     <Screen
       navigation={navigation}
-      title="결제 진행 중"
+      header={false}
       scroll={false}
-      contentStyle={{ paddingTop: 24 }}
+      contentStyle={styles.frame}
+      footer={<View style={orderStyles.footer}>
+        <OrderButton label="카카오톡 다시 열기" tone="kakao" onPress={reopen}
+          icon={MessageCircle} iconSize={22} />
+        <OrderButton label="결제 취소" tone="quiet" loading={busy} onPress={cancel} />
+      </View>}
     >
-      <View style={[s.center, { gap: 18 }]}>
-        <Animated.View
-          style={{
-            transform: [
-              {
-                rotate: rotation.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0deg', '360deg'],
-                }),
-              },
-            ],
-          }}
-        >
-          <Asset name="loader" />
-        </Animated.View>
-        <Txt size={20} bold style={{ textAlign: 'center' }}>
-          카카오톡에서 결제를 진행해 주세요
-        </Txt>
-        <Txt size={13} color={P.muted}>
-          결제를 마친 뒤 ‘앱으로 돌아가기’를 선택해 주세요
-        </Txt>
-      </View>
-      <Card>
-        <View style={{ gap: 10 }}>
-          <DetailRow label="주문번호">{order.data?.id ?? orderId}</DetailRow>
-          <DetailRow label="매장">
+      <OrderHeader
+        title="결제 진행 중"
+        onClose={() => (navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('Home'))}
+      />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        <View style={styles.hero}>
+          <View style={styles.orbit}>
+            <Animated.View
+              style={[StyleSheet.absoluteFill, {
+                transform: [
+                  {
+                    rotate: rotation.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0deg', '360deg'],
+                    }),
+                  },
+                ],
+              }]}
+            >
+              <Svg width={96} height={96} viewBox="0 0 96 96">
+                <Circle cx={48} cy={48} r={40} fill="none" stroke={tokens.surfaceTint} strokeWidth={8} />
+                <Path d="M48 8 A40 40 0 1 1 8 48" fill="none" stroke={tokens.kakao}
+                  strokeWidth={8} strokeLinecap="round" />
+              </Svg>
+            </Animated.View>
+            <View style={styles.ring}><MessageCircle size={32} color={tokens.ink} /></View>
+          </View>
+          <OText size={22} weight={800} lineHeight={28.6} tracking={-0.55} align="center" style={styles.title}>
+            {'카카오톡에서\n결제를 진행해 주세요'}
+          </OText>
+          <OText size={15} color={tokens.textSecondary} lineHeight={22.5} align="center" style={styles.subtitle}>
+            결제를 마치면 이 화면으로 자동으로 돌아와요
+          </OText>
+        </View>
+        <View style={[orderStyles.card, styles.details]}>
+          <OrderAmount label="결제 금액" amount={order.data?.total} />
+          <InfoRow label="매장" style={styles.storeRow}>
             {order.data?.cafeName ?? '확인 중'}
-          </DetailRow>
-          <DetailRow label="결제 금액">
-            {order.data ? formatMoney(order.data.total) : '확인 중'}
-          </DetailRow>
+          </InfoRow>
+          <InfoRow label="주문번호" digits style={styles.orderRow}>{order.data?.id ?? orderId}</InfoRow>
           {order.data && (
-            <ClockBanner
-              endsAt={paymentDeadline(order.data.createdAt)}
-              label="결제 인증 제한 시간"
-              small
-            />
+            <View style={styles.timer}>
+              {/* 주문 금액은 주문을 만들 때 정해지고 결제 인증 제한 시간까지 그대로 유지된다. */}
+              <OrderTimer
+                endsAt={paymentDeadline(order.data.createdAt)}
+                label="결제 인증 제한 시간"
+              />
+            </View>
           )}
         </View>
-      </Card>
-      <Card>
-        <View style={{ gap: 12 }}>
-          {[
-            '주문서 생성',
-            '카카오페이 결제 준비',
-            '카카오톡에서 결제 인증',
-            '결제 승인 확인',
-          ].map((label, index) => (
-            <Row key={label}>
+        <View style={styles.steps}>
+          {STEPS.map((label, index) => (
+            <View key={label} style={styles.step}>
+              {index < 3 && <View style={[styles.rail, index < 2 && styles.railDone]} />}
               <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  backgroundColor: index < 2 ? P.green : undefined,
-                  borderWidth: index === 3 ? 2 : 0,
-                  borderColor: P.border,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                style={[styles.dot, index < 2 && styles.done, index === 2 && styles.progress]}
               >
-                {index < 2 ? (
-                  <Asset name="checkSmall" />
-                ) : index === 2 ? (
-                  <Asset name="progress" />
-                ) : null}
+                {index < 2 && <Check size={16} color={tokens.white} strokeWidth={3} />}
               </View>
-              <Txt
-                size={14}
-                bold={index === 2}
-                color={index === 3 ? P.muted : P.text}
+              <OText
+                size={15}
+                weight={index < 2 ? 700 : index === 2 ? 800 : 600}
+                color={index === 3 ? tokens.textFaint : tokens.ink}
+                lineHeight={21.75}
               >
                 {label}
-              </Txt>
-              {index === 2 && (
-                <Txt size={12} bold color={P.brown} style={s.detailValue}>
-                  진행 중
-                </Txt>
-              )}
-            </Row>
+              </OText>
+              {index === 2 && <Pill tone="deal" small>진행 중</Pill>}
+            </View>
           ))}
         </View>
-      </Card>
-      {(order.error || error) && (
-        <Empty message={error ?? order.error!} onRetry={order.reload} />
-      )}
-      <View style={s.grow} />
-      <Button
-        label="카카오톡 다시 열기"
-        variant="outline"
-        onPress={() => {
-          void reopen();
-        }}
-      />
-      <Button
-        label="결제 취소"
-        variant="quiet"
-        loading={busy}
-        onPress={() => {
-          void cancel();
-        }}
-      />
+        {(order.error || error) && (
+          <Empty message={error ?? order.error!} onRetry={order.reload} />
+        )}
+      </ScrollView>
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  frame: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: tokens.space.page, paddingTop: tokens.space.page, paddingBottom: tokens.space.wide },
+  hero: { alignItems: 'center' },
+  orbit: { width: 96, height: 96, alignItems: 'center', justifyContent: 'center' },
+  ring: { width: 72, height: 72, borderRadius: 36, backgroundColor: tokens.white, alignItems: 'center', justifyContent: 'center' },
+  title: { marginTop: tokens.space.page },
+  subtitle: { marginTop: tokens.space.sm },
+  details: { marginTop: tokens.space.wide, paddingHorizontal: tokens.space.board, paddingVertical: tokens.space.card },
+  storeRow: { marginTop: 15 },
+  orderRow: { marginTop: 14 },
+  timer: { marginTop: tokens.space.board },
+  steps: { marginTop: tokens.space.wide, marginBottom: tokens.space.sm },
+  step: { height: 41.75, flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space.compact },
+  rail: { position: 'absolute', left: 11, top: 24, width: 2, height: 19.75, backgroundColor: tokens.line },
+  railDone: { backgroundColor: tokens.green },
+  dot: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: tokens.line, backgroundColor: tokens.white, alignItems: 'center', justifyContent: 'center' },
+  done: { backgroundColor: tokens.green, borderColor: tokens.green },
+  progress: { borderColor: tokens.deal, borderWidth: 7 },
+});

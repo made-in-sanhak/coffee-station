@@ -8,11 +8,14 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Check, Pencil, Ticket } from 'lucide-react-native';
 import { api } from '../../app/api';
 import { ApiError } from '../../api/client';
-import type { Purchase } from '../../app/domain';
+import type { Purchase, PurchaseInput } from '../../app/domain';
+import { mockReceiptId, useMockRewards } from '../../api/mocks/rewards';
+import { useMockCaffeine } from '../../api/mocks/caffeine';
 import { native } from '../../app/native';
-import { tokens, Button, Field, Screen, formatMoney } from '../../app/ui';
+import { tokens, Button, Field, Screen, SheetBottomInset, formatMoney } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
@@ -23,7 +26,9 @@ import {
   validateReceiptForm,
   type ReceiptFormItem,
 } from './receiptForm';
-import { RewardAsset } from './RewardVisuals';
+import { ReceiptThumbnail } from './RewardVisuals';
+import ReceiptIntakeSheet from './ReceiptIntakeSheet';
+import { useRewardPreview } from './useRewardPreview';
 import { rewardColors as c, rewardStyles as s } from './RewardStyles';
 
 export default function ReceiptReviewScreen({
@@ -31,10 +36,18 @@ export default function ReceiptReviewScreen({
   route,
 }: RootStackScreenProps<'ReceiptReview'>) {
   const { draft, localPurchaseId } = route.params;
-  const localOnly = !!localPurchaseId || (!draft.id && !draft.scanned && !draft.sample);
+  const preview = useRewardPreview();
+  const mockScan = preview && draft.sample && draft.id === mockReceiptId;
+  const [sampleDrinks, setSampleDrinks] = useState<PurchaseInput[] | null>(
+    null,
+  );
+  const localOnly =
+    !!localPurchaseId || (!draft.id && !draft.scanned && !draft.sample);
   const user = useSessionStore(state => state.user);
   const addPurchases = usePersonalStore(state => state.addPurchases);
-  const updateLocalPurchase = usePersonalStore(state => state.updateLocalPurchase);
+  const updateLocalPurchase = usePersonalStore(
+    state => state.updateLocalPurchase,
+  );
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptDraftToForm(draft));
   const [confirmedStore, setConfirmedStore] = useState<string | null>(null);
@@ -57,8 +70,8 @@ export default function ReceiptReviewScreen({
     !!(draft.scanned || draft.id || draft.sample) &&
     draft.total !== null &&
     draft.total !== amount;
-  const needsAmountConfirmation =
-    totalMismatch && confirmedAmount !== amount;
+  const needsAmountConfirmation = totalMismatch && confirmedAmount !== amount;
+  // 매장명이 아니라 주소로 찾았거나(address) 이름·주소가 어긋나거나(conflict) 후보가 여러 곳(ambiguous)이면, 매장을 확인받은 뒤 저장합니다(#78).
   const needsStoreConfirmation = !!draft.storeMatch && !draft.sample && confirmedStore !== form.storeName;
   const updateItem = (key: keyof ReceiptFormItem, value: string) => {
     if (typeof editing !== 'number') return;
@@ -70,7 +83,9 @@ export default function ReceiptReviewScreen({
           ? {
               ...item,
               [key]: value,
-              ...(key === 'name' ? { matched: false, standardMenuName: undefined } : {}),
+              ...(key === 'name'
+                ? { matched: false, standardMenuName: undefined }
+                : {}),
             }
           : item,
       ),
@@ -78,11 +93,26 @@ export default function ReceiptReviewScreen({
     setError(null);
   };
   const save = async (local: boolean) => {
-    if (draft.sample || busyRef.current || needsAmountConfirmation || needsStoreConfirmation) return;
-    if (localPurchaseId && form.items.length !== 1) { setError('기록 수정은 한 개 메뉴만 저장할 수 있어요.'); return; }
+    if (
+      (draft.sample && !mockScan) ||
+      busyRef.current ||
+      needsAmountConfirmation ||
+      needsStoreConfirmation
+    )
+      return;
+    if (localPurchaseId && form.items.length !== 1) {
+      setError('기록 수정은 한 개 메뉴만 저장할 수 있어요.');
+      return;
+    }
     const validation = validateReceiptForm(form);
     if (validation) {
       setError(validation);
+      return;
+    }
+    if (mockScan) {
+      const drinks = receiptPurchaseInputs(form, draft);
+      useMockRewards.getState().saveReceipt(drinks);
+      setSampleDrinks(drinks);
       return;
     }
     busyRef.current = true;
@@ -91,7 +121,9 @@ export default function ReceiptReviewScreen({
     try {
       let records: Purchase[];
       if (local && idempotencyKey.current)
-        throw new Error('서버 저장 결과를 확인해야 합니다. 로그인 후 같은 요청으로 다시 시도해 주세요.');
+        throw new Error(
+          '서버 저장 결과를 확인해야 합니다. 로그인 후 같은 요청으로 다시 시도해 주세요.',
+        );
       if (local) {
         const inputs = receiptPurchaseInputs(form, draft, true);
         records = await Promise.all(
@@ -101,8 +133,11 @@ export default function ReceiptReviewScreen({
             return {
               ...input,
               id: localPurchaseId ?? localIds.current[index],
-              purchasedAt: localPurchaseId && form.purchasedAt === receiptDraftToForm(draft).purchasedAt
-                ? draft.purchasedAt : input.purchasedAt,
+              purchasedAt:
+                localPurchaseId &&
+                form.purchasedAt === receiptDraftToForm(draft).purchasedAt
+                  ? draft.purchasedAt
+                  : input.purchasedAt,
               total: input.unitPrice * input.quantity,
               verified: false,
             };
@@ -129,7 +164,11 @@ export default function ReceiptReviewScreen({
     } catch (cause) {
       // Input validation rejects the batch before it can commit. Other errors
       // can hide a committed response and must retain the request identity.
-      if (!savedRemote.current && cause instanceof ApiError && cause.status === 400)
+      if (
+        !savedRemote.current &&
+        cause instanceof ApiError &&
+        cause.status === 400
+      )
         idempotencyKey.current = null;
       setError(
         cause instanceof Error
@@ -153,139 +192,200 @@ export default function ReceiptReviewScreen({
     setEditing(next);
   };
   const selected = typeof editing === 'number' ? form.items[editing] : null;
+  const retake = () => navigation.goBack();
+  const locked = saving || !!idempotencyKey.current;
   return (
-    <Screen navigation={navigation} title={localPurchaseId ? "구매 기록 수정" : "인식 결과 확인"} tab="record">
-      <View style={s.content}>
-        <View style={s.notice}>
-          <RewardAsset name="check" />
-          <Text style={s.noticeText}>
-            {draft.sample
-              ? '테스트용 OCR 결과예요. 수정해 볼 수 있지만 저장되지는 않아요.'
-              : draft.scanned || draft.id
-              ? '영수증을 읽었어요. 내용이 맞는지 확인해 주세요.'
-              : '구매 내용을 직접 입력해 주세요.'}
-          </Text>
+    <Screen
+      navigation={navigation}
+      title={localPurchaseId ? '구매 기록 수정' : '읽은 내용 확인'}
+      contentStyle={st.screenContent}
+      footer={
+        <View style={st.footer}>
+          {draft.sample && !mockScan ? (
+            <Button label="샘플 닫기" onPress={retake} style={s.flex} />
+          ) : (
+            <>
+              <Button
+                label="다시 찍기"
+                variant="outline"
+                onPress={retake}
+                disabled={locked}
+                style={st.retake}
+                textStyle={st.retakeLabel}
+              />
+              <Button
+                testID="receipt-save"
+                label={
+                  savedRemote.current ? '기기에 저장 다시 시도' : '저장하기'
+                }
+                disabled={
+                  saving || (!mockScan && !hydrated) || needsAmountConfirmation || needsStoreConfirmation
+                }
+                loading={saving}
+                onPress={() => save(localOnly || !user)}
+                style={s.flex}
+                textStyle={st.saveLabel}
+              />
+            </>
+          )}
         </View>
-        <View style={s.card}>
+      }
+    >
+      <View style={st.body}>
+        <View style={st.summary}>
+          <ReceiptThumbnail imageUri={draft.imageUri} />
+          <View style={s.flex}>
+            <Text style={st.heading}>
+              {draft.sample || draft.scanned || draft.id
+                ? '영수증을 읽었어요'
+                : '구매 내용을 입력해 주세요'}
+            </Text>
+            <Text style={st.summaryText}>
+              {draft.sample && !mockScan
+                ? '테스트용 OCR 결과예요. 수정해 볼 수 있지만 저장되지는 않아요.'
+                : '맞는지 한 번만 확인해 주세요. 틀린 곳은 눌러서 고칠 수 있어요.'}
+            </Text>
+          </View>
+        </View>
+        <View style={st.details}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="매장명 수정"
             testID="receipt-edit-store"
-            disabled={saving || !!idempotencyKey.current}
+            disabled={locked}
             onPress={() => setEditing('store')}
-            style={s.row}
+            style={st.fieldRow}
           >
-            <Text style={st.label}>매장</Text>
-            <Text style={[s.text, s.flex]}>
-              {form.storeName || '매장명을 입력해 주세요'}
-            </Text>
-            <RewardAsset name="editSmall" />
+            <FieldMark done={!!form.storeName} />
+            <View style={s.flex}>
+              <Text style={st.label}>매장</Text>
+              <Text style={st.value}>
+                {form.storeName || '매장명을 입력해 주세요'}
+              </Text>
+            </View>
+            <Text style={st.editText}>수정</Text>
           </Pressable>
-          {draft.storeMatch === 'address' && form.storeName === draft.storeName && (
-            <Text style={s.muted}>주소로 찾은 매장이에요.</Text>
-          )}
-          {draft.storeMatch === 'conflict' && needsStoreConfirmation && (
-            <Text style={s.muted}>영수증의 매장명과 주소가 달라요. 실제 매장명을 확인해 주세요.</Text>
-          )}
-          {draft.storeMatch === 'ambiguous' && needsStoreConfirmation && (
-            <Text style={s.muted}>일치하는 매장이 여러 곳이에요. 실제 매장명을 확인해 주세요.</Text>
-          )}
-          {needsStoreConfirmation && (
-            <Button
-              testID="receipt-confirm-store"
-              label="매장 확인했어요"
-              variant="outline"
-              disabled={!form.storeName.trim()}
-              onPress={() => setConfirmedStore(form.storeName)}
-            />
-          )}
-          <View style={s.divider} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="결제 일시 수정"
-            disabled={saving || !!idempotencyKey.current}
+            disabled={locked}
             onPress={() => setEditing('date')}
-            style={s.row}
+            style={[st.fieldRow, st.fieldDivider]}
           >
-            <Text style={st.label}>결제 일시</Text>
-            <Text style={[s.text, s.flex]}>
-              {form.purchasedAt || '결제 일시를 입력해 주세요'}
-            </Text>
-            <RewardAsset name="editSmall" />
-          </Pressable>
-          <View style={s.divider} />
-          <Text style={st.label}>구매 메뉴</Text>
-          {form.items.map((item, index) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${index + 1}번째 메뉴 수정`}
-              key={index}
-              testID={`receipt-edit-item-${index}`}
-              disabled={saving || !!idempotencyKey.current}
-              onPress={() => setEditing(index)}
-              style={st.menu}
-            >
-              <View style={s.flex}>
-                <View style={s.row}>
-                  <Text style={[s.heading, s.shrink]}>
-                    {item.name || '메뉴를 입력해 주세요'}
-                  </Text>
-                  <View style={[s.badge, (!item.matched || needsStoreConfirmation) && s.warningBadge]}>
-                    <Text
-                      style={[s.badgeText, (!item.matched || needsStoreConfirmation) && s.warningBadgeText]}
-                    >
-                      {item.matched && !needsStoreConfirmation ? '메뉴 매칭됨' : '확인 필요'}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={[s.muted, s.mt2]}>
-                  {!needsStoreConfirmation && item.standardMenuName && item.standardMenuName !== item.name
-                    ? `${item.standardMenuName} · `
-                    : ''}
-                  {item.size ? `${item.size} · ` : ''}
-                  {item.quantity ? `${item.quantity}잔` : '수량 입력 필요'}
-                </Text>
-              </View>
-              <Text style={s.heading}>
-                {item.amount ? formatMoney(Number(item.amount.replace(/,/g, '')) || 0) : '금액 입력 필요'}
+            <FieldMark done={!!form.purchasedAt} />
+            <View style={s.flex}>
+              <Text style={st.label}>결제 일시</Text>
+              <Text style={st.value}>
+                {form.purchasedAt
+                  ? displayPurchasedAt(form.purchasedAt)
+                  : '결제 일시를 입력해 주세요'}
               </Text>
-            </Pressable>
-          ))}
-          <Pressable
-            accessibilityRole="button"
-            disabled={saving || !!idempotencyKey.current}
-            onPress={addItem}
-            style={st.addMenu}
-          >
-            <Text style={[s.heading, s.green]}>+ 메뉴 추가</Text>
+            </View>
+            <Text style={st.editText}>수정</Text>
           </Pressable>
-          <View style={s.divider} />
-          <View style={s.between}>
-            <Text style={[s.heading, s.font15]}>결제 금액</Text>
-            <Text style={st.total}>{formatMoney(amount)}</Text>
+          <View style={[st.fieldRow, st.fieldDivider]}>
+            <FieldMark done={form.items.every(item => item.name)} />
+            <View style={s.flex}>
+              <Text style={st.label}>구매 메뉴</Text>
+              {/* 메뉴마다 눌러서 고쳐요. '수정'은 디자인처럼 첫 줄 오른쪽에만 적어요. */}
+              {form.items.map((item, index) => (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${index + 1}번째 메뉴 수정`}
+                  key={index}
+                  testID={`receipt-edit-item-${index}`}
+                  disabled={locked}
+                  onPress={() => setEditing(index)}
+                  style={st.menuLine}
+                >
+                  <View style={s.flex}>
+                    <Text style={st.value}>
+                      {item.name || '메뉴를 입력해 주세요'}
+                    </Text>
+                    {/* 매장 확인 전에는 메뉴 매칭도 확정하지 않습니다(#78). */}
+                    {!mockScan && item.matched && !needsStoreConfirmation && (
+                      <Text style={[s.muted, s.green]}>메뉴 매칭됨</Text>
+                    )}
+                    {!mockScan && (!item.matched || needsStoreConfirmation) && (
+                      <Text style={s.muted}>확인 필요</Text>
+                    )}
+                    {!needsStoreConfirmation && item.standardMenuName &&
+                      item.standardMenuName !== item.name && (
+                        <Text style={s.muted}>{item.standardMenuName}</Text>
+                      )}
+                  </View>
+                  {index === 0 && <Text style={st.editText}>수정</Text>}
+                </Pressable>
+              ))}
+              {!mockScan && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={locked}
+                  onPress={addItem}
+                  style={st.addMenu}
+                >
+                  <Text style={[s.heading, s.green]}>+ 메뉴 추가</Text>
+                </Pressable>
+              )}
+            </View>
           </View>
-          {totalMismatch && (
-            <Text style={s.muted}>
-              영수증 합계는 {formatMoney(draft.total)}, 저장할 메뉴 금액은{' '}
-              {formatMoney(amount)}이에요. 빠진 메뉴나 할인이 있는지 확인해
-              주세요.
-            </Text>
-          )}
-          {!draft.sample && needsAmountConfirmation && (
-            <Button
-              testID="receipt-confirm-total"
-              label="금액 차이 확인했어요"
-              variant="outline"
-              onPress={() => setConfirmedAmount(amount)}
-            />
-          )}
         </View>
+        <View style={st.amount}>
+          <Text style={st.amountLabel}>결제 금액</Text>
+          <View style={st.amountValue}>
+            <Text style={st.total}>{amount.toLocaleString('ko-KR')}</Text>
+            <Text style={st.unit}>원</Text>
+          </View>
+        </View>
+        {totalMismatch && (
+          <Text style={s.muted}>
+            영수증 합계는 {formatMoney(draft.total)}, 저장할 메뉴 금액은{' '}
+            {formatMoney(amount)}이에요. 빠진 메뉴나 할인이 있는지 확인해
+            주세요.
+          </Text>
+        )}
+        {draft.storeMatch === 'address' && form.storeName === draft.storeName && (
+          <Text style={s.muted}>주소로 찾은 매장이에요.</Text>
+        )}
+        {draft.storeMatch === 'conflict' && needsStoreConfirmation && (
+          <Text style={s.muted}>영수증의 매장명과 주소가 달라요. 실제 매장명을 확인해 주세요.</Text>
+        )}
+        {draft.storeMatch === 'ambiguous' && needsStoreConfirmation && (
+          <Text style={s.muted}>일치하는 매장이 여러 곳이에요. 실제 매장명을 확인해 주세요.</Text>
+        )}
+        {needsStoreConfirmation && (
+          <Button
+            testID="receipt-confirm-store"
+            label="매장 확인했어요"
+            variant="outline"
+            disabled={!form.storeName.trim()}
+            onPress={() => setConfirmedStore(form.storeName)}
+          />
+        )}
+        {(!draft.sample || mockScan) && needsAmountConfirmation && (
+          <Button
+            testID="receipt-confirm-total"
+            label="금액 차이 확인했어요"
+            variant="outline"
+            onPress={() => setConfirmedAmount(amount)}
+          />
+        )}
+        {mockScan && (
+          <View style={st.rewardNote}>
+            <Ticket size={18} color={tokens.reward.noteInk} />
+            <Text style={[st.rewardText, s.flex]}>
+              저장하면 이번 달{' '}
+              <Text style={st.rewardStrong}>세 번째 인증</Text>이에요. 1,000원
+              쿠폰이 나와요.
+            </Text>
+          </View>
+        )}
         {!draft.sample && (!user || localOnly) && (
           <Text style={s.muted}>
             기기에 개인 기록으로 저장돼요. 인증 횟수와 쿠폰에는 반영되지 않아요.
           </Text>
         )}
-        {!!draft.id && !draft.verified && (
+        {!!draft.id && !draft.verified && !mockScan && (
           <Text style={s.muted}>
             구매 내용 인식 결과예요. 영수증 인증 여부는 저장할 때 확인돼요.
           </Text>
@@ -299,41 +399,37 @@ export default function ReceiptReviewScreen({
             {error}
           </Text>
         )}
-        <View style={s.spacer} />
-        {draft.sample ? (
-          <Button label="샘플 닫기" onPress={() => navigation.goBack()} />
-        ) : (
-          <>
-            <Button
-              testID="receipt-save"
-              label={
-                savedRemote.current
-                  ? '기기에 저장 다시 시도'
-                  : user && !localOnly
-                  ? '기록 저장하기'
-                  : '기기에 기록 저장하기'
-              }
-              disabled={saving || !hydrated || needsAmountConfirmation || needsStoreConfirmation}
-              loading={saving}
-              onPress={() => save(localOnly || !user)}
-            />
-            {offerLocal && !savedRemote.current && (
-              <Button
-                testID="receipt-save-local"
-                label="기기에 수동 기록으로 저장"
-                variant="outline"
-                disabled={saving || needsAmountConfirmation || needsStoreConfirmation}
-                onPress={() => save(true)}
-              />
-            )}
-            <Text style={[s.muted, s.center]}>
-              {offerLocal
-                ? '기기에 저장한 기록은 쿠폰 인증에 반영되지 않아요'
-                : '저장하면 구매 캘린더에서 확인할 수 있어요'}
-            </Text>
-          </>
+        {offerLocal && !savedRemote.current && (
+          <Button
+            testID="receipt-save-local"
+            label="기기에 수동 기록으로 저장"
+            variant="outline"
+            disabled={saving || needsAmountConfirmation || needsStoreConfirmation}
+            onPress={() => save(true)}
+          />
         )}
       </View>
+      {sampleDrinks && (
+        <ReceiptIntakeSheet
+          drinks={sampleDrinks}
+          onSkip={() => navigation.replace('Calendar')}
+          onRecord={items => {
+            useMockCaffeine.getState().record(
+              mockReceiptId,
+              items.map(item => ({
+                source: 'manual',
+                menuName: item.menuName,
+                quantity: item.quantity,
+                consumedAt: item.consumedAt,
+                ...(item.totalCaffeineMg === null
+                  ? {}
+                  : { labelCaffeineMg: item.totalCaffeineMg / item.quantity }),
+              })),
+            );
+            navigation.replace('Calendar');
+          }}
+        />
+      )}
       <Modal
         visible={editing !== null}
         transparent
@@ -363,7 +459,9 @@ export default function ReceiptReviewScreen({
                       ...previous,
                       storeName: value,
                       items: previous.items.map(item => ({
-                        ...item, matched: false, standardMenuName: undefined,
+                        ...item,
+                        matched: false,
+                        standardMenuName: undefined,
                       })),
                     }))
                   }
@@ -422,6 +520,7 @@ export default function ReceiptReviewScreen({
                 onPress={() => setEditing(null)}
               />
             </ScrollView>
+            <SheetBottomInset />
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -429,32 +528,178 @@ export default function ReceiptReviewScreen({
   );
 }
 
+// 'YYYY-MM-DD HH:mm' → '2026.10.13 (화) 08:42'. 형식이 다르면 입력한 그대로 보여요.
+const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+function displayPurchasedAt(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(value.trim());
+  if (!match) return value;
+  const [, year, month, day, time] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (date.getUTCDate() !== Number(day)) return value;
+  return `${year}.${month}.${day} (${weekdays[date.getUTCDay()]}) ${time}`;
+}
+
+// 읽어 낸 칸은 초록 체크, 비어 있는 칸은 연필 표시
+function FieldMark({ done }: { done: boolean }) {
+  return (
+    <View style={st.check}>
+      {done ? (
+        <Check size={16} color={tokens.green} />
+      ) : (
+        <Pencil size={14} color={tokens.green} />
+      )}
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  screenContent: { paddingTop: 2 },
+  body: { gap: 10 },
+  summary: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    minHeight: 96,
+    marginBottom: 10,
+  },
+  heading: {
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 22,
+    lineHeight: 28.6,
+    color: tokens.text,
+    letterSpacing: -0.55,
+  },
+  summaryText: {
+    fontFamily: tokens.font,
+    fontSize: 15,
+    lineHeight: 22.5,
+    color: tokens.textSecondary,
+    marginTop: tokens.space.xs,
+  },
+  details: {
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.white,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: tokens.space.xs,
+  },
+  fieldRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 68,
+    gap: tokens.space.md,
+    paddingVertical: tokens.space.md,
+  },
+  fieldDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.border,
+  },
+  check: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    backgroundColor: tokens.greenLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   label: {
-    width: 64,
     color: c.muted,
     fontFamily: tokens.font,
     fontSize: 13,
-    lineHeight: 19,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
-  menu: {
+  value: {
+    color: tokens.text,
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 16,
+    lineHeight: 23.2,
+    letterSpacing: -0.18,
+  },
+  menuLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderRadius: 12,
-    backgroundColor: c.card,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    gap: tokens.space.sm,
   },
-  addMenu: { alignItems: 'center', paddingVertical: 4 },
-  total: {
-    color: c.green,
+  editText: {
+    color: tokens.muted,
     fontFamily: tokens.font,
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '900',
+    fontWeight: '700',
+    fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.18,
   },
-  scrim: { flex: 1, backgroundColor: '#00000066', justifyContent: 'flex-end' },
+  addMenu: { alignSelf: 'flex-start', paddingVertical: tokens.space.xs },
+  amount: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 68,
+    marginBottom: 2,
+    paddingHorizontal: tokens.space.card,
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.white,
+  },
+  amountLabel: {
+    color: tokens.text,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  amountValue: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  total: {
+    color: tokens.text,
+    fontFamily: tokens.fontNumbers,
+    fontSize: 32,
+    lineHeight: 36,
+    includeFontPadding: false,
+  },
+  unit: {
+    color: tokens.text,
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 16,
+    lineHeight: 23.2,
+    letterSpacing: -0.32,
+  },
+  rewardNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: tokens.space.compact,
+    minHeight: 70,
+    paddingVertical: 15,
+    paddingHorizontal: tokens.space.card,
+    borderRadius: tokens.radius.control,
+    backgroundColor: tokens.dealSoft,
+  },
+  rewardText: {
+    color: tokens.reward.noteInk,
+    fontFamily: tokens.font,
+    fontSize: 14,
+    lineHeight: 21,
+    letterSpacing: -0.18,
+    marginTop: -1.5,
+  },
+  rewardStrong: { fontWeight: '700' },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.compact,
+    backgroundColor: tokens.bg,
+    paddingHorizontal: tokens.space.page,
+    paddingTop: tokens.space.md,
+    paddingBottom: tokens.space.md,
+  },
+  retake: {
+    width: 118,
+    paddingHorizontal: 0,
+    borderWidth: 1.5,
+    borderColor: tokens.border,
+  },
+  retakeLabel: { color: tokens.text, letterSpacing: -0.34 },
+  saveLabel: { letterSpacing: -0.34 },
+  scrim: { flex: 1, backgroundColor: tokens.scrim, justifyContent: 'flex-end' },
   editor: {
     maxHeight: '88%',
     borderTopLeftRadius: 22,

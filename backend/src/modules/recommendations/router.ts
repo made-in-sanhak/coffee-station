@@ -22,6 +22,7 @@ const limitIp: RequestHandler = (req, _res, next) => {
 };
 router.use((_req, _res, next) => {
   // 운영 추천 활성화는 #13에서 진행한다.
+  // 코치의 메뉴 후보(recommendations/availability.ts)도 같은 조건을 씁니다.
   if (env.nodeEnv === 'production') assertProductionDemo('recommendations');
   next();
 });

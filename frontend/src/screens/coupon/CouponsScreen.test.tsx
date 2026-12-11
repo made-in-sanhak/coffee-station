@@ -32,12 +32,12 @@ test('receipt progress card and its soft button both open receipt registration',
   await act(() => {
     tree = Renderer.create(<CouponsScreen {...props} />);
   });
-  expect(JSON.stringify(tree.toJSON())).toContain('다음 쿠폰까지 영수증 1회');
+  expect(JSON.stringify(tree.toJSON())).toContain('영수증 한 장만 더 인증하면 쿠폰이 나와요');
   const pressable = (testID: string) =>
     tree.root.findAll(
       node => node.props.testID === testID && typeof node.props.onPress === 'function',
     )[0];
-  expect(pressable('coupon-go-receipt').props.label).toBe('영수증 등록하러 가기');
+  expect(pressable('coupon-go-receipt').props.label).toBe('찍기');
   await act(() => pressable('coupon-go-receipt').props.onPress());
   await act(() => pressable('coupon-receipt-progress').props.onPress());
   expect(navigate.mock.calls).toEqual([['Receipt'], ['Receipt']]);

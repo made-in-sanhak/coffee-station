@@ -16,10 +16,22 @@ const select: SelectProducts = async (sql, params) => {
 };
 const id = (value: unknown) =>
   typeof value === "string" && /^[1-9]\d*$/.test(value);
+// 지도 도보 표기와 같은 분당 70m, 차량은 시속 30km로 직선 반경을 어림합니다.
+const metersPerMinute = { walk: 70, drive: 500 };
+// repository.ts의 distanceMeters와 같은 지구 반지름입니다.
+const EARTH_RADIUS_M = 6371000;
+
+// 카페인 코치 전용 서버 조건. 사용자 입력 조건(productConditions)에는 없습니다.
+// maxMg: 함량을 아는 메뉴 중 이 값 이하 / overMg: 이 값을 넘는 메뉴(제외 사유 안내용)
+export interface CaffeineBound {
+  maxMg?: number;
+  overMg?: number;
+}
 
 export async function searchProducts(
   input: unknown,
-  query: SelectProducts = select
+  query: SelectProducts = select,
+  caffeine: CaffeineBound = {}
 ) {
   const c: ProductConditions = productConditions(input);
   if (env.catalogMode !== "mysql-seed")
@@ -38,6 +50,38 @@ export async function searchProducts(
   if (c.tastes.includes("DECAF")) filters.push("m.is_decaf = 1");
   if (c.tastes.includes("MILK")) filters.push("m.has_milk = 1");
   if (c.knownCaffeineOnly) filters.push(`${menuCaffeineMgSql} >= 0`);
+  const origin = c.lat === undefined || c.lng === undefined
+    ? undefined : { latitude: c.lat, longitude: c.lng };
+  const radius = origin === undefined || c.travelMode === undefined || c.travelMinutes === undefined
+    ? undefined : c.travelMinutes * metersPerMinute[c.travelMode];
+  if (origin && radius !== undefined) {
+    // 후보 수 제한(LIMIT 501) 전에 반경 밖 매장을 SQL에서 뺍니다.
+    // 사각 범위로 먼저 줄이고, distanceMeters와 같은 하버사인 식으로 원 안만 남깁니다.
+    // 경계의 부동소수 차이는 아래 JS 거리 검사가 한 번 더 거릅니다.
+    const latDelta = (radius / EARTH_RADIUS_M) * (180 / Math.PI);
+    const lngScale = Math.cos((origin.latitude * Math.PI) / 180);
+    const lngDelta = lngScale > 1e-6 ? Math.min(180, latDelta / lngScale) : 180;
+    filters.push(
+      "f.latitude BETWEEN ? AND ?",
+      "f.longitude BETWEEN ? AND ?",
+      `${EARTH_RADIUS_M} * 2 * ASIN(SQRT(LEAST(1,
+        POW(SIN(RADIANS(f.latitude - ?) / 2), 2)
+        + COS(RADIANS(?)) * COS(RADIANS(f.latitude)) * POW(SIN(RADIANS(f.longitude - ?) / 2), 2)))) <= ?`
+    );
+    params.push(
+      origin.latitude - latDelta, origin.latitude + latDelta,
+      origin.longitude - lngDelta, origin.longitude + lngDelta,
+      origin.latitude, origin.latitude, origin.longitude, radius
+    );
+  }
+  // 경계를 정확히 비교하도록 백만분의 1mg 단위 정수로 바꿔 비교합니다(함량은 DECIMAL(8,3), 0.2mg = 200000).
+  const microSql = `ROUND(${menuCaffeineMgSql} * 1000000)`;
+  for (const [bound, sql] of [[caffeine.maxMg, `${microSql} BETWEEN 0 AND ?`], [caffeine.overMg, `${microSql} > ?`]] as const) {
+    if (bound === undefined) continue;
+    if (!Number.isFinite(bound) || bound < 0) throw new AppError(422, "추천 조건을 확인해 주세요.");
+    filters.push(sql);
+    params.push(Math.round(bound * 1_000_000));
+  }
   let rows: Row[];
   try {
     rows = await query(
@@ -102,21 +146,14 @@ export async function searchProducts(
     if (c.maxPrice !== null && price > c.maxPrice)
       throw new AppError(503, "추천 가격 조건이 일치하지 않습니다.");
     const cafeId = row.cafe_id as string;
-    const distance =
-      c.lat === undefined
-        ? undefined
-        : Math.round(
-            distanceMeters(
-              { latitude: c.lat, longitude: c.lng! },
-              { latitude: lat, longitude: lng }
-            )
-          );
+    const distance = origin && distanceMeters(origin, { latitude: lat, longitude: lng });
+    if (radius !== undefined && (distance === undefined || distance > radius)) continue;
     if (!candidates.has(cafeId))
       candidates.set(cafeId, {
         cafe: row,
         menu: row,
         price,
-        distance,
+        distance: distance === undefined ? undefined : Math.round(distance),
         priceId: row.price_id as string,
       });
   }

@@ -1,5 +1,7 @@
 # 중간발표 AI 추천 MVP — 실행 계획과 단계별 프롬프트
 
+> 2026-12 변경: AI 제공자가 Gemini에서 Claude로 바뀌었다(`EXTRACTION_MODE=claude`, `ANTHROPIC_API_KEY`). 이 문서의 Gemini 표기와 검증 결과는 당시 기록이며, 현재 설정은 [AGENTS.md](../AGENTS.md)와 [카페인 코치](caffeine-coach.md)를 따른다.
+
 기준일: 2026-11-10. 발표 기준일: 첨부 MVP 문서의 2026-11-13.
 상태: 계획만 작성. 아래 기능 추가·DB 연결·실제 Gemini 호출·배포는 이번 작업에서 실행하지 않았다.
 

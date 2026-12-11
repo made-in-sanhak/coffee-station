@@ -42,7 +42,7 @@ jest.mock('@react-navigation/native-stack', () => {
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
-jest.mock('../src/screens/map/MapScreen', () => () => null);
+jest.mock('../src/screens/home/HomeScreen', () => () => null);
 jest.mock('../src/screens/community/CommunityScreen', () => () => null);
 jest.mock('../src/screens/community/ReviewWriteScreen', () => () => null);
 
@@ -184,7 +184,7 @@ test.each(['preview', 'service'] as const)(
   },
 );
 
-test('preference skip on the existing navigator continues to Map', async () => {
+test('preference skip on the existing navigator continues to Home', async () => {
   usePreferenceStore.setState({ isCompleted: false });
   const { tree, nav, names } = await mount();
   await openLogin(nav);
@@ -193,7 +193,7 @@ test('preference skip on the existing navigator continues to Map', async () => {
     tree.root.findAll(node => node.props.children === '건너뛰기')[0] ?? null;
   while (skip && typeof skip.props.onPress !== 'function') skip = skip.parent;
   await act(async () => skip!.props.onPress());
-  expect(names()).toEqual(['Map']);
+  expect(names()).toEqual(['Home']);
   expect(usePreferenceStore.getState()).toMatchObject({
     isCompleted: true,
     preferences: null,
@@ -213,7 +213,7 @@ test('a completed setup is retained on fresh login and logout restores the guest
   const { tree, nav, names } = await mount();
   await openLogin(nav);
   await sendCode(tree);
-  expect(names()).toEqual(['Map']);
+  expect(names()).toEqual(['Home']);
   expect(usePreferenceStore.getState().preferences).toEqual(preferences);
   await act(() => useAuthStore.getState().logout());
   expect(names()).toEqual(['Login']);
@@ -231,7 +231,7 @@ test.each(['preview', 'service'] as const)(
     await act(() => nav.navigate('Login'));
     await openLogin(nav);
     await sendCode(tree);
-    expect(names()).toEqual(['Map']);
+    expect(names()).toEqual(['Home']);
     expect(mockStackMounts).toBe(1);
     expect(useSessionStore.getState().user?.id).toBe(
       mode === 'service' ? '42' : undefined,
@@ -259,7 +259,7 @@ test('service login opens a requested review destination once on the existing na
     returnTo: { name: 'ReviewWrite', params: { cafeId: 'cafe-42' } },
   });
   await sendCode(tree);
-  expect(names()).toEqual(['Map', 'ReviewWrite']);
+  expect(names()).toEqual(['Home', 'ReviewWrite']);
   expect(nav.getCurrentRoute()?.params).toEqual({ cafeId: 'cafe-42' });
   expect(mockStackMounts).toBe(1);
   expect(useAuthStore.getState().loginReturn).toBeNull();
@@ -283,13 +283,13 @@ test('failed login returns to Login, retains the session, and permits a successf
   await act(() => nav.navigate('Login'));
   await openLogin(nav);
   await sendCode(tree);
-  expect(names()).toEqual(['Map', 'Login']);
+  expect(names()).toEqual(['Home', 'Login']);
   expect(alert).toHaveBeenCalledWith('로그인 실패', 'fixture login failed');
   expect(useAuthStore.getState().accessToken).toBe(service.accessToken);
   serviceTransport();
   await openLogin(nav);
   await sendCode(tree);
-  expect(names()).toEqual(['Map']);
+  expect(names()).toEqual(['Home']);
 });
 
 test('a malformed callback reports login failure without throwing out of the WebView handler', async () => {

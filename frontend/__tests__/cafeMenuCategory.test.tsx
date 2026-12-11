@@ -12,6 +12,12 @@ jest.mock('../src/app/api', () => ({
     error: null,
     reload: () => {},
   }),
+  useResources: (path: string, queries: unknown[]) => ({
+    data: queries.map(() => mockResources[path]),
+    loading: false,
+    error: null,
+    reload: () => {},
+  }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
@@ -43,7 +49,7 @@ test('server category wins and unknown names never fall back to coffee', () => {
   expect(getMenuCategory({ name: '시즌 한정 메뉴', caffeineMg: null, category: 'DESSERT' })).toBe('에이드·음료');
 });
 
-test('tabs open the first non-empty category, show three rows, expand in place and collapse on tab change', async () => {
+test('tabs open the first non-empty category, show four rows, expand in place and collapse on tab change', async () => {
   mockResources['/api/cafes/7'] = {
     id: '7', name: '분류 카페', address: '주소', latitude: 37.5, longitude: 127,
     rating: null, reviewCount: null, tags: [], verified: true, favorite: false, menus: [],
@@ -54,6 +60,7 @@ test('tabs open the first non-empty category, show three rows, expand in place a
     menu('3', '유자차'),
     menu('4', '딸기 스무디'),
     menu('5', '망고 주스'),
+    menu('6', '청포도 에이드'),
   ];
   const navigation = { navigate: jest.fn(), goBack: jest.fn(), popTo: jest.fn(), canGoBack: () => true };
   const props = {
@@ -69,17 +76,19 @@ test('tabs open the first non-empty category, show three rows, expand in place a
   const more = () =>
     tree.root.findAll(node => node.props.testID === 'cafe-menu-more' && typeof node.props.onPress === 'function')[0];
   const text = () => JSON.stringify(tree.toJSON());
+  await act(() => tree.root.findAll(node => node.props.testID === 'cafe-menu-categories' && typeof node.props.onPress === 'function')[0].props.onPress());
 
   expect(tab('커피').props.accessibilityState).toEqual({ selected: false, disabled: true });
   expect(tab('디카페인').props.accessibilityState).toEqual({ selected: false, disabled: true });
   expect(tab('에이드·음료').props.accessibilityState).toEqual({ selected: true, disabled: false });
   expect(text()).toContain('레몬 에이드');
-  expect(text()).not.toContain('망고 주스');
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === '에이드·음료 메뉴 전체 보기 ›')).toBe(true);
+  expect(text()).toContain('망고 주스');
+  expect(text()).not.toContain('청포도 에이드');
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === '에이드·음료 5개 전체 보기')).toBe(true);
 
   await act(() => more().props.onPress());
-  expect(text()).toContain('망고 주스');
-  expect(tree.root.findAllByType(Text).some(node => node.props.children === '접기  ˄')).toBe(true);
+  expect(text()).toContain('청포도 에이드');
+  expect(tree.root.findAllByType(Text).some(node => node.props.children === '에이드·음료 메뉴 접기')).toBe(true);
 
   await act(() => tab('차').props.onPress());
   expect(navigation.navigate).not.toHaveBeenCalled();
@@ -88,7 +97,7 @@ test('tabs open the first non-empty category, show three rows, expand in place a
   expect(more()).toBeUndefined();
 
   await act(() => tab('에이드·음료').props.onPress());
-  expect(text()).not.toContain('망고 주스');
+  expect(text()).not.toContain('청포도 에이드');
   await act(() => tree.unmount());
 });
 
@@ -97,7 +106,7 @@ test('menus passed with the cafe stay expanded across re-renders', async () => {
   delete mockResources['/api/cafes/8/menus'];
   const cafe = {
     id: '8', name: '지도 카페', address: '주소', latitude: 37.5, longitude: 127,
-    menus: ['아메리카노', '카페라떼', '바닐라라떼', '콜드브루'].map((name, index) => menu(String(index + 1), name)),
+    menus: ['아메리카노', '카페라떼', '바닐라라떼', '콜드브루', '카푸치노'].map((name, index) => menu(String(index + 1), name)),
   };
   const props = {
     navigation: { navigate: jest.fn(), goBack: jest.fn(), popTo: jest.fn(), canGoBack: () => true },
@@ -109,9 +118,10 @@ test('menus passed with the cafe stay expanded across re-renders', async () => {
   });
   const more = () =>
     tree.root.findAll(node => node.props.testID === 'cafe-menu-more' && typeof node.props.onPress === 'function')[0];
-  expect(JSON.stringify(tree.toJSON())).not.toContain('콜드브루');
+  await act(() => tree.root.findAll(node => node.props.testID === 'cafe-menu-categories' && typeof node.props.onPress === 'function')[0].props.onPress());
+  expect(JSON.stringify(tree.toJSON())).not.toContain('카푸치노');
   await act(() => more().props.onPress());
   await act(() => tree.update(<CafeDetailScreen {...props} />));
-  expect(JSON.stringify(tree.toJSON())).toContain('콜드브루');
+  expect(JSON.stringify(tree.toJSON())).toContain('카푸치노');
   await act(() => tree.unmount());
 });

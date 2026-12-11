@@ -1,10 +1,12 @@
 import React from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../app/api';
 import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
+import { useAuthStore } from '../../store/authStore';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
+import { env } from '../../utils/env';
 import CalendarScreen from './CalendarScreen';
 
 const mockUseResource = jest.fn();
@@ -14,29 +16,74 @@ jest.mock('../../app/api', () => ({
 }));
 
 test('confirmed server deletion removes totals without writing unreadable device storage', async () => {
-  const record = { id: 'server-delete', cafeName: '삭제할 카페', menuName: '커피', quantity: 1,
-    unitPrice: 3000, total: 3000, purchasedAt: new Date().toISOString(), source: 'manual', verified: false, caffeineMg: null };
-  useSessionStore.setState({ user: { id: 'delete-user', nickname: '회원', role: 'USER', profileImageUrl: null } });
-  const remove = jest.spyOn(usePersonalStore.getState(), 'removePurchase').mockRejectedValue(new Error('unreadable'));
+  const record = {
+    id: 'server-delete',
+    cafeName: '삭제할 카페',
+    menuName: '커피',
+    quantity: 1,
+    unitPrice: 3000,
+    total: 3000,
+    purchasedAt: new Date().toISOString(),
+    source: 'manual',
+    verified: false,
+    caffeineMg: null,
+  };
+  useSessionStore.setState({
+    user: {
+      id: 'delete-user',
+      nickname: '회원',
+      role: 'USER',
+      profileImageUrl: null,
+    },
+  });
+  const remove = jest
+    .spyOn(usePersonalStore.getState(), 'removePurchase')
+    .mockRejectedValue(new Error('unreadable'));
   const alert = jest.spyOn(Alert, 'alert');
   const reload = jest.fn();
   jest.mocked(api.delete).mockResolvedValue(null);
-  mockUseResource.mockImplementation((path: string) => ({ data: path === '/api/purchases' ? [record] : undefined, reload }));
+  mockUseResource.mockImplementation((path: string) => ({
+    data: path === '/api/purchases' ? [record] : undefined,
+    reload,
+  }));
   let tree!: Renderer.ReactTestRenderer;
   try {
-    await act(() => { tree = Renderer.create(<CalendarScreen navigation={{ navigate: jest.fn() } as any} route={{} as any} />); });
-    const row = tree.root.findAll(node => typeof node.props.onPress === 'function' && JSON.stringify(node.props.accessibilityLabel ?? '').includes('삭제할 카페'))[0];
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as any}
+          route={{} as any}
+        />,
+      );
+    });
+    const row = tree.root.findAll(
+      node =>
+        typeof node.props.onPress === 'function' &&
+        JSON.stringify(node.props.accessibilityLabel ?? '').includes(
+          '삭제할 카페',
+        ),
+    )[0];
     if (row) await act(() => row.props.onPress());
     else {
-      const pressable = tree.root.findAll(node => typeof node.props.onPress === 'function' && node.props.testID === 'purchase-server-delete')[0];
+      const pressable = tree.root.findAll(
+        node =>
+          typeof node.props.onPress === 'function' &&
+          node.props.testID === 'purchase-server-delete',
+      )[0];
       await act(() => pressable.props.onPress());
     }
     const actions = alert.mock.calls.at(-1)![2]!;
-    await act(async () => { await actions.find(action => action.text === '기록 삭제')!.onPress!(); });
+    await act(async () => {
+      await actions.find(action => action.text === '기록 삭제')!.onPress!();
+    });
     expect(remove).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalled();
     expect(JSON.stringify(tree.toJSON())).not.toContain('삭제할 카페');
-  } finally { remove.mockRestore(); alert.mockRestore(); await act(() => tree.unmount()); }
+  } finally {
+    remove.mockRestore();
+    alert.mockRestore();
+    await act(() => tree.unmount());
+  }
 });
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
@@ -101,11 +148,8 @@ test.each(['local', 'server'])(
     const rendered = JSON.stringify(tree.toJSON());
     expect(rendered).toContain('기록 카페');
     expect(rendered).not.toContain('mg');
-    const caffeine = tree.root.findAll(
-      node => node.props.label === '카페인 관리' && typeof node.props.onPress === 'function',
-    )[0];
-    await act(() => caffeine.props.onPress());
-    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
+    // 카페인은 위쪽 '카페인' 탭 하나로만 들어갑니다. 아래쪽 중복 버튼은 없앴습니다.
+    expect(rendered).not.toContain('카페인 관리');
     expect(rendered).not.toContain('나의 차고');
     const editPreferences = tree.root.findAll(
       node =>
@@ -118,23 +162,49 @@ test.each(['local', 'server'])(
     expect(statValues(tree)).toEqual({
       '이번 달 지출': '4,000원',
       구매: '2잔',
-      '작성 리뷰': '—',
+      리뷰: '—',
       '한 잔 평균': '2,000원',
     });
     expect(rendered).not.toMatch(/누적 주유|방문 카페|아낀 금액/);
+    const caffeineTab = tree.root.findAll(
+      node =>
+        node.props.accessibilityLabel === '카페인' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => caffeineTab.props.onPress());
+    expect(props.navigation.navigate).not.toHaveBeenCalledWith('Caffeine');
+    const caffeineFab = tree.root
+      .findAllByProps({ testID: 'calendar-caffeine-fab' })
+      .find(node => typeof node.props.onPress === 'function');
+    await act(() => caffeineFab!.props.onPress());
+    expect(props.navigation.navigate).toHaveBeenCalledWith('Caffeine');
     await act(() => tree.unmount());
   },
 );
 
+// 가격판 숫자와 단위는 글꼴이 달라 따로 그려요. 안쪽 글자까지 이어 붙여 읽습니다.
+const textOf = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : Array.isArray(value)
+    ? value.map(textOf).join('')
+    : React.isValidElement(value)
+    ? textOf((value.props as { children?: unknown }).children)
+    : '';
+
 function statValues(tree: Renderer.ReactTestRenderer) {
-  const labels = ['이번 달 지출', '구매', '작성 리뷰', '한 잔 평균'];
+  const labels = [
+    ['이번 달 지출', 'spend'],
+    ['구매', 'cups'],
+    ['리뷰', 'reviews'],
+    ['한 잔 평균', 'average'],
+  ];
   return Object.fromEntries(
-    labels.map(label => {
-      const node = tree.root
-        .findAllByType(Text)
-        .find(text => text.props.children === label)!;
-      const value = node.parent!.findAllByType(Text)[1].props.children;
-      return [label, Array.isArray(value) ? value.join('') : value];
+    labels.map(([label, id]) => {
+      const node = tree.root.findAll(
+        item => item.props.testID === `calendar-summary-${id}`,
+      )[0];
+      return [label, textOf(node.props.children)];
     }),
   );
 }
@@ -177,31 +247,38 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
   const props = {
     navigation: { navigate, goBack: jest.fn() },
   } as unknown as React.ComponentProps<typeof CalendarScreen>;
+  // 쿠폰 모의 동작은 모의 모드에서만 켜지므로, 개인 .env의 USE_MOCK_API 값과 상관없이 고정한다.
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = true;
   let tree!: Renderer.ReactTestRenderer;
-  await act(() => {
-    tree = Renderer.create(<CalendarScreen {...props} />);
-  });
-  const rendered = JSON.stringify(tree.toJSON());
-  expect(rendered).toContain('사용 가능 쿠폰 ');
-  expect(rendered).toContain('다음 쿠폰까지 영수증 1회 · 눌러서 쿠폰 보기');
-  expect(statValues(tree)['작성 리뷰']).toBe('7개');
-  expect(statValues(tree)['한 잔 평균']).toBe('—');
-  const shortcut = tree.root.findAll(
-    node =>
-      node.props.testID === 'calendar-coupon-shortcut' &&
-      node.props.accessibilityLabel,
-  )[0];
-  expect(shortcut.props.accessibilityLabel).toContain('사용 가능 쿠폰 2장');
-  await act(() => shortcut.props.onPress());
-  expect(navigate).toHaveBeenLastCalledWith('Coupons');
-  const fab = tree.root.findAll(
-    node =>
-      node.props.testID === 'calendar-receipt-fab' &&
-      typeof node.props.onPress === 'function',
-  )[0];
-  await act(() => fab.props.onPress());
-  expect(navigate).toHaveBeenLastCalledWith('Receipt');
-  await act(() => tree.unmount());
+  try {
+    await act(() => {
+      tree = Renderer.create(<CalendarScreen {...props} />);
+    });
+    const rendered = JSON.stringify(tree.toJSON());
+    expect(rendered).toContain('사용 가능 쿠폰 ');
+    expect(rendered).toContain('영수증 한 장 더 인증하면 1장 더 받아요');
+    expect(statValues(tree)['리뷰']).toBe('7개');
+    expect(statValues(tree)['한 잔 평균']).toBe('—');
+    const shortcut = tree.root.findAll(
+      node =>
+        node.props.testID === 'calendar-coupon-shortcut' &&
+        node.props.accessibilityLabel,
+    )[0];
+    expect(shortcut.props.accessibilityLabel).toContain('사용 가능 쿠폰 2장');
+    await act(() => shortcut.props.onPress());
+    expect(navigate).toHaveBeenLastCalledWith('Coupons');
+    const fab = tree.root.findAll(
+      node =>
+        node.props.testID === 'calendar-receipt-fab' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => fab.props.onPress());
+    expect(navigate).toHaveBeenLastCalledWith('Receipt');
+  } finally {
+    env.useMockApi = originalMockMode;
+    await act(() => tree?.unmount());
+  }
 });
 
 test('cached server purchases from the personal store cannot leak into an anonymous calendar', async () => {
@@ -240,4 +317,175 @@ test('cached server purchases from the personal store cannot leak into an anonym
   expect(JSON.stringify(tree.toJSON())).not.toContain('다른 계정 카페');
   expect(statValues(tree)['이번 달 지출']).toBe('0원');
   await act(() => tree.unmount());
+});
+
+test('real calendar shows coupons as unavailable and leaves the coupon query disabled', async () => {
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = false;
+  useSessionStore.setState({
+    user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
+  });
+  mockUseResource.mockClear().mockReturnValue({ data: undefined, error: null });
+  let tree: Renderer.ReactTestRenderer | undefined;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as never}
+          route={{} as never}
+        />,
+      );
+    });
+    expect(
+      mockUseResource.mock.calls.some(
+        ([path, , enabled]) => path === '/api/coupons' && enabled !== false,
+      ),
+    ).toBe(false);
+    expect(JSON.stringify(tree!.toJSON())).toContain(
+      '쿠폰 서비스는 준비 중이에요.',
+    );
+    const shortcut = tree!.root.findAllByProps({
+      testID: 'calendar-coupon-shortcut',
+    })[0];
+    expect(shortcut.props.disabled).toBe(true);
+  } finally {
+    env.useMockApi = originalMockMode;
+    await act(() => tree?.unmount());
+  }
+});
+
+test('caffeine day cells keep their number after the selection moves to another day', async () => {
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = true;
+  jest.useFakeTimers({
+    advanceTimers: true,
+    now: new Date('2026-12-20T12:00:00+09:00'),
+  });
+  useAuthStore.setState({ accessToken: 'mock-access-token' });
+  useSessionStore.setState({
+    user: null,
+    accessToken: null,
+    refreshToken: null,
+  });
+  usePersonalStore.setState({ purchases: [] });
+  mockUseResource.mockReset().mockReturnValue({ data: undefined, error: null });
+  let tree: Renderer.ReactTestRenderer | undefined;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as never}
+          route={{} as never}
+        />,
+      );
+    });
+    const caffeineTab = tree!.root.findAll(
+      node =>
+        node.props.accessibilityLabel === '카페인' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(() => caffeineTab.props.onPress());
+    const cell = (day: number) =>
+      tree!.root
+        .findAllByProps({ testID: `calendar-day-${day}` })
+        .find(node => typeof node.props.onPress === 'function')!;
+    // 선택 테두리가 칸마다 생겼다 사라집니다. 안드로이드는 이때 overflow:'hidden' 칸의 글자를 모두 잘라 버렸습니다.
+    for (const day of [2, 3, 2, 9, 1]) {
+      await act(() => cell(day).props.onPress());
+    }
+    for (let day = 1; day <= 28; day += 1) {
+      const node = cell(day);
+      const style = StyleSheet.flatten(node.props.style);
+      expect(style.overflow).not.toBe('hidden');
+      expect(
+        node.findAllByType(Text).map(text => textOf(text.props.children)),
+      ).toContain(String(day));
+      // 둥근 칸을 자르지 않으므로 카페인 색은 안쪽 상자가 아니라 칸 자신에 칠합니다.
+      expect(
+        node
+          .findAllByType(View)
+          .filter(view => view.props.style !== node.props.style)
+          .some(view => StyleSheet.flatten(view.props.style)?.backgroundColor),
+      ).toBe(false);
+    }
+    expect(StyleSheet.flatten(cell(1).props.style).borderWidth).toBe(2);
+    expect(StyleSheet.flatten(cell(2).props.style).borderWidth).toBeUndefined();
+    expect(
+      StyleSheet.flatten(cell(2).props.style).backgroundColor,
+    ).toBeTruthy();
+    expect(
+      cell(2)
+        .findAllByType(Text)
+        .map(text => textOf(text.props.children)),
+    ).toEqual(['2', '420']);
+  } finally {
+    jest.useRealTimers();
+    env.useMockApi = originalMockMode;
+    await act(() => tree?.unmount());
+    useAuthStore.setState({ accessToken: null });
+  }
+});
+
+test('real caffeine tab shows server monthly totals, my limit and day records', async () => {
+  const originalMockMode = env.useMockApi;
+  env.useMockApi = false;
+  jest.useFakeTimers({ advanceTimers: true, now: new Date('2026-12-20T12:00:00+09:00') });
+  useAuthStore.setState({ accessToken: 'real-access-token' });
+  useSessionStore.setState({
+    user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
+  });
+  usePersonalStore.setState({ purchases: [] });
+  const monthly = {
+    month: '2026-12', limitMg: 300,
+    stats: { recordedDays: 2, averageMg: 210, overLimitDays: 1, unknownCount: 1, peakHour: 15, overDays: [], dailyMg: [] },
+    analysis: [],
+    days: [
+      { date: '2026-12-02', totalMg: 420, unknownCount: 0, items: [
+        { id: 'a', menuName: '아메리카노', quantity: 1, consumedAt: '2026-12-02T00:40:00.000Z', totalCaffeineMg: 185.81 },
+        { id: 'b', menuName: '콜드브루', quantity: 1, consumedAt: '2026-12-02T06:00:00.000Z', totalCaffeineMg: 234.19 },
+      ] },
+      { date: '2026-12-03', totalMg: 0, unknownCount: 1, items: [
+        { id: 'c', menuName: '편의점 커피', quantity: 1, consumedAt: '2026-12-03T02:00:00.000Z', totalCaffeineMg: null },
+      ] },
+    ],
+  };
+  let failMonthly = false;
+  const reload = jest.fn();
+  mockUseResource.mockReset().mockImplementation((path: string, _query: unknown, enabled: boolean) =>
+    path === '/api/caffeine/monthly' && enabled
+      ? (failMonthly ? { data: undefined, error: '서비스 서버에 연결할 수 없습니다.', reload } : { data: monthly, error: null, reload })
+      : { data: undefined, error: null, reload });
+  const navigate = jest.fn();
+  let tree: Renderer.ReactTestRenderer | undefined;
+  const texts = () => tree!.root.findAllByType(Text).map(text => textOf(text.props.children));
+  const pressable = (match: (props: Record<string, unknown>) => boolean) =>
+    tree!.root.findAll(node => typeof node.props.onPress === 'function' && match(node.props))[0];
+  const cell = (day: number) => pressable(props => props.testID === `calendar-day-${day}`);
+  try {
+    await act(() => {
+      tree = Renderer.create(<CalendarScreen navigation={{ navigate } as never} route={{} as never} />);
+    });
+    await act(() => pressable(props => props.accessibilityLabel === '카페인').props.onPress());
+    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, true);
+    expect(texts()).toEqual(expect.arrayContaining(['2일 기록 · 하루 평균', '210', '오후 3시', '내 기준 300mg을 넘은 날이 1일 있었어요']));
+    expect(cell(2).findAllByType(Text).map(text => textOf(text.props.children))).toEqual(['2', '420']);
+    // 함량을 모르는 기록만 있는 날은 숫자를 칠하지 않습니다.
+    expect(cell(3).findAllByType(Text).map(text => textOf(text.props.children))).toEqual(['3']);
+    await act(() => cell(2).props.onPress());
+    expect(texts()).toEqual(expect.arrayContaining(['2잔 · 420mg', '아메리카노', '185.8mg', '234.2mg']));
+    await act(() => cell(3).props.onPress());
+    expect(texts()).toEqual(expect.arrayContaining(['1잔 · 0mg · 미확인 1건', '편의점 커피', '미확인']));
+    await act(() => pressable(props => props.accessibilityLabel === '12월 카페인 리포트 보기').props.onPress());
+    expect(navigate).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'report', month: '2026-12' });
+    failMonthly = true;
+    await act(() => pressable(props => props.testID === 'calendar-next-month').props.onPress());
+    expect(texts()).toContain('서비스 서버에 연결할 수 없습니다.');
+    await act(() => pressable(props => textOf(props.children) === '다시 불러오기' || props.accessibilityLabel === '다시 불러오기').props.onPress());
+    expect(reload).toHaveBeenCalled();
+  } finally {
+    env.useMockApi = originalMockMode;
+    jest.useRealTimers();
+    useSessionStore.setState({ user: null, accessToken: null, refreshToken: null });
+    await act(() => tree?.unmount());
+  }
 });

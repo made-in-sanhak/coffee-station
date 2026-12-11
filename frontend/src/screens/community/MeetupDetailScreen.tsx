@@ -2,18 +2,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
+  ScrollView,
+  Share,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
+import Svg, { Circle } from 'react-native-svg';
 import { api, useResource } from '../../app/api';
 import { ApiError, getApiBaseUrl } from '../../api/client';
 import { useConfigStore } from '../../store/configStore';
-import type { Meetup, MeetupMessage } from '../../app/domain';
+import type { MeetupMessage } from '../../app/domain';
 import {
+  Board,
   Button,
-  Card,
   Empty,
   Field,
   Notice,
@@ -23,17 +27,24 @@ import {
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useSessionStore } from '../../store/sessionStore';
 import {
-  Avatar,
-  Badge,
-  SocialIcon,
+  CommunityAvatar,
+  CommunityBadge,
+  CommunityCafeLogo,
   SocialText as Text,
   socialStyles as s,
 } from './SocialParts';
-import { readableError, relativeTime } from './socialModel';
+import CommunityIcon from './CommunityIcon';
+import {
+  meetupDate,
+  meetupEnd,
+  readableError,
+  relativeTime,
+  type MeetupView,
+} from './socialModel';
 import { useSavedMeetup } from './useSavedMeetup';
 import { requestCommunityLogin } from './communityLogin';
 
-type HostedMeetup = Meetup & { hostId?: string };
+type HostedMeetup = MeetupView;
 
 function compareMessageIds(left: string, right: string): number {
   return left.length - right.length || left.localeCompare(right);
@@ -52,6 +63,7 @@ export default function MeetupDetailScreen({
   const queryClient = useQueryClient();
   const id = encodeURIComponent(route.params.meetupId);
   const resource = useResource<HostedMeetup>(`/api/meetups/${id}`);
+  const { reload: reloadMeetup } = resource;
   const [updated, setUpdated] = useState<HostedMeetup | null>(null);
   const meetup =
     resource.errorStatus === 404 ? undefined : updated ?? resource.data;
@@ -131,7 +143,7 @@ export default function MeetupDetailScreen({
     void queryClient.cancelQueries({ queryKey });
     queryClient.removeQueries({ queryKey });
     setUpdated(null);
-    resource.reload();
+    reloadMeetup();
   }, [
     accessScope,
     messageScope,
@@ -139,7 +151,7 @@ export default function MeetupDetailScreen({
     userId,
     id,
     queryClient,
-    resource.reload,
+    reloadMeetup,
   ]);
   useEffect(() => {
     if (accessError && blockedScope !== accessScope) revokeChat();
@@ -266,7 +278,7 @@ export default function MeetupDetailScreen({
   useEffect(() => {
     const focus = navigation.addListener?.('focus', () => {
       setFocused(true);
-      resource.reload();
+      reloadMeetup();
       if (chatAvailable && !catchingUp) reloadMessages.current();
     });
     const blur = navigation.addListener?.('blur', () => setFocused(false));
@@ -274,7 +286,7 @@ export default function MeetupDetailScreen({
       focus?.();
       blur?.();
     };
-  }, [navigation, chatAvailable, catchingUp, resource.reload]);
+  }, [navigation, chatAvailable, catchingUp, reloadMeetup]);
   useEffect(() => {
     if (!chatAvailable || !focused || catchingUp) return;
     const timer = setInterval(() => reloadMessages.current(), 5000);
@@ -289,7 +301,7 @@ export default function MeetupDetailScreen({
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [focused, resource.reload]);
+  }, [focused, reloadMeetup]);
   const join = async () => {
     if (!token) {
       requestCommunityLogin(
@@ -374,195 +386,72 @@ export default function MeetupDetailScreen({
       setBusy(null);
     }
   };
-  const date = meetup ? new Date(meetup.startsAt) : null;
-  const dateLabel =
-    date && !Number.isNaN(date.getTime())
-      ? date.toLocaleString('ko-KR', {
-          month: 'long',
-          day: 'numeric',
-          weekday: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : meetup?.startsAt;
   const remaining = meetup
     ? Math.max(0, meetup.capacity - meetup.memberCount)
     : 0;
+  const alreadyStarted = meetup ? !(Date.parse(meetup.startsAt) > now) : false;
+  const schedule = meetup ? meetupDate(meetup.startsAt, now) : null;
+  const ending = meetup ? meetupEnd(meetup.startsAt, meetup.endsAt) : null;
+  const scheduleNote =
+    [ending?.duration, meetup?.note?.trim()].filter(Boolean).join(' · ') ||
+    '모임 시간에 맞춰 도착해 주세요.';
+  const rankLabel = alreadyStarted
+    ? '시작된 모임'
+    : remaining === 0
+    ? '모집 완료'
+    : '모집 중';
+  const actionLabel = isHost
+    ? '모임 취소'
+    : meetup?.joined
+    ? '참여 취소'
+    : alreadyStarted
+    ? '참여 마감'
+    : remaining > 0
+    ? `참여하기 · ${remaining}자리 남음`
+    : '모집 완료';
+  const openCafe = () => {
+    if (meetup?.cafeId)
+      navigation.navigate('CafeDetail', { cafeId: meetup.cafeId });
+  };
+  const directions = () => {
+    if (!meetup) return;
+    if (meetup.latitude === undefined || meetup.longitude === undefined) {
+      openCafe();
+      return;
+    }
+    const place = encodeURIComponent(meetup.placeName);
+    Linking.openURL(
+      `https://map.kakao.com/link/to/${place},${meetup.latitude},${meetup.longitude}`,
+    ).catch(reason => setError(readableError(reason)));
+  };
+  const share = () => {
+    if (!meetup || !schedule) return;
+    Share.share({
+      title: meetup.title,
+      message: [
+        meetup.title,
+        schedule.day + ' ' + schedule.time,
+        meetup.placeName,
+        meetup.address,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    }).catch(reason => setError(readableError(reason)));
+  };
+  const latest = allMessages[allMessages.length - 1];
+  const canFind =
+    meetup?.cafeId ||
+    (meetup?.latitude !== undefined && meetup.longitude !== undefined);
 
   return (
-    <Screen title="같이 가요" navigation={navigation}>
-      {resource.loading && <ActivityIndicator color={tokens.green} />}
-      {resource.error && (
-        <Empty message={resource.error} onRetry={resource.reload} />
-      )}
-      {meetup && (
-        <>
-          <View style={s.row}>
-            <Badge label={meetup.category} />
-            <Text style={styles.status}>
-              {!(Date.parse(meetup.startsAt) > now)
-                ? '시작된 모임'
-                : remaining > 0
-                ? '모집 중'
-                : '모집 완료'}
-            </Text>
-          </View>
-          <Text style={styles.title}>{meetup.title}</Text>
-          <View style={s.row}>
-            <Avatar name={meetup.hostNickname} size={30} green />
-            <View>
-              <Text style={s.title}>{meetup.hostNickname}</Text>
-              <Text style={s.tiny}>모임장</Text>
-            </View>
-          </View>
-          <Card style={styles.info}>
-            <InfoRow
-              icon="detailClock"
-              title={dateLabel || '시간 미등록'}
-              subtitle="모임 시간에 맞춰 도착해 주세요."
-            />
-            <InfoRow
-              icon="groupPin"
-              title={meetup.placeName}
-              subtitle={
-                meetup.address ||
-                '상세한 만날 위치는 모임 대화에서 확인해 주세요.'
-              }
-              onPress={
-                meetup.cafeId
-                  ? () =>
-                      navigation.navigate('CafeDetail', {
-                        cafeId: meetup.cafeId!,
-                      })
-                  : undefined
-              }
-            />
-            <InfoRow
-              icon="groupsActive"
-              title={`${meetup.memberCount} / ${meetup.capacity}명`}
-              subtitle={
-                remaining > 0
-                  ? `${remaining}자리 남았어요`
-                  : '모집이 완료됐어요'
-              }
-            />
-            <InfoRow
-              icon="detailCoffee"
-              title="음료는 각자 주문"
-              subtitle="함께 방문할 카페의 메뉴를 확인해 주세요."
-            />
-          </Card>
-          <Text style={s.body}>{meetup.description}</Text>
-          <Text style={s.title}>참여자</Text>
-          <View style={styles.people}>
-            {(meetup.members ?? []).map((member, index) => (
-              <View style={styles.person} key={member.id}>
-                <Avatar name={member.nickname} size={40} green={index === 0} />
-                <Text style={s.tiny}>{member.nickname}</Text>
-              </View>
-            ))}
-            {Array.from({ length: Math.min(4, remaining) }, (_, index) => (
-              <View style={styles.person} key={`empty-${index}`}>
-                <View style={styles.emptySeat}>
-                  <SocialIcon name="detailPlus" />
-                </View>
-                <Text style={s.tiny}>빈 자리</Text>
-              </View>
-            ))}
-            {!meetup.members?.length && meetup.memberCount > 0 && (
-              <Text style={s.muted}>{meetup.memberCount}명 참여 중</Text>
-            )}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="모임 대화 새로고침"
-            disabled={!chatAvailable}
-            onPress={messages.reload}
-            style={[s.row, styles.chatHeader]}
-          >
-            <Text style={[s.title, s.grow]}>모임 대화</Text>
-            {chatAvailable && (
-              <Text style={s.muted}>{allMessages.length}개</Text>
-            )}
-            <SocialIcon name="detailChevron" />
-          </Pressable>
-          {chatAvailable ? (
-            <>
-              {(messages.loading || catchingUp) && (
-                <ActivityIndicator color={tokens.green} />
-              )}
-              {gapError && (
-                <Empty
-                  message={gapError}
-                  onRetry={() => setGapRetry(value => value + 1)}
-                />
-              )}
-              {messages.error && (
-                <Empty message={messages.error} onRetry={messages.reload} />
-              )}
-              {!messages.loading &&
-                !messages.error &&
-                messages.data?.length === 0 && (
-                  <Text style={s.muted}>
-                    아직 대화가 없습니다. 인사를 남겨 보세요.
-                  </Text>
-                )}
-              {allMessages.map(message => (
-                <View style={[s.row, styles.chat]} key={message.id}>
-                  <Avatar name={message.authorNickname} size={26} />
-                  <View style={s.grow}>
-                    <View style={s.row}>
-                      <Text style={[s.tiny, s.grow]}>
-                        {message.authorNickname}
-                      </Text>
-                      <Text style={s.tiny}>
-                        {relativeTime(message.createdAt)}
-                      </Text>
-                    </View>
-                    <View style={styles.bubble}>
-                      <Text style={s.body}>{message.text}</Text>
-                    </View>
-                  </View>
-                </View>
-              ))}
-              {!!allMessages.length && (
-                <Button
-                  label="이전 대화 보기"
-                  variant="quiet"
-                  onPress={loadOlder}
-                  loading={loadingOlder}
-                />
-              )}
-              <Field
-                label="모임 대화"
-                value={text}
-                onChangeText={setText}
-                placeholder="참여자에게 메시지 남기기"
-                multiline
-                maxLength={1000}
-              />
-              <Button
-                label="대화 보내기"
-                variant="outline"
-                onPress={send}
-                loading={busy === 'message'}
-                disabled={busy === 'join'}
-              />
-            </>
-          ) : (
-            <Text style={s.muted}>모임에 참여하면 대화를 나눌 수 있어요.</Text>
-          )}
-          <View style={[s.row, styles.safety]}>
-            <SocialIcon name="shield" />
-            <Text style={[s.tiny, s.grow]}>
-              처음 만나는 사람과는 카페 같은 공개된 장소에서 만나요. 불편한 일이
-              있으면 신고해 주세요.
-            </Text>
-          </View>
-          {error && <Notice>{error}</Notice>}
-          {saved.error && (
-            <Empty message={saved.error} onRetry={saved.reload} />
-          )}
+    <Screen
+      navigation={navigation}
+      header={false}
+      scroll={false}
+      surface="white"
+      contentStyle={styles.surface}
+      footer={
+        meetup && (
           <View style={styles.bottom}>
             <Pressable
               accessibilityRole="button"
@@ -577,126 +466,638 @@ export default function MeetupDetailScreen({
               onPress={saved.toggle}
               style={[styles.save, saved.saved && styles.saved]}
             >
-              <SocialIcon name="detailHeart" />
+              <CommunityIcon
+                name="heart"
+                size={22}
+                color={saved.saved ? tokens.green : tokens.text}
+              />
             </Pressable>
             <Button
-              style={s.grow}
-              label={
-                isHost
-                  ? '모임 취소'
-                  : meetup.joined
-                  ? '참여 취소'
-                  : !(Date.parse(meetup.startsAt) > now)
-                  ? '참여 마감'
-                  : remaining > 0
-                  ? `참여하기 (${meetup.memberCount}/${meetup.capacity})`
-                  : '모집 완료'
-              }
+              style={styles.action}
+              textStyle={styles.actionLabel}
+              label={actionLabel}
               onPress={isHost ? confirmRemove : join}
               loading={busy === 'join'}
               disabled={
                 !!busy ||
-                (!meetup.joined &&
-                  (remaining === 0 || !(Date.parse(meetup.startsAt) > now)))
+                (!meetup.joined && (remaining === 0 || alreadyStarted))
               }
             />
           </View>
-        </>
-      )}
+        )
+      }
+    >
+      <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="이전 화면"
+          hitSlop={10}
+          onPress={() =>
+            navigation.canGoBack?.()
+              ? navigation.goBack()
+              : navigation.navigate('Community', { tab: 'meetups' })
+          }
+        >
+          <CommunityIcon name="chevron-left" size={24} />
+        </Pressable>
+        {/* 가운데 제목이 뒤로 가기 버튼을 덮어도 누름은 버튼으로 가게 한다. */}
+        <Text
+          accessibilityRole="header"
+          pointerEvents="none"
+          style={styles.headerTitle}
+        >
+          모임
+        </Text>
+        <View style={styles.headerActions}>
+          {!!meetup && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="모임 공유"
+              hitSlop={8}
+              onPress={share}
+            >
+              <CommunityIcon name="share-2" size={20} />
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="모임 메뉴"
+            hitSlop={8}
+            onPress={() => {
+              if (isHost) confirmRemove();
+              // TODO(백엔드 협의): 모임 신고 API.
+              else Alert.alert('모임 메뉴', '신고 기능을 준비 중이에요.');
+            }}
+          >
+            <CommunityIcon name="ellipsis" size={20} />
+          </Pressable>
+        </View>
+      </View>
+      <ScrollView
+        style={s.grow}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        {resource.loading && <ActivityIndicator color={tokens.green} />}
+        {resource.error && (
+          <Empty message={resource.error} onRetry={resource.reload} />
+        )}
+        {meetup && schedule && (
+          <>
+            <View style={s.row}>
+              <CommunityBadge label={meetup.category} tone="outline" roomy />
+              <CommunityBadge
+                label={rankLabel}
+                tone={
+                  alreadyStarted || remaining === 0 ? 'neutral' : 'positive'
+                }
+                icon={
+                  alreadyStarted || remaining === 0 ? undefined : 'circle-check'
+                }
+                roomy
+              />
+            </View>
+            <Text style={styles.title}>{meetup.title}</Text>
+            <View style={styles.host}>
+              <CommunityAvatar name={meetup.hostNickname} size={28} />
+              <Text numberOfLines={1} style={styles.hostName}>
+                {meetup.hostNickname}
+              </Text>
+              <CommunityBadge label="모임장" tone="neutral" />
+              {!!meetup.createdAt && (
+                <>
+                  <Text style={styles.hostDot}>·</Text>
+                  <Text style={styles.hostTime}>
+                    {relativeTime(meetup.createdAt)}
+                  </Text>
+                </>
+              )}
+            </View>
+            <Board style={styles.info}>
+              <Text style={styles.boardDate}>{schedule.day}</Text>
+              <View style={styles.boardTimes}>
+                <Text style={styles.boardTime}>{schedule.time}</Text>
+                {!!ending && (
+                  <Text style={styles.boardEnd}>{`– ${ending.time}`}</Text>
+                )}
+              </View>
+              <Text style={styles.boardNote}>{scheduleNote}</Text>
+              <View style={styles.boardDivider} />
+              <View style={[styles.boardPlace, styles.boardPlaceRow]}>
+                <Pressable
+                  accessibilityRole={meetup.cafeId ? 'button' : undefined}
+                  accessibilityLabel={
+                    meetup.cafeId ? `${meetup.placeName} 정보 보기` : undefined
+                  }
+                  onPress={meetup.cafeId ? openCafe : undefined}
+                  style={[s.grow, styles.boardPlace]}
+                >
+                  <CommunityCafeLogo name={meetup.placeName} />
+                  <View style={s.grow}>
+                    <Text numberOfLines={1} style={styles.placeName}>
+                      {meetup.placeName}
+                    </Text>
+                    <Text numberOfLines={2} style={styles.boardSubtitle}>
+                      {[
+                        meetup.distanceMeters === undefined
+                          ? null
+                          : `${meetup.distanceMeters}m`,
+                        meetup.address,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '모임 대화에서 장소 확인'}
+                    </Text>
+                  </View>
+                </Pressable>
+                {!!canFind && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="길찾기"
+                    onPress={directions}
+                    style={styles.directions}
+                  >
+                    <CommunityIcon
+                      name="route"
+                      size={16}
+                      color={tokens.white}
+                    />
+                    <Text style={styles.directionsLabel}>길찾기</Text>
+                  </Pressable>
+                )}
+              </View>
+            </Board>
+            <View style={styles.coffee}>
+              <CommunityIcon
+                name="coffee"
+                size={18}
+                color={tokens.textSecondary}
+              />
+              <Text style={styles.coffeeLabel}>음료는 각자 주문해요</Text>
+            </View>
+            <Text style={styles.description}>{meetup.description}</Text>
+            <View style={styles.peopleHeader}>
+              <Text style={styles.peopleTitle}>
+                참여자{' '}
+                <Text style={styles.peopleCount}>{meetup.memberCount}</Text>
+                <Text style={styles.peopleCapacity}>/{meetup.capacity}</Text>
+              </Text>
+              <Text style={styles.peopleLeft}>
+                {remaining > 0
+                  ? `${remaining}자리 남았어요`
+                  : '모집이 완료됐어요'}
+              </Text>
+            </View>
+            <View style={styles.people}>
+              {(meetup.members ?? []).map(member => (
+                <View style={styles.person} key={member.id}>
+                  <CommunityAvatar name={member.nickname} size={52} />
+                  <Text numberOfLines={1} style={styles.personName}>
+                    {member.nickname}
+                  </Text>
+                </View>
+              ))}
+              {Array.from({ length: Math.min(4, remaining) }, (_, index) => (
+                <View style={styles.person} key={`empty-${index}`}>
+                  <View style={styles.emptySeat}>
+                    {/* 시안의 점선(2px, 4 그리고 3 간격)을 그대로 그린다. */}
+                    <Svg
+                      width={52}
+                      height={52}
+                      style={StyleSheet.absoluteFill}
+                      pointerEvents="none"
+                    >
+                      <Circle
+                        cx={26}
+                        cy={26}
+                        r={25}
+                        fill="none"
+                        stroke={tokens.textFaint}
+                        strokeWidth={2}
+                        strokeDasharray="4 3"
+                      />
+                    </Svg>
+                    <CommunityIcon
+                      name="plus"
+                      size={20}
+                      color={tokens.textFaint}
+                    />
+                  </View>
+                  <Text style={styles.emptyName}>빈 자리</Text>
+                </View>
+              ))}
+              {!meetup.members?.length && meetup.memberCount > 0 && (
+                <Text style={s.muted}>{meetup.memberCount}명 참여 중</Text>
+              )}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="모임 대화 새로고침"
+              disabled={!chatAvailable}
+              onPress={messages.reload}
+              style={styles.chatHeader}
+            >
+              <CommunityIcon name="message-square" size={20} />
+              <View style={s.grow}>
+                <Text style={styles.chatTitle}>
+                  모임 대화{chatAvailable ? ` ${allMessages.length}` : ''}
+                </Text>
+                <Text numberOfLines={1} style={styles.chatPreview}>
+                  {chatAvailable
+                    ? latest
+                      ? `${latest.authorNickname} · ${latest.text}`
+                      : '참여자와 대화를 나눠 보세요.'
+                    : '모임에 참여하면 볼 수 있어요.'}
+                </Text>
+              </View>
+              <CommunityIcon name="chevron-right" size={18} />
+            </Pressable>
+            {chatAvailable ? (
+              <>
+                {(messages.loading || catchingUp) && (
+                  <ActivityIndicator color={tokens.green} />
+                )}
+                {gapError && (
+                  <Empty
+                    message={gapError}
+                    onRetry={() => setGapRetry(value => value + 1)}
+                  />
+                )}
+                {messages.error && (
+                  <Empty message={messages.error} onRetry={messages.reload} />
+                )}
+                {!messages.loading &&
+                  !messages.error &&
+                  messages.data?.length === 0 && (
+                    <Text style={s.muted}>
+                      아직 대화가 없습니다. 인사를 남겨 보세요.
+                    </Text>
+                  )}
+                {allMessages.map(message => (
+                  <View style={[s.row, styles.chat]} key={message.id}>
+                    <CommunityAvatar name={message.authorNickname} size={26} />
+                    <View style={s.grow}>
+                      <View style={s.row}>
+                        <Text style={[s.tiny, s.grow]}>
+                          {message.authorNickname}
+                        </Text>
+                        <Text style={s.tiny}>
+                          {relativeTime(message.createdAt)}
+                        </Text>
+                      </View>
+                      <View style={styles.bubble}>
+                        <Text style={s.body}>{message.text}</Text>
+                      </View>
+                    </View>
+                  </View>
+                ))}
+                {!!allMessages.length && (
+                  <Button
+                    label="이전 대화 보기"
+                    variant="quiet"
+                    onPress={loadOlder}
+                    loading={loadingOlder}
+                  />
+                )}
+                <Field
+                  label="모임 대화"
+                  value={text}
+                  onChangeText={setText}
+                  placeholder="참여자에게 메시지 남기기"
+                  multiline
+                  maxLength={1000}
+                />
+                <Button
+                  label="대화 보내기"
+                  variant="outline"
+                  onPress={send}
+                  loading={busy === 'message'}
+                  disabled={busy === 'join'}
+                />
+              </>
+            ) : null}
+            <View style={[s.row, styles.safety]}>
+              <CommunityIcon
+                name="shield-check"
+                size={16}
+                color={tokens.muted}
+              />
+              <Text style={[styles.safetyText, s.grow]}>
+                처음 만나는 사람과는 카페처럼 사람이 많은 곳에서 만나요. 불편한
+                일이 있으면 신고해 주세요.
+              </Text>
+            </View>
+            {error && <Notice>{error}</Notice>}
+            {saved.error && (
+              <Empty message={saved.error} onRetry={saved.reload} />
+            )}
+          </>
+        )}
+      </ScrollView>
     </Screen>
   );
 }
 
-function InfoRow({
-  icon,
-  title,
-  subtitle,
-  onPress,
-}: {
-  icon: React.ComponentProps<typeof SocialIcon>['name'];
-  title: string;
-  subtitle: string;
-  onPress?: () => void;
-}) {
-  const content = (
-    <>
-      <View style={styles.infoIcon}>
-        <SocialIcon name={icon} />
-      </View>
-      <View style={s.grow}>
-        <Text style={s.title}>{title}</Text>
-        <Text style={s.tiny}>{subtitle}</Text>
-      </View>
-    </>
-  );
-  return onPress ? (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={styles.infoRow}
-    >
-      {content}
-    </Pressable>
-  ) : (
-    <View style={styles.infoRow}>{content}</View>
-  );
-}
-
 const styles = StyleSheet.create({
+  surface: { backgroundColor: tokens.white, padding: 0, gap: 0 },
+  header: {
+    height: tokens.size.header,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: tokens.space.card,
+    // 시안: 더보기 아이콘이 오른쪽 끝에서 21px 안쪽.
+    paddingRight: 21,
+  },
+  headerTitle: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    fontSize: 17,
+    lineHeight: 24.65,
+    fontWeight: '700',
+    letterSpacing: -0.18,
+    color: tokens.text,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.wide,
+  },
+  content: {
+    paddingHorizontal: tokens.space.page,
+    gap: tokens.space.md,
+    paddingBottom: tokens.space.page,
+  },
   title: {
     color: tokens.text,
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: '700',
+    fontSize: 22,
+    lineHeight: 28.6,
+    fontFamily: tokens.fontExtrabold,
+    letterSpacing: -0.55,
   },
-  status: { color: tokens.green, fontSize: 12, fontWeight: '700' },
-  info: { gap: 12, padding: 16, borderRadius: 16 },
-  infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  infoIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  // 시안: 아바타 → 이름 8, 이름 → 모임장 6, 모임장 → · → 시간 8.
+  host: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.sm,
+    marginBottom: tokens.space.xs,
+  },
+  hostName: {
+    color: tokens.text,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+    marginRight: -2,
+    flexShrink: 1,
+  },
+  hostDot: {
+    color: tokens.textFaint,
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  hostTime: {
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+  },
+  // 시안 가격판 높이 189.75: 위 15, 날짜, 6, 시각, 6, 안내, 15, 선, 11, 장소, 아래 17.
+  info: {
+    paddingTop: 15,
+    paddingBottom: 17,
+    paddingHorizontal: tokens.space.board,
+    borderRadius: tokens.radius.board,
+    gap: 0,
+  },
+  boardDate: {
+    color: tokens.onDarkMuted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    fontFamily: tokens.fontSemibold,
+  },
+  boardTimes: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    marginTop: 6,
+  },
+  boardTime: {
+    color: tokens.deal,
+    fontSize: 44,
+    lineHeight: 40.48,
+    letterSpacing: 0.44,
+    fontFamily: tokens.fontNumbersStrong,
+    includeFontPadding: false,
+  },
+  // 끝나는 시각은 흰 글자 60%로 시작 시각과 글자 바닥선을 맞춘다.
+  boardEnd: {
+    color: tokens.onDarkMuted,
+    fontSize: 26,
+    lineHeight: 23.92,
+    letterSpacing: 0.26,
+    fontFamily: tokens.fontNumbersStrong,
+    includeFontPadding: false,
+    marginLeft: tokens.space.wide,
+    marginBottom: 1,
+  },
+  boardNote: {
+    color: tokens.onDarkStrong,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    marginTop: 6,
+  },
+  boardSubtitle: {
+    color: tokens.v2.onBoardSubtle,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+  },
+  boardDivider: {
+    height: 1,
+    backgroundColor: tokens.v2.whiteAlpha,
+    marginTop: 15,
+  },
+  boardPlace: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.compact,
+  },
+  boardPlaceRow: { marginTop: 11 },
+  placeName: {
+    color: tokens.white,
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  directions: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: tokens.greenLight,
+    gap: tokens.space.xs,
+    minHeight: 32,
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    backgroundColor: tokens.v2.whiteAlpha,
+  },
+  directionsLabel: {
+    color: tokens.white,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18.85,
+    letterSpacing: -0.26,
+  },
+  // 흰 화면 위의 흰 안내 띠(시안에 테두리 없음). 가격판과 10, 소개 글과 16 띄운다.
+  coffee: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.compact,
+    minHeight: 49,
+    paddingHorizontal: tokens.space.card,
+    borderRadius: tokens.radius.control,
+    backgroundColor: tokens.white,
+    marginTop: -2,
+    marginBottom: 4,
+  },
+  coffeeLabel: {
+    color: tokens.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
+    letterSpacing: -0.18,
+  },
+  description: {
+    color: tokens.text,
+    fontSize: 15,
+    lineHeight: 24.75,
+    letterSpacing: -0.18,
+  },
+  peopleHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: tokens.space.md,
+  },
+  peopleTitle: {
+    color: tokens.text,
+    fontSize: 18,
+    fontFamily: tokens.fontExtrabold,
+    lineHeight: 24.3,
+    letterSpacing: -0.36,
+  },
+  peopleCount: {
+    color: tokens.text,
+    fontSize: 20,
+    fontFamily: tokens.fontNumbers,
+    letterSpacing: 0,
+  },
+  peopleCapacity: {
+    color: tokens.muted,
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 15,
+  },
+  peopleLeft: {
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
   },
   people: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: tokens.space.card,
     alignItems: 'center',
   },
-  person: { alignItems: 'center', gap: 4 },
+  person: { width: 52, alignItems: 'center', gap: 5 },
+  personName: {
+    fontFamily: tokens.fontSemibold,
+    color: tokens.text,
+    fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.18,
+  },
+  emptyName: {
+    fontFamily: tokens.fontSemibold,
+    color: tokens.textFaint,
+    fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.18,
+  },
   emptySeat: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: tokens.border,
+    width: 52,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chatHeader: { marginTop: 2 },
+  // 시안의 흰 카드(테두리 없음). 참여자 이름 줄과 21 띄운다.
+  chatHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.compact,
+    minHeight: 68.6,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: 14,
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.white,
+    marginTop: 9,
+  },
+  chatTitle: {
+    color: tokens.text,
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  chatPreview: {
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+  },
   chat: { alignItems: 'flex-start' },
   bubble: {
     alignSelf: 'flex-start',
     marginTop: 2,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: tokens.space.md,
+    paddingVertical: tokens.space.sm,
     borderRadius: 12,
     backgroundColor: tokens.card,
   },
-  safety: { gap: 6, alignItems: 'flex-start' },
-  bottom: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  safety: { gap: 6, alignItems: 'flex-start', marginTop: 2 },
+  safetyText: {
+    color: tokens.muted,
+    fontSize: 12,
+    lineHeight: 16.8,
+    letterSpacing: -0.18,
+  },
+  // 시안: 위쪽 1px 연한 선(#EFEAE2) 아래 12px 띄우고 버튼을 둔다.
+  bottom: {
+    flexDirection: 'row',
+    gap: tokens.space.compact,
+    paddingHorizontal: tokens.space.page,
+    paddingVertical: tokens.space.md,
+    backgroundColor: tokens.white,
+    borderTopColor: tokens.card,
+    borderTopWidth: 1,
+  },
   save: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: 1,
+    width: tokens.size.action,
+    height: tokens.size.action,
+    borderRadius: tokens.radius.control,
+    borderWidth: 1.5,
     borderColor: tokens.border,
     backgroundColor: tokens.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saved: { borderColor: tokens.green, backgroundColor: tokens.greenLight },
+  action: {
+    flex: 1,
+    minHeight: tokens.size.action,
+    borderRadius: tokens.radius.control,
+  },
+  actionLabel: { lineHeight: 24.65, letterSpacing: -0.34 },
 });

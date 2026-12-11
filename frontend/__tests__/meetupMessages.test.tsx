@@ -390,7 +390,7 @@ test('a successful rejoin restores chat with fresh messages only', async () => {
   jest.mocked(api.post).mockResolvedValueOnce({ ...mockMeetup, joined: true });
   const join = tree.root.findAll(
     node =>
-      node.props.accessibilityLabel === '참여하기 (2/4)' &&
+      node.props.accessibilityLabel === '참여하기 · 2자리 남음' &&
       typeof node.props.onPress === 'function',
   )[0];
   await act(async () => {

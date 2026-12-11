@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { Cafe, Coordinate } from '../../app/domain';
+import { resolveApiBaseUrl } from '../../config/buildEnvironment';
+import { useConfigStore } from '../../store/configStore';
 
 export type MapCommand =
   | { id: number; type: 'search'; query: string }
@@ -47,3 +49,12 @@ export const useExploreSession = create<ExploreSession>(set => ({
       command: { id: ++sequence, type: 'center', coordinate, currentLocation },
     }),
 }));
+
+if (__DEV__) {
+  useConfigStore.subscribe(({ backendUrl }, previous) => {
+    if (resolveApiBaseUrl(true, backendUrl) !== resolveApiBaseUrl(true, previous.backendUrl)) {
+      // 가격 비교에 이전 서버에서 받은 지도 카페 목록을 넘기지 않습니다.
+      useExploreSession.getState().setCafes([]);
+    }
+  });
+}

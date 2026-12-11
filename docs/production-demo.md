@@ -61,7 +61,7 @@ npm run db:production -- \
 2. `006_community_schema.sql`.
 3. `migrateAuth(connection)`로 `005_unified_auth` 실행. SQL만 실행하지 않는다.
 4. `007_caffeine_intakes` → `008_menu_option_caffeine` → `010_owner_option_caffeine` → `001_recommendation_quota`.
-5. `007_owner_invites` → `008_owner_management` → `009_meetups` → `010_user_purchases` → `011_commerce` → `012_ocr_budget`.
+5. `007_owner_invites` → `008_owner_management` → `009_meetups` → `010_user_purchases` → `011_commerce` → `012_ocr_budget` → `013_caffeine_coach`(카페인 코치 설정·대화·리포트·알림·푸시 토큰 테이블 추가, 기존 테이블 변경 없음).
 6. 요청한 경우 행신 메뉴·가격/좌표/주소 갱신 후 `haengsin_caffeine.sql` 적용.
 
 `004_service_auth`, 생성 가상 리뷰와 리뷰 import는 실행하지 않는다. 실제 사용자/시연 계정이나 점주를 자동 생성하지 않는다.
@@ -89,25 +89,25 @@ PRODUCTION_DEMO_MAP_ENABLED=true
 PRODUCTION_DEMO_RECOMMENDATIONS_ENABLED=true
 PRODUCTION_DEMO_OCR_ENABLED=true
 MVP_CATALOG_MODE=mysql-seed
-EXTRACTION_MODE=gemini
+EXTRACTION_MODE=claude
 RECEIPT_OCR_ENABLED=true
 CLOVA_OCR_BUDGET_MONTH=2026-12
 CLOVA_OCR_CALL_LIMIT=50
 ```
 
-`50`은 설정 예시이며 합의된 비용 한도가 아니다. 실제 제공자 계정의 요금·무료 제공량·예상 시연 횟수를 확인하고 1~100 사이에서 정한다. 이 제한은 원화 청구액 차단이 아니라 호출 시도 수 제한이다. Gemini에도 별도 제공자 예산/알림을 설정한다.
+`50`은 설정 예시이며 합의된 비용 한도가 아니다. 실제 제공자 계정의 요금·무료 제공량·예상 시연 횟수를 확인하고 1~100 사이에서 정한다. 이 제한은 원화 청구액 차단이 아니라 호출 시도 수 제한이다. Claude(Anthropic Console)에도 별도 제공자 예산/알림을 설정한다.
 
 별도로 비밀 환경변수로 다음을 주입한다.
 
 - `JWT_SECRET`: 모든 서버에 같은 강한 값. `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, `KAKAO_REDIRECT_URI` 및 실제 로그인 설정.
-- `GEMINI_API_KEY`, `GEMINI_MODEL`: 실제 유효한 모델/키. 운영 자연어 추천은 mock 모드로 대신 성공하지 않는다.
+- `ANTHROPIC_API_KEY`(모델은 `ANTHROPIC_MODEL`, 기본 `claude-haiku-5-5`): 실제 유효한 키. 운영 자연어 추천은 mock 모드로 대신 성공하지 않는다. 운영에서 `EXTRACTION_MODE=gemini`가 남아 있고 키가 없으면 서버가 시작하지 않는다.
 - 메뉴판: `CLOVA_OCR_URL`(`/general`), `CLOVA_OCR_SECRET`.
 - 영수증: `CLOVA_RECEIPT_OCR_URL`(`/document/receipt`), `CLOVA_RECEIPT_OCR_SECRET`.
 
 ### 접근·한도
 
 - 지도: `/api/cafes?menu=...`, `/api/cafes/options`만 명시적으로 연다. 일반 공개 매장 조회 계약은 유지한다.
-- 추천: 제품 `/search`, `/chat/prepare`, `/chat/confirm`만 연다. 모두 유효 서비스 로그인/활성 세션이 필요하다. `/mvp/*`, 기존 `/prepare`, `/confirm`, 루트 추천은 계속 503이다. 제품 Gemini는 사용자별 분당 10회·한국 시간 일일 50회·동시 1회 MySQL 한도와 제안 소유권을 유지한다. 검색/확인에는 기존 IP 한도도 적용된다.
+- 추천: 제품 `/search`, `/chat/prepare`, `/chat/confirm`만 연다. 모두 유효 서비스 로그인/활성 세션이 필요하다. `/mvp/*`, 기존 `/prepare`, `/confirm`, 루트 추천은 계속 503이다. 제품 자연어 추출(Claude)은 사용자별 분당 10회·한국 시간 일일 50회·동시 1회 MySQL 한도와 제안 소유권을 유지한다. 검색/확인에는 기존 IP 한도도 적용된다.
 - 영수증 OCR: 운영에서 로그인 검사를 큰 JSON 파싱보다 먼저 한다. 메뉴판 OCR은 기존 점주 소유 매장 검사를 유지한다.
 - OCR: `ocr_monthly_budget` 한 행을 잠가 모든 서버의 영수증·메뉴판 호출 시도를 합산한다. 사진 수만큼 호출 전에 차감한다. 부족한 여러 장 묶음은 전송 전에 거절한다. 전송 실패/시간 초과는 과금 가능성이 있어 예산을 돌려주지 않으며 자동 재시도하지 않는다.
 - OCR 사용자별 분당 10요청·하루 50요청·동시 1요청 제한도 공통 MySQL 저장소를 사용한다. 한 요청에 메뉴판 사진은 최대 5장이다.

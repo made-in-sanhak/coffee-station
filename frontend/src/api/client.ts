@@ -3,6 +3,8 @@
 import { useConfigStore } from '../store/configStore';
 import { isParkMockToken } from '../integration/parkSession';
 import { DEFAULT_API_BASE_URL, resolveApiBaseUrl } from '../config/buildEnvironment';
+import { env } from '../utils/env';
+import { mockPreviewResponse } from './mocks/preview';
 
 // Android Studio 기본 에뮬레이터에서 노트북의 localhost에 접근하는 주소입니다.
 // USB 실기기는 adb reverse 후 앱 설정에서 http://127.0.0.1:8080을 사용합니다.
@@ -45,6 +47,11 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     '/api/recommendations/mvp/prepare',
     '/api/recommendations/mvp/confirm',
   ].includes(path);
+  // 모의 모드의 미리보기 세션만 서버 없이 화면용 가짜 데이터를 받습니다. 실제 세션과 릴리스 빌드는 그대로입니다.
+  if (preview && env.useMockApi) {
+    const mocked = mockPreviewResponse(method, path);
+    if (mocked) return mocked.data as T;
+  }
   if (preview && path.startsWith('/api/') &&
       (method !== 'GET' || privateRead) && !developmentRecommendation && !localReceiptScan) {
     throw new Error('화면 미리보기 상태입니다. 이 기능은 실제 서비스 로그인 후 이용할 수 있습니다.');

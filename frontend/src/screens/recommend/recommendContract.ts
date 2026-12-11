@@ -7,6 +7,8 @@ export interface ProductConditions {
   knownCaffeineOnly?: boolean;
   lat?: number;
   lng?: number;
+  travelMode?: RecommendationRequest['travelMode'];
+  travelMinutes?: number;
 }
 
 export interface ProductProposal {
@@ -15,7 +17,7 @@ export interface ProductProposal {
   conditions: ProductConditions;
   evidence: Record<string,string>;
   unresolved: string[];
-  extractionMode: 'mock' | 'gemini';
+  extractionMode: 'mock' | 'claude';
 }
 
 export function toProductConditions(request: RecommendationRequest): ProductConditions {
@@ -37,6 +39,7 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
     ],
     ...(request.latitude === undefined || request.longitude === undefined ? {} : {
       lat: request.latitude, lng: request.longitude,
+      ...(request.travelMinutes > 0 ? { travelMode: request.travelMode, travelMinutes: request.travelMinutes } : {}),
     }),
   };
 }
@@ -49,7 +52,9 @@ export function fromProductConditions(conditions: ProductConditions, query: stri
       ...(conditions.tastes.includes('DECAF') ? ['디카페인'] : []),
       ...(conditions.tastes.includes('MILK') ? ['우유 들어간'] : []),
     ],
-    travelMode:'walk', travelMinutes:0, query,
+    travelMode: conditions.travelMode ?? 'walk',
+    travelMinutes: conditions.travelMinutes ?? 0,
+    query,
     ...(conditions.lat === undefined || conditions.lng === undefined ? {} : {
       latitude:conditions.lat,longitude:conditions.lng,
     }),

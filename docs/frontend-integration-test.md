@@ -37,7 +37,7 @@ $env:PORT='8080'
 npm run dev
 ```
 
-실제 DB/Python 서버/Gemini 키는 이 추천 테스트에 필요 없다. `/health`는 별도로 DB 상태를 검사하므로 DB 미연결 health 응답과 MVP 검색 성공은 구분한다.
+실제 DB/Python 서버/Claude 키는 이 추천 테스트에 필요 없다. `/health`는 별도로 DB 상태를 검사하므로 DB 미연결 health 응답과 MVP 검색 성공은 구분한다.
 
 Android SDK/JDK가 설치된 환경에서 Android Studio Device Manager로 에뮬레이터를 시작한다. 두 번째 터미널은 `frontend`에서 `npm start`, 세 번째 터미널은 같은 폴더에서 `npm run android`를 실행한다. Debug 앱과 Metro를 사용한다. 기존 release/demo APK에는 이번 개발 화면이 없다.
 
@@ -52,7 +52,7 @@ API 기본 주소는 `http://10.0.2.2:8080`이다. 앱에 저장된 서버 주�
 5. `5천 원 미만 따뜻한 카페라떼 추천해줘.` 준비·확인: HOT 카페라떼 4900원 1개.
 6. 미지원 문장은 NEEDS_CLARIFICATION이며 확인 불가. 오류/빈 결과 시 조건을 직접 수정한다.
 
-기본 mock 모드에서 자연어는 등록된 두 문장만 지원한다. 실제 Gemini 전환·지도·DB 호출은 별도 승인 후 진행한다. 로컬 제한은 분당 10요청이므로 429면 잠시 기다린다. 서버 재시작 후 제안은 다시 준비한다.
+기본 mock 모드에서 자연어는 등록된 두 문장만 지원한다. 실제 Claude 전환·지도·DB 호출은 별도 승인 후 진행한다. 로컬 제한은 분당 10요청이므로 429면 잠시 기다린다. 서버 재시작 후 제안은 다시 준비한다.
 
 ## 검증
 

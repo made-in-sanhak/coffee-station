@@ -4,13 +4,13 @@ import RecommendScreen from '../src/screens/recommend/RecommendScreen';
 import { native } from '../src/app/native';
 import { api } from '../src/app/api';
 import { DEFAULT_PREFERENCES } from '../src/app/domain';
-import { Button, Chip } from '../src/app/ui';
+import { ActionButton, ChoiceChip } from '../src/screens/recommend/RecommendationUi';
 import { usePersonalStore } from '../src/store/personalStore';
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
 jest.mock('../src/app/native', () => ({
-  native: { recognizeSpeech: jest.fn(), getLocation: jest.fn() },
+  native: { recognizeSpeech: jest.fn(), requestLocation: jest.fn() },
 }));
 let trees: Renderer.ReactTestRenderer[];
 const render = async () => {
@@ -88,7 +88,7 @@ test.each(['fresh', 'saved'])(
         },
       });
     }
-    jest.mocked(native.getLocation).mockResolvedValue({
+    jest.mocked(native.requestLocation).mockResolvedValue({
       latitude: 37.5,
       longitude: 127,
     });
@@ -102,13 +102,14 @@ test.each(['fresh', 'saved'])(
 
     const selectedChips = () =>
       tree.root
-        .findAllByType(Chip)
+        .findAllByType(ChoiceChip)
         .filter(chip => chip.props.selected)
         .map(chip => chip.props.label);
     expect(selectedChips()).toEqual([]);
     await act(async () => {
-      await action('카페 찾기')();
+      await action('AI 추천 받기')();
     });
+    expect(native.requestLocation).toHaveBeenCalledTimes(1);
     expect(navigation.navigate).toHaveBeenLastCalledWith(
       'RecommendationResult',
       {
@@ -118,24 +119,26 @@ test.each(['fresh', 'saved'])(
           tastes: [],
           travelMode: 'walk',
           travelMinutes: 10,
+          latitude: 37.5,
+          longitude: 127,
         }),
       },
     );
 
     await act(() => {
-      action('5천원 이하')();
+      action('5,000원 이하')();
       action('테이크아웃')();
       action('고소한')();
       action('도보 5분')();
     });
     expect(selectedChips()).toEqual([
-      '5천원 이하',
+      '5,000원 이하',
       '테이크아웃',
       '고소한',
       '도보 5분',
     ]);
     await act(async () => {
-      await action('카페 찾기')();
+      await action('AI 추천 받기')();
     });
     expect(navigation.navigate).toHaveBeenLastCalledWith(
       'RecommendationResult',
@@ -235,15 +238,15 @@ test('natural-language preparation sends selected chips and confirms merged cond
     evidence: { maxPrice: '5천 원 이하', tastes: '디카페인' }, unresolved: [], extractionMode: 'mock',
   };
   const post = jest.spyOn(api, 'post').mockResolvedValue(proposal);
-  jest.mocked(native.getLocation).mockRejectedValueOnce(new Error('위치 없음'));
+  jest.mocked(native.requestLocation).mockRejectedValueOnce(new Error('위치 없음'));
   try {
     const { tree, input, navigation } = await render();
     await act(() => {
-      tree.root.findAllByType(Chip).find(node => node.props.label === '3천원 이하')!.props.onPress();
-      tree.root.findAllByType(Chip).find(node => node.props.label === '우유 들어간')!.props.onPress();
+      tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '3,000원 이하')!.props.onPress();
+      tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '우유 들어간')!.props.onPress();
       input().props.onChangeText('5천 원 이하 디카페인 메뉴를 찾아줘');
     });
-    const button = () => tree.root.findByType(Button);
+    const button = () => tree.root.findByType(ActionButton);
     expect(button().props.label).toBe('검색 조건 확인하기');
     await act(async () => {
       await button().props.onPress();
@@ -265,7 +268,7 @@ test('natural-language preparation sends selected chips and confirms merged cond
       proposalId: 'signed-merged-proposal',
     });
     await act(() => {
-      tree.root.findAllByType(Chip).find(node => node.props.label === '도보 5분')!.props.onPress();
+      tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '도보 5분')!.props.onPress();
     });
     expect(button().props.label).toBe('검색 조건 확인하기');
     expect(JSON.stringify(tree.toJSON())).not.toContain('최종 검색 조건');
@@ -282,23 +285,23 @@ test('saved preferences preselect recommendation chips and later edits retain th
     travelMode: 'drive', travelMinutes: 10,
   } });
   const { tree, input } = await render();
-  const selected = () => tree.root.findAllByType(Chip).filter(node => node.props.selected).map(node => node.props.label);
-  expect(selected()).toEqual(['5천원 이하', '디카페인', '차로 10분']);
+  const selected = () => tree.root.findAllByType(ChoiceChip).filter(node => node.props.selected).map(node => node.props.label);
+  expect(selected()).toEqual(['5,000원 이하', '디카페인', '차로 10분']);
   await act(() => input().props.onChangeText('입력 중인 문장'));
-  await act(() => tree.root.findAllByType(Chip).find(node => node.props.label === '3천원 이하')!.props.onPress());
+  await act(() => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '3,000원 이하')!.props.onPress());
   await act(() => usePersonalStore.setState({ preferences: JSON.parse(JSON.stringify(usePersonalStore.getState().preferences)) }));
-  expect(selected()).toContain('3천원 이하');
+  expect(selected()).toContain('3,000원 이하');
   await act(() => usePersonalStore.setState({ preferences: {
     ...usePersonalStore.getState().preferences,
     sizes: ['Large'], menus: ['카페라떼'], temperatures: ['HOT'],
     cafeTypes: ['개인 카페'], purposes: ['테이크아웃'], tastes: ['고소한', '디카페인'],
   } }));
-  expect(selected()).toEqual(['3천원 이하', '디카페인', '차로 10분']);
+  expect(selected()).toEqual(['3,000원 이하', '디카페인', '차로 10분']);
   expect(input().props.value).toBe('입력 중인 문장');
   await act(() => usePersonalStore.setState({ preferences: {
     ...DEFAULT_PREFERENCES, priceMax: 3000, purposes: ['테이크아웃'], tastes: ['우유 들어간'],
   } }));
-  expect(selected()).toEqual(['3천원 이하', '우유 들어간', '도보 10분']);
+  expect(selected()).toEqual(['3,000원 이하', '우유 들어간', '도보 10분']);
   expect(input().props.value).toBe('입력 중인 문장');
 });
 
@@ -306,7 +309,7 @@ test('unsupported saved tastes do not block natural language preparation', async
   usePersonalStore.setState({ hydrated: true, onboarded: true, preferences: {
     ...DEFAULT_PREFERENCES, purposes: ['매장 이용'], tastes: ['고소한', '디카페인'],
   } });
-  jest.mocked(native.getLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
+  jest.mocked(native.requestLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
   const post = jest.spyOn(api, 'post').mockResolvedValue({
     status: 'NEEDS_CLARIFICATION', proposalId: 'test', conditions: { maxPrice: 5000, purpose: null, tastes: ['DECAF'] },
     evidence: {}, unresolved: [], extractionMode: 'mock',
@@ -314,7 +317,7 @@ test('unsupported saved tastes do not block natural language preparation', async
   try {
     const { tree, input } = await render();
     await act(() => input().props.onChangeText('5천 원 이하로 찾아줘'));
-    const button = tree.root.findAllByType(Button).find(node => node.props.label === '검색 조건 확인하기')!;
+    const button = tree.root.findAllByType(ActionButton).find(node => node.props.label === '검색 조건 확인하기')!;
     await act(async () => button.props.onPress());
     expect(post).toHaveBeenCalledWith('/api/recommendations/chat/prepare', expect.objectContaining({
       selectedConditions: expect.objectContaining({ purpose: null, tastes: ['DECAF'] }),

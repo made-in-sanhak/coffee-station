@@ -16,6 +16,7 @@ const migrations = [
   "010_user_purchases",
   "011_commerce",
   "012_ocr_budget",
+  "013_caffeine_coach",
 ];
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 

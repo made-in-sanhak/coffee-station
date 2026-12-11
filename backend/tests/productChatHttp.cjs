@@ -8,9 +8,8 @@ const { join } = require('node:path');
 const { createPool } = require('mysql2/promise');
 
 process.env.NODE_ENV = 'test';
-process.env.EXTRACTION_MODE = 'gemini';
-process.env.GEMINI_API_KEY = 'test-key';
-process.env.GEMINI_MODEL = 'test-model';
+process.env.EXTRACTION_MODE = 'claude';
+process.env.ANTHROPIC_API_KEY = 'test-key';
 process.env.MVP_CATALOG_MODE = 'mysql-seed';
 process.env.JWT_SECRET = randomBytes(32).toString('hex');
 const { userStore } = require('../dist/modules/auth/userStore');
@@ -19,11 +18,12 @@ const { app } = require('../dist/app');
 const { pool } = require('../dist/config/db');
 const { MockQuotaStore } = require('../dist/modules/recommendations/quota');
 const { MysqlQuotaStore } = require('../dist/modules/recommendations/mysqlQuota');
-const { geminiResponse } = require('./fixtures/productChatServer.cjs');
+const { claudeOutput } = require('./fixtures/productChatServer.cjs');
+const { llm } = require('../dist/common/llm');
 
 test('product routes require a session, and only the owner can confirm the signed conditions', async t => {
   const budgets = [];
-  let geminiCalls = 0;
+  let aiCalls = 0;
   const quota = new MockQuotaStore();
   t.mock.method(MysqlQuotaStore.prototype, 'reserve', quota.reserve.bind(quota));
   t.mock.method(MysqlQuotaStore.prototype, 'release', quota.release.bind(quota));
@@ -31,9 +31,10 @@ test('product routes require a session, and only the owner can confirm the signe
     claims.userId === 3 ? null : { id: claims.userId, role: claims.role });
   const token = userId => signAccessToken({ userId, role: 'USER' });
   const request = global.fetch;
-  global.fetch = async () => {
-    geminiCalls++;
-    return geminiResponse();
+  const extract = llm.extract;
+  llm.extract = async () => {
+    aiCalls++;
+    return claudeOutput();
   };
   pool.query = async (_query, params) => {
     budgets.push(params);
@@ -62,10 +63,10 @@ test('product routes require a session, and only the owner can confirm the signe
     const search = await post('/search', { conditions: { maxPrice: 3000 } });
     assert.equal(search.status, 200);
     assert.equal((await search.json()).data.items[0].matchedMenu.caffeineMg, 5);
-    assert.equal(geminiCalls, 0);
+    assert.equal(aiCalls, 0);
     const prepared = await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' });
     assert.equal(prepared.status, 200);
-    assert.equal(geminiCalls, 1);
+    assert.equal(aiCalls, 1);
     const { data: { proposalId } } = await prepared.json();
     assert.equal((await post('/chat/confirm', { proposalId, confirmed: true, userId: 1 }, token(2))).status, 409);
     assert.equal((await post('/chat/confirm', { proposalId })).status, 409);
@@ -73,17 +74,17 @@ test('product routes require a session, and only the owner can confirm the signe
       proposalId, confirmed: true, conditions: { maxPrice: 3000 },
     })).status, 200);
     assert.deepEqual(budgets, [[3000], [5000]]);
-    assert.equal(geminiCalls, 1);
+    assert.equal(aiCalls, 1);
     for (let attempt = 1; attempt < 10; attempt++) {
       assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' })).status, 200);
     }
     assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' })).status, 429);
-    assert.equal(geminiCalls, 10);
+    assert.equal(aiCalls, 10);
     assert.equal((await post('/search', { conditions: {} })).status, 200);
     assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' }, token(2))).status, 200);
-    assert.equal(geminiCalls, 11);
+    assert.equal(aiCalls, 11);
   } finally {
-    global.fetch = request;
+    llm.extract = extract;
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }

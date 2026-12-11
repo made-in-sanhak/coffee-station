@@ -1,8 +1,10 @@
 import React from 'react';
+import { CommonActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from './types';
 import { tokens } from '../app/ui';
 import MapScreen from '../screens/map/MapScreen';
+import HomeScreen from '../screens/home/HomeScreen';
 import PlaceSearchScreen from '../screens/map/PlaceSearchScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import KakaoLoginScreen from '../screens/auth/KakaoLoginScreen';
@@ -13,6 +15,7 @@ import { usePreferenceStore } from '../store/preferenceStore';
 import SettingsScreen from '../screens/settings/SettingsScreen';
 import LocationPermissionScreen from '../screens/onboarding/LocationPermissionScreen';
 import CafeDetailScreen from '../screens/cafe/CafeDetailScreen';
+import MenuOrderPreviewScreen from '../screens/cafe/MenuOrderPreviewScreen';
 import CompareScreen from '../screens/cafe/CompareScreen';
 import RecommendScreen from '../screens/recommend/RecommendScreen';
 import MidtermTestScreen from '../screens/recommend/MidtermTestScreen';
@@ -26,6 +29,7 @@ import ReceiptScreen from '../screens/receipt/ReceiptScreen';
 import ReceiptReviewScreen from '../screens/receipt/ReceiptReviewScreen';
 import CalendarScreen from '../screens/purchase/CalendarScreen';
 import CaffeineScreen from '../screens/purchase/CaffeineScreen';
+import CaffeineCoachScreen from '../screens/purchase/CaffeineCoachScreen';
 import CouponsScreen from '../screens/coupon/CouponsScreen';
 import OwnerScreen from '../screens/owner/OwnerScreen';
 import OwnerMenusScreen from '../screens/owner/OwnerMenusScreen';
@@ -38,6 +42,7 @@ import EventsScreen from '../screens/events/EventsScreen';
 import OwnerLoginScreen from '../screens/owner/invite/OwnerLoginScreen';
 import OwnerInviteScreen from '../screens/owner/invite/OwnerInviteScreen';
 import OwnerStoreConfirmScreen from '../screens/owner/invite/OwnerStoreConfirmScreen';
+import OwnerVerificationScreen from '../screens/owner/invite/OwnerVerificationScreen';
 import OwnerMenuOnboardingScreen from '../screens/owner/menuBoard/OwnerMenuOnboardingScreen';
 import MenuBoardCaptureScreen from '../screens/owner/menuBoard/MenuBoardCaptureScreen';
 import MenuBoardProcessingScreen from '../screens/owner/menuBoard/MenuBoardProcessingScreen';
@@ -63,15 +68,16 @@ export default function RootNavigator() {
           {({ navigation }) => <ParkPreferencesRoute navigation={navigation} onboarding />}
         </Stack.Screen>}
         <Stack.Screen
-          name="Map"
-          component={MapScreen}
+          name="Home"
+          component={HomeScreen}
           listeners={({ navigation }) => ({
             focus: () => {
               const destination = useAuthStore.getState().takeLoginReturn();
-              if (destination) navigation.navigate(destination);
+              if (destination) navigation.dispatch(CommonActions.navigate(destination.name, destination.params));
             },
           })}
         />
+        <Stack.Screen name="Map" component={MapScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Preferences" component={ParkPreferencesRoute} />
         <Stack.Screen name="Notification" component={NotificationScreen} />
@@ -84,6 +90,7 @@ export default function RootNavigator() {
       />
       <Stack.Screen name="PlaceSearch" component={PlaceSearchScreen} />
       <Stack.Screen name="CafeDetail" component={CafeDetailScreen} />
+      <Stack.Screen name="MenuOrderPreview" component={MenuOrderPreviewScreen} />
       <Stack.Screen name="Compare" component={CompareScreen} />
       <Stack.Screen name="Recommend" component={RecommendScreen} />
       <Stack.Screen
@@ -99,10 +106,12 @@ export default function RootNavigator() {
       <Stack.Screen name="ReceiptReview" component={ReceiptReviewScreen} />
       <Stack.Screen name="Calendar" component={CalendarScreen} />
       <Stack.Screen name="Caffeine" component={CaffeineScreen} />
+      <Stack.Screen name="CaffeineCoach" component={CaffeineCoachScreen} />
       <Stack.Screen name="Coupons" component={CouponsScreen} />
       <Stack.Screen name="Owner" component={OwnerScreen} />
       <Stack.Screen name="OwnerInvite" component={OwnerInviteScreen} />
       <Stack.Screen name="OwnerStoreConfirm" component={OwnerStoreConfirmScreen} />
+      <Stack.Screen name="OwnerVerification" component={OwnerVerificationScreen} />
       <Stack.Screen
         name="OwnerMenuOnboarding"
         component={OwnerMenuOnboardingScreen}
@@ -134,6 +143,9 @@ export default function RootNavigator() {
           component={KakaoLoginScreen}
           options={{ headerShown: true, title: '카카오 로그인' }}
         />
+        {__DEV__ && !isLoggedIn && (
+          <Stack.Screen name="Settings" component={SettingsScreen} />
+        )}
       </Stack.Group>
 
       {__DEV__ && (

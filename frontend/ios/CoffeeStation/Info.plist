@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>fonts/Pretendard.otf</string>
+		<string>fonts/Pretendard_bold.otf</string>
+		<string>fonts/Pretendard-Medium.otf</string>
+		<string>fonts/Pretendard-SemiBold.otf</string>
+		<string>fonts/Pretendard-ExtraBold.otf</string>
+		<string>fonts/BarlowCondensed-Bold.ttf</string>
+		<string>fonts/BarlowCondensed-ExtraBold.ttf</string>
+		<string>fonts/BarlowCondensed-SemiBold.ttf</string>
+	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

@@ -155,7 +155,7 @@ test('rules fallback is identified instead of reporting an AI success', async ()
   });
   expect(rendered(tree!)).toContain('조건 기반 추천 결과');
   expect(rendered(tree!)).not.toContain('AI 추천 결과');
-  expect(rendered(tree!)).toContain('조건에 맞는 카페가 없습니다.');
+  expect(rendered(tree!)).toContain('조건에 맞는 카페가 없어요');
   await act(() => tree!.unmount());
 });
 
@@ -191,7 +191,7 @@ test('a recommendation shows the caffeine warning and decaf option until Korean 
   }] });
   const assessment = {
     date: '2026-11-30',
-    projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
+    knownCaffeineMg: 456, projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
     unknownCount: 1, recommendationConditions: { tastes: ['DECAF'] },
   };
   jest.mocked(api.get).mockResolvedValueOnce(assessment);
@@ -202,17 +202,17 @@ test('a recommendation shows the caffeine warning and decaf option until Korean 
     await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
     await act(async () => button(tree, '예상 카페인 확인').props.onPress());
     expect(api.get).toHaveBeenCalledWith('/api/caffeine/assessment', { menuId: '102' });
-    expect(rendered(tree)).toContain('오늘 기록 기준 예상 656mg');
-    expect(rendered(tree)).toContain('함량 미확인 기록 1건');
-    await act(() => button(tree, '디카페인 대안 보기').props.onPress());
+    expect(rendered(tree)).toContain('예상 656mg, 기준 400mg');
+    expect(rendered(tree)).toContain('함량 미확인 1건 제외');
+    await act(() => button(tree, '디카페인으로 다시 찾기').props.onPress());
     expect(push).toHaveBeenCalledWith('RecommendationResult', {
       request: { ...request, tastes: ['디카페인'], knownCaffeineOnly: true },
     });
     await act(() => { jest.advanceTimersByTime(1000); });
-    expect(rendered(tree)).not.toMatch(/656mg|400mg 초과|디카페인 대안 보기/);
+    expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
     jest.mocked(api.get).mockResolvedValueOnce(assessment);
     await act(async () => button(tree, '예상 카페인 확인').props.onPress());
-    expect(rendered(tree)).not.toMatch(/656mg|400mg 초과|디카페인 대안 보기/);
+    expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
   } finally {
     await act(() => tree?.unmount());
     jest.useRealTimers();
@@ -342,6 +342,59 @@ test('joined meetup conversation receives another members new message and stops 
     queryClient.clear();
     jest.useRealTimers();
   }
+});
+
+test('meetup detail shows the end time and posting time only when the response has them', async () => {
+  jest.mocked(native.secureGet).mockResolvedValue(null);
+  const meetup = {
+    id: 'meetup-1',
+    title: '함께 공부',
+    description: '각자 집중해요.',
+    placeName: '동네 카페',
+    startsAt: '2099-01-02T05:00:00Z',
+    capacity: 4,
+    memberCount: 2,
+    joined: false,
+    category: '카공',
+    hostNickname: '모임장',
+    members: [],
+  };
+  const props = {
+    navigation: { navigate: jest.fn(), goBack: jest.fn(), isFocused: () => true },
+    route: { params: { meetupId: 'meetup-1' } },
+  } as unknown as React.ComponentProps<typeof MeetupDetailScreen>;
+  const show = async () => {
+    const queryClient = new QueryClient();
+    let tree!: Renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = Renderer.create(
+        <QueryClientProvider client={queryClient}>
+          <MeetupDetailScreen {...props} />
+        </QueryClientProvider>,
+      );
+    });
+    const text = rendered(tree);
+    await act(() => tree.unmount());
+    queryClient.clear();
+    return text;
+  };
+
+  mockResources['/api/meetups/meetup-1'] = meetup;
+  const plain = await show();
+  expect(plain).toContain('모임 시간에 맞춰 도착해 주세요.');
+  expect(plain).not.toContain('– ');
+  expect(plain).not.toContain('분 전');
+
+  mockResources['/api/meetups/meetup-1'] = {
+    ...meetup,
+    endsAt: '2099-01-02T08:00:00Z',
+    note: '중간에 와도 괜찮아요',
+    createdAt: new Date(Date.now() - 10 * 60000).toISOString(),
+  };
+  const detailed = await show();
+  expect(detailed).toContain('– 17:00');
+  expect(detailed).toContain('3시간 · 중간에 와도 괜찮아요');
+  expect(detailed).toContain('10분 전');
 });
 
 test('the meetup host confirms cancellation before the server is changed', async () => {

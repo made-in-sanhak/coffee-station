@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { setTokenGetter } from '../api/client';
-import { classifyParkSession } from '../integration/parkSession';
+import { resolveApiBaseUrl } from '../config/buildEnvironment';
+import { useConfigStore } from './configStore';
+import { classifyParkSession, isParkMockToken } from '../integration/parkSession';
+import { env } from '../utils/env';
 import type { LoginReturnTarget } from '../navigation/types';
 import type { LoginResponse, User } from '../types/auth';
 
@@ -29,7 +32,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       refreshToken,
       user,
       sessionRevision: state.sessionRevision + 1,
-      loginReturn: returnTo && classifyParkSession(session) ? returnTo : null,
+      loginReturn: returnTo && (classifyParkSession(session) ||
+        (env.useMockApi && returnTo.name === 'Owner' && isParkMockToken(accessToken))) ? returnTo : null,
     }));
   },
   takeLoginReturn: () => {
@@ -41,3 +45,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 setTokenGetter(() => useAuthStore.getState().accessToken);
+
+if (__DEV__) {
+  // 개발 빌드에서 서버 주소가 바뀌면 이전 서버가 발급한 실제 로그인을 끝냅니다.
+  // 이전 서버의 Bearer 토큰을 새 서버로 보내지 않고, 새 주소에서 다시 로그인하게 합니다.
+  // 화면 미리보기(mock 토큰)는 서버에 토큰을 보내지 않으므로 그대로 둡니다. 릴리스 빌드는 주소를 바꿀 수 없습니다.
+  useConfigStore.subscribe(({ backendUrl }, previous) => {
+    if (resolveApiBaseUrl(true, backendUrl) === resolveApiBaseUrl(true, previous.backendUrl)) return;
+    const { accessToken } = useAuthStore.getState();
+    if (accessToken && !isParkMockToken(accessToken)) useAuthStore.getState().logout();
+  });
+}

@@ -3,38 +3,54 @@ import type { Cafe, ReceiptDraft, RecommendationRequest } from '../app/domain';
 import type { OwnerInviteCafe } from '../types/owner';
 import type { MenuBoardCategory, MenuBoardMode } from '../types/menuBoard';
 
+export type ComparedMenuOption = { menu: string; size: string; temperature: 'HOT' | 'ICE' };
+
 export type LoginReturnTarget =
   | { name: 'OwnerInvite'; params: { code?: string } | undefined }
   | { name: 'ReviewWrite'; params: { cafeId?: string } | undefined }
   | { name: 'ReviewDetail'; params: { reviewId: string } }
   | { name: 'MeetupCreate'; params: undefined }
   | { name: 'Caffeine'; params: undefined }
-  | { name: 'MeetupDetail'; params: { meetupId: string } };
+  | { name: 'MeetupDetail'; params: { meetupId: string } }
+  // 모의 모드의 개발용 점주 세션만 씁니다. (authStore 참고)
+  | { name: 'Owner'; params: undefined };
 
 export type RootStackParamList = {
   MidtermTest: undefined;
   Preference: undefined;
-  Recommendation: undefined;
+  Recommendation: { emptyResult?: true } | undefined;
   Notification: undefined;
   Login: { owner?: boolean; returnTo?: LoginReturnTarget } | undefined;
   KakaoLogin: { returnTo?: LoginReturnTarget } | undefined;
   OwnerLogin: undefined;
   OwnerInvite: { code?: string } | undefined;
   OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe; development?: boolean };
+  OwnerVerification: undefined;
   OwnerMenuOnboarding: { cafe: OwnerInviteCafe };
   MenuBoardCapture: { mode: MenuBoardMode; cafe: OwnerInviteCafe };
   MenuBoardProcessing: undefined;
   MenuBoardReview: undefined;
-  MenuRegisterDone: { count: number; counts: Record<MenuBoardCategory, number> };
+  MenuRegisterDone: { count: number; counts: Record<MenuBoardCategory, number>; preview?: { initial: string; price: number } };
   MenuBoardDiff: undefined;
   Map: undefined;
+  Home: undefined;
   Settings: undefined;
   Preferences: undefined;
   LocationPermission: undefined;
   PlaceSearch: undefined;
-  CafeDetail: { cafeId: string; cafe?: Cafe };
-  Compare: { menu?: string } | undefined;
-  Recommend: undefined;
+  CafeDetail: { cafeId: string; cafe?: Cafe; orderMenuId?: string; comparedOption?: ComparedMenuOption };
+  MenuOrderPreview: {
+    cafeName: string;
+    menuName: string;
+    size: string;
+    temperature: string;
+    unitPrice: number;
+    shotCount: number;
+    quantity: number;
+  };
+  Compare: { menu?: string; size?: string; temperature?: 'HOT' | 'ICE' } | undefined;
+  // tastes: 다른 화면(예: 카페인 코치의 디카페인 버튼)에서 미리 고른 취향 조건
+  Recommend: { emptyResult?: true; tastes?: Array<'디카페인'> } | undefined;
   RecommendationResult: { request: RecommendationRequest; proposalId?: string };
   Community:
     | { tab?: 'reviews' | 'meetups'; cafeId?: string; cafeName?: string }
@@ -46,7 +62,9 @@ export type RootStackParamList = {
   Receipt: undefined;
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
   Calendar: undefined;
-  Caffeine: undefined;
+  Caffeine: { orderId?: string; menuName?: string; quantity?: number; cafeName?: string } | undefined;
+  // month: 리포트로 볼 달(YYYY-MM). 없으면 이번 달
+  CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings'; month?: string } | undefined;
   Coupons: undefined;
   Owner: undefined;
   OwnerMenus: { cafeId?: string; mode?: 'event'; refreshedAt?: number } | undefined;

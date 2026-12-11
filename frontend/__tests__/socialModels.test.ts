@@ -1,7 +1,10 @@
 import {
   makeReviewInput,
   makeMeetupInput,
+  meetupEnd,
 } from '../src/screens/community/socialModel';
+import { communityAvatarColor } from '../src/screens/community/SocialParts';
+import { tokens } from '../src/app/ui';
 import {
   recommendationHeading,
   makeRecommendationRequest,
@@ -63,6 +66,30 @@ test('meetup creation rejects invalid dates, past meetings and fractional capaci
     capacity: 4,
     category: '카공',
   });
+});
+
+test('meetup end time is shown only for a later, valid end given by the response', () => {
+  const start = '2026-11-06T05:00:00Z';
+  expect(meetupEnd(start)).toBeNull();
+  expect(meetupEnd(start, 'invalid')).toBeNull();
+  expect(meetupEnd(start, '2026-11-06T04:00:00Z')).toBeNull();
+  expect(meetupEnd(start, '2026-11-06T08:00:00Z')).toEqual({
+    time: '17:00',
+    duration: '3시간',
+  });
+  expect(meetupEnd(start, '2026-11-06T06:30:00Z')).toEqual({
+    time: '15:30',
+    duration: '1시간 30분',
+  });
+});
+
+test('a community member keeps the same avatar color on every screen', () => {
+  const [brown, olive, blue, purple] = tokens.v2.communityAvatars;
+  expect(communityAvatarColor('라떼러버')).toBe(brown);
+  expect(communityAvatarColor(' 라떼러버 ')).toBe(brown);
+  expect(communityAvatarColor('카공족')).toBe(olive);
+  expect(communityAvatarColor('브런치러버')).toBe(blue);
+  expect(communityAvatarColor('커피투어')).toBe(purple);
 });
 
 test('the requested recommendation constraints are submitted without an invented result', () => {

@@ -20,6 +20,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.util.Base64
+import android.view.Window
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.Arguments
@@ -44,6 +45,8 @@ class CoffeeDeviceModule(private val context: ReactApplicationContext) :
   private var locationJob: LocationJob? = null
   private var pendingImage: ImageJob? = null
   private var pendingSpeech: Promise? = null
+  private var couponBrightness: Pair<Window, Float>? = null
+  private var couponBrightnessOwner: String? = null
   @Volatile private var closed = false
 
   private data class ImageJob(val promise: Promise, val cameraFile: File?, val cameraUri: Uri?)
@@ -366,12 +369,42 @@ class CoffeeDeviceModule(private val context: ReactApplicationContext) :
     }
   }
 
+  @ReactMethod fun setCouponBrightness(owner: String, enabled: Boolean, promise: Promise) {
+    main.post {
+      if (!enabled) {
+        if (couponBrightnessOwner == owner) restoreCouponBrightness()
+        promise.resolve(null)
+        return@post
+      }
+      val window = context.currentActivity?.window
+      if (window == null || closed) {
+        promise.reject("E_ACTIVITY", "앱 화면 밝기를 바꿀 수 없습니다.")
+        return@post
+      }
+      if (couponBrightness?.first !== window) {
+        restoreCouponBrightness()
+        couponBrightness = window to window.attributes.screenBrightness
+      }
+      couponBrightnessOwner = owner
+      window.attributes = window.attributes.apply { screenBrightness = 1f }
+      promise.resolve(null)
+    }
+  }
+
+  private fun restoreCouponBrightness() {
+    val (window, brightness) = couponBrightness ?: return
+    couponBrightness = null
+    couponBrightnessOwner = null
+    window.attributes = window.attributes.apply { screenBrightness = brightness }
+  }
+
   override fun onHostResume() = Unit
   override fun onHostPause() {
     main.post { locationJob?.fail("E_CANCELLED", "위치 확인이 중단되었습니다.") }
   }
   override fun onHostDestroy() {
     main.post {
+      restoreCouponBrightness()
       locationJob?.fail("E_CANCELLED", "위치 확인이 중단되었습니다.")
       pendingSpeech?.reject("E_CANCELLED", "음성 입력이 중단되었습니다.")
       pendingSpeech = null
@@ -388,6 +421,7 @@ class CoffeeDeviceModule(private val context: ReactApplicationContext) :
     context.removeActivityEventListener(activityListener)
     context.removeLifecycleEventListener(this)
     main.post {
+      restoreCouponBrightness()
       locationJob?.fail("E_CANCELLED", "앱 작업이 종료되었습니다.")
       pendingImage?.let {
         cleanupCamera(it)

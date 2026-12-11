@@ -10,6 +10,16 @@ import {
 const mockUseResource = jest.fn();
 jest.mock('../src/app/api', () => ({
   useResource: (path: string, query: unknown) => mockUseResource(path, query),
+  // 사이즈 묶음마다 읽는 비교 요청도 조건 하나씩 같은 모의 함수로 기록합니다.
+  useResources: (path: string, queries: unknown[]) => {
+    const results = queries.map(query => mockUseResource(path, query));
+    return {
+      data: results.map(result => result?.data),
+      loading: results.some(result => result?.loading),
+      error: results.find(result => result?.error)?.error ?? null,
+      reload: jest.fn(),
+    };
+  },
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
@@ -19,9 +29,10 @@ const request = () =>
   mockUseResource.mock.calls
     .filter(([path]) => path === '/api/menus/compare')
     .slice(-1)[0][1];
+// 가격판 숫자와 '원'은 글꼴이 달라 나눠 그리므로, 읽기 이름(접근성 라벨)으로 평균 금액을 확인합니다.
 const average = () =>
   tree!.root.findAll(n => n.props.testID === 'comparison-average')[0].props
-    .children;
+    .accessibilityLabel;
 async function mount(menu: string) {
   await act(async () => {
     tree = Renderer.create(
@@ -130,6 +141,30 @@ test('HOT preference still requests ICE for an explicitly iced menu and displays
     temperature: 'ICE',
   });
   expect(average()).toBe('2,300원');
+});
+test('비교 조건에서 핫을 고르면 아이스 메뉴 이름이 목록과 요청에서 빠진다', async () => {
+  const menuLabels = () => tree!.root
+    .findAll(n => typeof n.props.onPress === 'function' && n.props.accessibilityState?.selected !== undefined)
+    .flatMap(n => n.findAll(child => typeof child.props.children === 'string').map(child => child.props.children))
+    .filter(label => label !== '아이스' && label !== '핫');
+  const pressTemperature = async (label: string) => {
+    const button = tree!.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0];
+    await act(() => button.props.onPress());
+  };
+  await mount('아이스 아메리카노');
+  await act(() => tree!.root.findAll(n => n.props.testID === 'compare-menu' && typeof n.props.onPress === 'function')[0]
+    .props.onPress());
+  expect(menuLabels()).toContain('아이스 아메리카노');
+
+  await pressTemperature('핫');
+  expect(menuLabels()).not.toContain('아이스 아메리카노');
+  expect(menuLabels()).toEqual(expect.arrayContaining(['아메리카노', '카페라떼']));
+  expect(request()).toMatchObject({ menu: '아메리카노', temperature: 'HOT' });
+
+  await pressTemperature('아이스');
+  expect(menuLabels()).toContain('아이스 아메리카노');
+  expect(menuLabels()).not.toContain('아메리카노');
+  expect(request()).toMatchObject({ menu: '아이스 아메리카노', temperature: 'ICE' });
 });
 test('changing the menu recomputes request and cached option temperatures without changing preferences', async () => {
   await mount('아메리카노');

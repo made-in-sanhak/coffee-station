@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Coffee } from 'lucide-react-native';
+import { ArrowUpDown, Check, MessageCircle } from 'lucide-react-native';
 import { acceptOwnerInvite } from '../../../api/endpoints/ownerInvite';
 import { Button, Screen, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
@@ -44,82 +44,94 @@ export default function OwnerStoreConfirmScreen({
         ],
       });
   };
-  const details = [
-    { label: '상호', value: cafe.name },
-    { label: '주소', value: cafe.address },
-    { label: '연결할 계정', value: `${route.params.development ? '로컬 개발 계정' : '카카오'} · ${nickname ?? '로그인한 계정'}` },
-    { label: '권한', value: '메뉴·가격·이벤트 관리, 방문 통계' },
-  ];
+  const account = `${route.params.development ? '로컬 개발 계정' : '카카오'} · ${nickname ?? '로그인한 계정'}`;
   return (
-    <Screen navigation={navigation} title={completed ? '점주 인증 완료' : '매장 확인'} scroll={false} contentStyle={o.content}>
-      <View style={styles.titleBlock}>
-        <Text style={o.pageTitle}>{completed ? '점주 인증이 완료됐어요' : '이 매장이 맞나요?'}</Text>
-        <Text style={o.pageSubtitle}>
-          {completed ? '이 계정에 매장이 연결됐어요. 점주 센터에서 매장 정보를 확인할 수 있어요.' : '코드에 연결된 매장이에요. 맞으면 지금 로그인한 카카오 계정을 이 매장의 점주로 연결할게요'}
-        </Text>
-      </View>
-      <View style={[o.card, o.row, styles.storeCard]}>
-        <View style={o.storePhoto}>
-          <Coffee size={22} color={tokens.brown} strokeWidth={1.8} />
+    // 연결이 끝나면 14-0-9 승인 완료와 같은 모양(머리 없이 초록 원 + 큰 제목)으로 보여 줍니다.
+    <Screen navigation={navigation} title="매장 확인" header={!completed} headerTone="dark"
+      contentStyle={[styles.content, completed && styles.completedContent]}
+      footer={<View style={styles.footer}>
+        <Button testID={completed ? 'owner-store-complete' : 'owner-store-confirm'}
+          label={completed ? '점주 센터로 가기' : '네, 우리 매장이에요'} loading={busy}
+          onPress={completed ? openOwnerCenter : confirm} style={o.darkButton}
+        />
+        {!completed && <Button testID="owner-store-reject" label="아니에요, 다른 매장이에요"
+          variant="outline" style={styles.rejectButton} textStyle={styles.rejectLabel} disabled={busy}
+          onPress={() => navigation.goBack()}
+        />}
+      </View>}
+    >
+      {completed && <>
+        <View style={styles.approvedMark}><Check size={28} color={tokens.white} /></View>
+        <Text style={styles.approvedTitle}>점주 인증이 끝났어요</Text>
+      </>}
+      <View style={[styles.card, styles.storeCard]}>
+        <View style={styles.storeMark}>
+          <Text style={styles.storeInitial}>{cafe.name.charAt(0)}</Text>
         </View>
-        <View style={styles.storeText}>
-          <View style={styles.nameRow}>
-            <Text style={o.storeName}>{cafe.name}</Text>
-            <View style={o.badge}>
-              <Text style={o.badgeText}>{completed ? '인증 완료' : '코드 확인됨'}</Text>
-            </View>
-          </View>
-          <Text style={o.muted}>{cafe.address}</Text>
+        <View style={styles.cardText}>
+          <Text style={styles.name}>{cafe.name}</Text>
+          <Text style={styles.sub}>{cafe.address}</Text>
+        </View>
+        {!completed && <View style={styles.badge}>
+          <Text style={styles.badgeLabel}>코드 확인됨</Text>
+        </View>}
+      </View>
+      <View style={styles.connector}>
+        <ArrowUpDown size={20} color={tokens.textFaint} />
+      </View>
+      <View style={[styles.card, styles.accountCard]}>
+        <View style={styles.kakaoMark}>
+          <MessageCircle size={22} color={tokens.kakaoInk} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={styles.name}>{account}</Text>
+          <Text style={styles.sub}>{completed ? '연결된 계정' : '지금 로그인한 계정'}</Text>
         </View>
       </View>
-      <View style={o.card}>
-        {details.map((item, index) => (
-          <React.Fragment key={item.label}>
-            {index > 0 && <View style={o.divider} />}
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>{item.label}</Text>
-              <Text style={styles.detailValue}>{item.value}</Text>
+      {!completed && <View style={styles.permissions}>
+        <Text style={styles.permissionLabel}>받게 될 권한</Text>
+        <View style={styles.chips}>
+          {['메뉴·가격 관리', '이벤트 관리', '방문 통계'].map(label => (
+            <View key={label} style={styles.chip}>
+              <Text style={styles.chipLabel}>{label}</Text>
             </View>
-          </React.Fragment>
-        ))}
-      </View>
+          ))}
+        </View>
+      </View>}
       {error && (
         <Text accessibilityRole="alert" style={o.error}>
           {error}
         </Text>
       )}
-      <View style={o.spacer} />
-      <Button testID={completed ? 'owner-store-complete' : 'owner-store-confirm'} label={completed ? '점주 센터로 가기' : '네, 우리 매장이에요'} loading={busy} onPress={completed ? openOwnerCenter : confirm} />
-      {!completed && <Button
-        testID="owner-store-reject"
-        label="아니에요, 다른 매장이에요"
-        variant="outline"
-        disabled={busy}
-        onPress={() => navigation.goBack()}
-      />}
     </Screen>
   );
 }
 
+const text = { fontFamily: tokens.font, letterSpacing: -0.18 };
+// 14-0-4 치수: 카드는 테두리 없는 흰 판(모서리 20), 매장 로고 48·카카오 표시 44(모서리 14).
 const styles = StyleSheet.create({
-  titleBlock: { gap: 4 },
-  storeCard: { padding: 14, gap: 12 },
-  storeText: { flex: 1, gap: 2 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  detailRow: { flexDirection: 'row', gap: 12 },
-  detailLabel: {
-    width: 76,
-    fontFamily: tokens.font,
-    fontSize: 13,
-    lineHeight: 18,
-    color: tokens.muted,
-  },
-  detailValue: {
-    flex: 1,
-    fontFamily: tokens.font,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: tokens.text,
-  },
+  content: { paddingTop: 24, gap: 8 },
+  completedContent: { paddingTop: 32 },
+  footer: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 8, backgroundColor: tokens.sand },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: tokens.white },
+  storeCard: { minHeight: 80 },
+  accountCard: { minHeight: 76 },
+  cardText: { flex: 1, gap: 1 },
+  name: { fontFamily: tokens.fontExtrabold, fontSize: 16, lineHeight: 23, letterSpacing: -0.18, color: tokens.ink, flexShrink: 1 },
+  sub: { ...text, fontSize: 13, lineHeight: 19, color: tokens.muted },
+  storeMark: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.inkSoft },
+  kakaoMark: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.kakao },
+  storeInitial: { fontFamily: tokens.fontExtrabold, fontSize: 19, letterSpacing: -0.18, color: tokens.white },
+  badge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2.5, backgroundColor: tokens.greenLight },
+  badgeLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 12, lineHeight: 17, letterSpacing: -0.12, color: tokens.green },
+  connector: { alignItems: 'center', height: 20 },
+  approvedMark: { width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.green },
+  approvedTitle: { fontFamily: tokens.fontExtrabold, fontSize: 28, lineHeight: 36, letterSpacing: -0.84, color: tokens.ink, marginTop: 7, marginBottom: 13 },
+  permissions: { marginTop: 16, gap: 8 },
+  permissionLabel: { ...text, fontWeight: '700', fontSize: 14, lineHeight: 20, color: tokens.textSecondary },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderRadius: 16, minHeight: 32, justifyContent: 'center', paddingHorizontal: 10.5, borderWidth: 1.5, borderColor: tokens.line, backgroundColor: tokens.white },
+  chipLabel: { ...text, fontFamily: tokens.fontSemibold, fontSize: 13.5, lineHeight: 19.5, color: tokens.textSecondary },
+  rejectButton: { minHeight: 50, borderRadius: 14, borderWidth: 1.5, borderColor: tokens.line, backgroundColor: tokens.white },
+  rejectLabel: { color: tokens.ink, fontSize: 16, letterSpacing: -0.32 },
 });

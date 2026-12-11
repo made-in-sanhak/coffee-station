@@ -10,6 +10,7 @@ import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import type { Coordinate } from '../../types/store';
 import { useKakaoSettingsStore } from '../../store/kakaoSettingsStore';
 import { colors } from '../../utils/theme';
+import { tokens } from '../../app/ui';
 import { buildKakaoMapHtml } from './kakaoMapHtml';
 import { KAKAO_MAP_BASE_URL, KAKAO_MAP_LOAD_TIMEOUT_MS } from './mapConfig';
 import ExploreIcon from './ExploreIcon';
@@ -19,6 +20,10 @@ export interface MapMarker extends Coordinate {
   id: number | string;
   label: string;
   title?: string;
+  // 핀 왼쪽 로고 글자와 색(storeBrand). 없으면 title 첫 글자와 기본 색을 씁니다.
+  initial?: string;
+  color?: string;
+  lowest?: boolean;
 }
 
 export interface KakaoPlace extends Coordinate {
@@ -78,6 +83,7 @@ const failureMessages: Record<MapFailure, string> = {
 
 interface Props {
   initialCenter: Coordinate;
+  focused?: boolean;
   markers: MapMarker[];
   selectedId: number | string | null;
   onMarkerPress: (id: number | string) => void;
@@ -107,6 +113,7 @@ export default function KakaoMapView(props: Props) {
 
 function MapDocument({
   initialCenter,
+  focused = true,
   markers,
   selectedId,
   onMarkerPress,
@@ -157,7 +164,7 @@ function MapDocument({
   );
 
   useEffect(() => {
-    if (!appKey || status !== 'loading') return;
+    if (!focused || !appKey || status !== 'loading') return;
     const timeout = setTimeout(() => {
       if (statusRef.current === 'loading') {
         statusRef.current = 'error';
@@ -166,7 +173,7 @@ function MapDocument({
       }
     }, KAKAO_MAP_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [appKey, status]);
+  }, [appKey, focused, status]);
 
   useEffect(() => {
     if (status === 'ready') {
@@ -298,6 +305,9 @@ function MapDocument({
     }
   };
 
+  // 점주 센터 아래에 미리 열린 지도는 화면에 보일 때 WebView를 시작합니다.
+  if (!focused && status === 'loading') return <View style={styles.map} />;
+
   if (!appKey || status === 'error') {
     return (
       <View style={styles.fallback} accessibilityLiveRegion="polite">
@@ -341,11 +351,9 @@ function MapDocument({
           pointerEvents="none"
           style={[
             styles.currentLocation,
-            { left: locationPoint.x - 9, top: locationPoint.y - 9 },
+            { left: locationPoint.x - 11, top: locationPoint.y - 11 },
           ]}
-        >
-          <ExploreIcon name="myLocation" />
-        </View>
+        />
       ) : null}
       {status === 'ready' && placePin ? (
         <View
@@ -421,7 +429,21 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   retryLabel: { color: colors.primary, fontSize: 15, fontWeight: '600' },
-  currentLocation: { position: 'absolute', width: 18, height: 18 },
+  // 현재 위치(02): 파란 점에 흰 테두리 3
+  currentLocation: {
+    position: 'absolute',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 3,
+    borderColor: tokens.white,
+    backgroundColor: tokens.explore.myLocation,
+    elevation: 3,
+    shadowColor: tokens.ink,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+  },
   placePin: {
     position: 'absolute',
     alignItems: 'center',
@@ -432,13 +454,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#D0554A',
+    backgroundColor: tokens.sale,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 14,
   },
   pinLabel: {
-    color: '#FFFFFF',
+    color: tokens.white,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '700',

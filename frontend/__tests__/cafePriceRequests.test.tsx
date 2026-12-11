@@ -35,6 +35,13 @@ jest.mock('../src/app/api', () => ({
     error: null,
     reload: jest.fn(),
   }),
+  // 가격 비교는 사이즈 묶음마다 같은 경로를 읽습니다. 이 테스트의 다른 경로처럼 빈 목록을 줍니다.
+  useResources: (path: string, queries: unknown[]) => ({
+    data: queries.map(() => []),
+    loading: false,
+    error: null,
+    reload: jest.fn(),
+  }),
 }));
 jest.mock('../src/app/native', () => ({
   native: { randomHex: jest.fn(async () => 'unique-interaction') },

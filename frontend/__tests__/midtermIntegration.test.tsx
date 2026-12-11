@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, {act} from 'react-test-renderer';
-import {Button, TextInput} from 'react-native';
+import {Button} from 'react-native';
 import MidtermTestScreen from '../src/screens/recommend/MidtermTestScreen';
 import {midtermApi} from '../src/api/endpoints/midterm';
 jest.mock('../src/api/endpoints/midterm', () => ({midtermApi: {

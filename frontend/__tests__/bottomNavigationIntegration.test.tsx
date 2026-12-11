@@ -1,9 +1,9 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { StyleSheet, View } from 'react-native';
-import { Map, Astroid, MessageCircle, UserRound } from 'lucide-react-native';
+import { House, Map, Sparkles, MessageCircle, User } from 'lucide-react-native';
 import BottomTabBar from '../src/navigation/BottomTabBar';
-import { Screen, TabBar, type AppTab } from '../src/app/ui';
+import { Screen, TabBar, tokens, type AppTab } from '../src/app/ui';
 
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('react-native').View }));
 const trees: Renderer.ReactTestRenderer[] = [];
@@ -18,30 +18,30 @@ const press = (tree: Renderer.ReactTestRenderer, label: string) => tree.root.fin
   node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0].props.onPress();
 afterEach(async () => { await act(() => { trees.splice(0).forEach(tree => tree.unmount()); }); });
 
-test('shared bar renders one canonical merged Park bar with original icons and geometry', async () => {
+test('shared bar renders the five v2 tabs with the selected price-board pill', async () => {
   const { tree } = await renderBar('recommend');
   expect(tree.root.findAllByType(BottomTabBar)).toHaveLength(1);
   const bar = tree.root.findByType(BottomTabBar);
   const container = bar.findAllByType(View).find(node => StyleSheet.flatten(node.props.style)?.height === 62)!;
-  expect(StyleSheet.flatten(container.props.style)).toMatchObject({ height: 62, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E8E1D8' });
+  expect(StyleSheet.flatten(container.props.style)).toMatchObject({ height: 62, backgroundColor: '#FFFFFF', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.line });
   expect(StyleSheet.flatten(container.props.style).paddingBottom).toBeUndefined();
-  for (const Icon of [Map, Astroid, MessageCircle, UserRound])
+  for (const Icon of [House, Map, Sparkles, MessageCircle, User])
     expect(bar.findByType(Icon).props.size).toBe(22);
-  expect(bar.findByType(Astroid).props.strokeWidth).toBe(2.5);
-  expect(bar.findByType(Astroid).props.color).toBe('#1F5C3F');
+  expect(bar.findByType(Sparkles).props.strokeWidth).toBe(2.4);
+  expect(bar.findByType(Sparkles).props.color).toBe(tokens.deal);
   expect(bar.findByType(Map).props.strokeWidth).toBe(1.8);
   const labels = [...new Set(bar.findAll(node => node.props.accessibilityRole === 'tab').map(node => node.props.accessibilityLabel))];
-  expect(labels).toEqual(['지도', '추천', '휴게소', '내 기록']);
-  const selected = bar.findAll(node => node.props.accessibilityLabel === '추천' && node.props.accessibilityRole === 'tab')[0];
+  expect(labels).toEqual(['홈', '지도', 'AI 추천', '휴게소', '내 기록']);
+  const selected = bar.findAll(node => node.props.accessibilityLabel === 'AI 추천' && node.props.accessibilityRole === 'tab')[0];
   expect(selected.props.accessibilityState).toEqual({ selected: true });
 });
 
-test('all four tabs keep working destinations and Map returns to the existing stack entry', async () => {
+test('all five tabs keep working destinations and Map returns to the existing stack entry', async () => {
   const { tree, nav } = await renderBar('community');
-  await act(() => { for (const label of ['지도','추천','휴게소','내 기록']) press(tree,label); });
+  await act(() => { for (const label of ['홈','지도','AI 추천','휴게소','내 기록']) press(tree,label); });
   expect(nav.popTo.mock.calls).toEqual([['Map']]);
   expect(nav.navigate.mock.calls).toEqual([
-    ['Recommend'], ['Community'], ['Calendar', undefined, { pop: true }],
+    ['Home', undefined, { pop: true }], ['Recommend'], ['Community'], ['Calendar', undefined, { pop: true }],
   ]);
 });
 

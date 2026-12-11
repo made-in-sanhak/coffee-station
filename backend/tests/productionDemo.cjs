@@ -7,6 +7,7 @@ const { app } = require("../dist/app");
 const { pool } = require("../dist/config/db");
 const { userStore } = require("../dist/modules/auth/userStore");
 const { signAccessToken } = require("../dist/modules/auth/tokens");
+const { llm } = require("../dist/common/llm");
 const {
   options,
   connectionSettings,
@@ -55,8 +56,7 @@ test("production gates preserve defaults, protect image parsing and block legacy
     catalogMode: env.catalogMode,
     jwtSecret: env.jwtSecret,
     extractionMode: env.extractionMode,
-    geminiApiKey: env.geminiApiKey,
-    geminiModel: env.geminiModel,
+    anthropic: env.anthropic,
   };
   let dbCalls = 0;
   t.mock.method(pool, "query", async () => {
@@ -122,38 +122,18 @@ test("production gates preserve defaults, protect image parsing and block legacy
       "release",
       quota.release.bind(quota)
     );
-    const originalFetch = global.fetch;
     let providerCalls = 0;
-    t.mock.method(global, "fetch", async (url, init) => {
-      if (!String(url).startsWith("https://generativelanguage.googleapis.com/"))
-        return originalFetch(url, init);
+    // Claude 호출은 공용 클라이언트(llm.extract)를 바꿔 끼웁니다(외부 요청 없음).
+    t.mock.method(llm, "extract", async () => {
       providerCalls++;
-      return Response.json({
-        candidates: [
-          {
-            finishReason: "STOP",
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    conditions: {
-                      maxPrice: 5000,
-                      purpose: null,
-                      tastes: ["DECAF"],
-                    },
-                    evidence: { maxPrice: "5천 원 이하", tastes: "디카페인" },
-                    unresolved: [],
-                  }),
-                },
-              ],
-            },
-          },
-        ],
-      });
+      return {
+        conditions: { maxPrice: 5000, purpose: null, tastes: ["DECAF"] },
+        evidence: { maxPrice: "5천 원 이하", purpose: null, tastes: "디카페인" },
+        unresolved: [],
+      };
     });
-    env.extractionMode = "gemini";
-    env.geminiApiKey = "test-only";
-    env.geminiModel = "test-model";
+    env.extractionMode = "claude";
+    env.anthropic = { apiKey: "test-only", model: "claude-haiku-5-5" };
     const prepared = await send(
       "/api/recommendations/chat/prepare",
       token,

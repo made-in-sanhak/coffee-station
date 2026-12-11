@@ -5,6 +5,8 @@ jest.mock('../src/api/client', () => ({
   getApiBaseUrl: () => mockBaseUrl,
   apiFetch: (...args: unknown[]) => mockFetch(...args),
 }));
+// 서버 경로를 검사하므로 모의 모드를 끕니다. 모의 경로는 mockOwnerTimeDeal.test.tsx에서 봅니다.
+jest.mock('../src/utils/env', () => ({ env: { useMockApi: false } }));
 
 test('developer owner access is limited to local HTTP debug endpoints', async () => {
   const original = __DEV__;

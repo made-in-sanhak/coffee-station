@@ -121,7 +121,7 @@ test('preview review and meetup actions open their forms without reopening login
   env.useMockApi = true;
   useSessionStore.setState({ accessToken: null, user: null });
   for (const [tab, label, name] of [
-    ['reviews', '커피 리뷰 쓰기', 'ReviewWrite'],
+    ['reviews', '리뷰 쓰기', 'ReviewWrite'],
     ['meetups', '모임 만들기', 'MeetupCreate'],
   ]) {
     const { tree, navigation } = await mount(CommunityScreen, { tab });

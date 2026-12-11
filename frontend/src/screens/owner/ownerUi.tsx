@@ -7,7 +7,6 @@ import type {
   ViewStyle,
 } from 'react-native';
 import { tokens } from '../../app/ui';
-import { remainingTime } from '../order/orderFlow';
 
 export const P = {
   bg: tokens.bg,
@@ -195,29 +194,6 @@ export function DetailRow({
     </Row>
   );
 }
-export function ClockBanner({
-  endsAt,
-  label = '타임딜 가격 유지',
-  small = false,
-}: {
-  endsAt?: string;
-  label?: string;
-  small?: boolean;
-}) {
-  const [now, setNow] = React.useState(Date.now());
-  React.useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return (
-    <Row style={s.clockBanner}>
-      <Asset name={small ? 'clockSmall' : 'clock'} />
-      <Txt size={small ? 12 : 13} bold color={P.red}>
-        {label} {remainingTime(endsAt, now)} 남음
-      </Txt>
-    </Row>
-  );
-}
 export function CheckBox({
   checked,
   label,
@@ -262,12 +238,6 @@ export const s = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   detailValue: { flex: 1, textAlign: 'right' },
-  clockBanner: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: P.redSoft,
-  },
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -291,5 +261,57 @@ export const s = StyleSheet.create({
     backgroundColor: P.brownSoft,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+});
+
+// v2 점주 화면 글꼴 (P = Pretendard 굵기, N = 숫자판 글꼴). Txt의 style 로 덮어 씁니다.
+export const ownerType = StyleSheet.create({
+  p400: { fontFamily: tokens.font, fontWeight: '400' },
+  p600: { fontFamily: tokens.fontSemibold, fontWeight: '400' },
+  p700: { fontFamily: tokens.font, fontWeight: '700' },
+  p800: { fontFamily: tokens.fontExtrabold, fontWeight: '400' },
+  n700: { fontFamily: tokens.fontNumbers, fontWeight: '400' },
+  n800: { fontFamily: tokens.fontNumbersStrong, fontWeight: '400' },
+});
+
+// v2 표시 꼬리표 (22 높이 · 모서리 6 · P700 12). 기존 Badge 와 따로 둡니다.
+const TAG_TONES = {
+  green: { backgroundColor: tokens.greenLight, color: tokens.green },
+  amber: { backgroundColor: tokens.dealSoft, color: tokens.amberInk },
+  gray: { backgroundColor: tokens.surfaceTint, color: tokens.textSecondary },
+  red: { backgroundColor: tokens.errorBg, color: tokens.sale },
+  deal: { backgroundColor: tokens.deal, color: tokens.ink },
+} as const;
+export function Tag({
+  children,
+  tone = 'green',
+  style,
+}: {
+  children: React.ReactNode;
+  tone?: keyof typeof TAG_TONES;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { backgroundColor, color } = TAG_TONES[tone];
+  return (
+    <View style={[tagStyles.tag, { backgroundColor }, style]}>
+      <Text style={[tagStyles.label, { color }]}>{children}</Text>
+    </View>
+  );
+}
+const tagStyles = StyleSheet.create({
+  tag: {
+    height: 22,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  label: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.12,
+    includeFontPadding: false,
   },
 });

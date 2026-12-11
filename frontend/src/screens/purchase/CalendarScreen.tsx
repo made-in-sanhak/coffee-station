@@ -7,15 +7,44 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Plus } from 'lucide-react-native';
+import {
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Receipt,
+  ScanLine,
+  Ticket,
+  Zap,
+} from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import type { Coupon, Purchase } from '../../app/domain';
-import { tokens, Button, Empty, Screen, formatMoney } from '../../app/ui';
+import {
+  tokens,
+  Board,
+  Button,
+  Empty,
+  Screen,
+  V2StoreLogo,
+  formatMoney,
+} from '../../app/ui';
+import {
+  mockCalendarIntakes,
+  mockRewardsCoupons,
+  mockRewardsPurchases,
+  mockVerifiedProgress,
+  useMockRewards,
+} from '../../api/mocks/rewards';
+import { useMockCaffeine } from '../../api/mocks/caffeine';
+import { caffeineMonthlyPath, type CaffeineMonth } from '../../api/caffeine';
+import { coachDay, coachReport } from '../../api/mocks/caffeineCoach';
+import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
-import { RewardAsset } from '../receipt/RewardVisuals';
-import { rewardColors as c, rewardStyles as s } from '../receipt/RewardStyles';
+import { env } from '../../utils/env';
+import { rewardStyles as s } from '../receipt/RewardStyles';
 import {
   averagePerCup,
   couponStatus,
@@ -33,6 +62,14 @@ import {
 } from './purchaseMath';
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+const recordTabs = [
+  { value: 'purchase', label: '구매', Icon: Receipt },
+  { value: 'caffeine', label: '카페인', Icon: Zap },
+] as const;
+// 코치 리포트(모의)는 지난달 것이라, 알림 카드도 리포트의 달과 같은 달을 말해요.
+const coachOverDays = coachReport.amounts.filter(
+  value => value > coachDay.reference,
+).length;
 type PurchaseStatistics = ReceiptRewardStatistics & { reviewCount?: number };
 const time = (value: string) => {
   const date = new Date(Date.parse(value) + 9 * 3600_000);
@@ -47,6 +84,11 @@ export default function CalendarScreen({
   const now = new Date();
   const today = koreanDateKey(now);
   const user = useSessionStore(state => state.user);
+  const preview = useRewardPreview();
+  const mockMode = env.useMockApi;
+  const [tab, setTab] = useState<'purchase' | 'caffeine'>('purchase');
+  const mockPurchased = useMockRewards(state => state.purchased);
+  const mockIntakes = useMockCaffeine(state => state.items);
   const local = usePersonalStore(state => state.purchases);
   const removePurchase = usePersonalStore(state => state.removePurchase);
   const personalError = usePersonalStore(state => state.error);
@@ -69,18 +111,34 @@ export default function CalendarScreen({
     undefined,
     !!user,
   );
-  const coupons = useResource<Coupon[]>('/api/coupons', undefined, !!user);
+  // 실제 서버 모드의 카페인 보기: 한 달의 날짜별 합계·기록과 요약을 서버가 계산합니다.
+  const liveCaffeine = tab === 'caffeine' && !preview;
+  const caffeineMonth = useResource<CaffeineMonth>(
+    caffeineMonthlyPath,
+    { month: `${year}-${String(month + 1).padStart(2, '0')}` },
+    liveCaffeine && !!user,
+  );
+  // TODO(백엔드 협의): 실제 쿠폰 조회 API가 준비되면 연결해요.
+  const coupons = useResource<Coupon[]>(
+    '/api/coupons',
+    undefined,
+    mockMode && !!user,
+  );
   const purchases = useMemo(
     () =>
       [
         ...new Map(
           [
             ...local.filter(record => record.id.startsWith('local-')),
-            ...(user ? resource.data ?? [] : []),
+            ...(preview
+              ? [...mockRewardsPurchases(), ...mockPurchased]
+              : user
+              ? resource.data ?? []
+              : []),
           ].map(record => [record.id, record]),
         ).values(),
       ].filter(record => !deletedIds.includes(record.id)),
-    [local, resource.data, deletedIds, user],
+    [local, resource.data, deletedIds, user, preview, mockPurchased],
   );
   const stats = summarizePurchases(
     purchases.map(record => ({
@@ -95,33 +153,58 @@ export default function CalendarScreen({
   const total = selected.reduce((sum, item) => sum + item.total, 0);
   const cups = selected.reduce((sum, item) => sum + item.quantity, 0);
   const perCup = averagePerCup(stats.totalAmount, stats.totalCups);
-  const monthStats = [
-    { label: '이번 달 지출', value: formatMoney(stats.totalAmount) },
-    { label: '구매', value: `${stats.totalCups}잔` },
+  const reviewCount =
+    statistics.data?.reviewCount === undefined
+      ? preview
+        ? 7
+        : null
+      : statistics.data.reviewCount;
+  // 가격판 오른쪽 줄 (디자인 순서: 구매 → 한 잔 평균 → 리뷰). 숫자만 숫자판 글꼴로 크게 써요.
+  const sideStats = [
+    { id: 'cups', label: '구매', value: String(stats.totalCups), unit: '잔' },
     {
-      label: '작성 리뷰',
-      value:
-        statistics.data?.reviewCount === undefined
-          ? '—'
-          : `${statistics.data.reviewCount}개`,
+      id: 'average',
+      label: '한 잔 평균',
+      value: perCup === null ? '—' : perCup.toLocaleString('ko-KR'),
+      unit: perCup === null ? '' : '원',
     },
-    { label: '한 잔 평균', value: perCup === null ? '—' : formatMoney(perCup) },
+    {
+      id: 'reviews',
+      label: '리뷰',
+      value: reviewCount === null ? '—' : String(reviewCount),
+      unit: reviewCount === null ? '' : '개',
+    },
   ];
-  const availableCoupons = (user ? coupons.data ?? [] : []).filter(
-    coupon => couponStatus(coupon) === 'available',
-  ).length;
+  const availableCoupons = (
+    preview ? mockRewardsCoupons() : user ? coupons.data ?? [] : []
+  ).filter(coupon => couponStatus(coupon) === 'available').length;
   const couponCountLabel =
     user && (coupons.error || coupons.loading)
       ? '확인 필요'
       : `${availableCoupons}장`;
-  const progress = user ? receiptCouponProgress(statistics.data) : undefined;
-  const couponSummary = !user
-    ? '로그인하면 영수증 인증으로 쿠폰을 받아요 · 눌러서 쿠폰 보기'
-    : progress === undefined
-    ? '눌러서 쿠폰 보기'
-    : `다음 쿠폰까지 영수증 ${
-        RECEIPTS_PER_COUPON - progress
-      }회 · 눌러서 쿠폰 보기`;
+  const couponTitle =
+    !mockMode
+      ? '쿠폰 서비스는 준비 중이에요.'
+      : couponCountLabel === '확인 필요'
+        ? '사용 가능 쿠폰 확인 필요'
+        : `쿠폰 ${couponCountLabel} 사용 가능`;
+  const progress = preview
+    ? mockPurchased.length
+      ? 0
+      : mockVerifiedProgress
+    : user
+    ? receiptCouponProgress(statistics.data)
+    : undefined;
+  const couponSummary =
+    !mockMode
+      ? '쿠폰 서비스가 열리면 이곳에서 확인할 수 있어요.'
+      : !user && !preview
+      ? '로그인하면 영수증 인증으로 쿠폰을 받아요 · 눌러서 쿠폰 보기'
+      : progress === undefined
+      ? '눌러서 쿠폰 보기'
+      : progress === RECEIPTS_PER_COUPON - 1
+      ? '영수증 한 장 더 인증하면 1장 더 받아요'
+      : `영수증 ${RECEIPTS_PER_COUPON - progress}장 더 인증하면 쿠폰이 나와요`;
   const cells = monthCells(year, month);
   const weeks = Array.from({ length: cells.length / 7 }, (_, index) =>
     cells.slice(index * 7, index * 7 + 7),
@@ -133,6 +216,7 @@ export default function CalendarScreen({
     setSelectedKey(localDateKey(new Date(next.year, next.month, 1)));
   };
   const deleteRecord = async (record: Purchase) => {
+    if (preview && record.id.startsWith('mock-')) return;
     setError(null);
     try {
       if (
@@ -204,34 +288,161 @@ export default function CalendarScreen({
               },
             ]
           : []),
-        {
-          text: '기록 삭제',
-          style: 'destructive',
-          onPress: () => deleteRecord(record),
-        },
+        ...(!preview || !record.id.startsWith('mock-')
+          ? [
+              {
+                text: '기록 삭제',
+                style: 'destructive' as const,
+                onPress: () => deleteRecord(record),
+              },
+            ]
+          : []),
       ],
     );
   };
+  const monthData = liveCaffeine ? caffeineMonth.data : undefined;
+  const showCalendar = tab === 'purchase' || preview || !!monthData;
+  const intakes =
+    preview && tab === 'caffeine'
+      ? [...mockCalendarIntakes(year, month), ...mockIntakes]
+      : monthData
+      ? monthData.days.flatMap(day => day.items)
+      : [];
+  const dayIntakes = intakes.filter(
+    item => purchaseDateKey(item.consumedAt) === selectedKey,
+  );
+  const totals = new Map<string, number>();
+  for (const intake of intakes) {
+    const key = purchaseDateKey(intake.consumedAt);
+    if (
+      !key.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`) ||
+      intake.totalCaffeineMg === null
+    )
+      continue;
+    totals.set(key, (totals.get(key) ?? 0) + intake.totalCaffeineMg);
+  }
+  // 실제 서버 모드는 날짜 칸·요약 숫자를 서버 계산값(내 하루 기준)으로 씁니다.
+  if (monthData) {
+    totals.clear();
+    for (const day of monthData.days)
+      if (day.unknownCount < day.items.length) totals.set(day.date, day.totalMg);
+  }
+  const amounts = Array.from(totals.values());
+  const mean = monthData
+    ? monthData.stats.averageMg
+    : amounts.length
+    ? Math.round(
+        amounts.reduce((sum, value) => sum + value, 0) / amounts.length,
+      )
+    : 0;
+  const over = monthData
+    ? monthData.stats.overLimitDays
+    : amounts.filter(value => value > 400).length;
+  const recordedDays = monthData ? monthData.stats.recordedDays : amounts.length;
+  const peakHour = monthData
+    ? monthData.stats.peakHour === null
+      ? '–'
+      : hourLabel(monthData.stats.peakHour)
+    : amounts.length
+    ? '오후 2시'
+    : '–';
+  const limitMg = monthData?.limitMg ?? 400;
+  const selectedMg = roundMg(
+    dayIntakes.reduce((sum, item) => sum + (item.totalCaffeineMg ?? 0), 0),
+  );
+  const unknown = dayIntakes.filter(
+    item => item.totalCaffeineMg === null,
+  ).length;
+  const intakeCups = dayIntakes.reduce((sum, item) => sum + item.quantity, 0);
+  const selectedLabel = `${
+    selectedDate.getMonth() + 1
+  }월 ${selectedDate.getDate()}일 (${weekdays[selectedDate.getDay()]})`;
+  const openCaffeine = () => navigation.navigate('Caffeine');
+
   return (
     <Screen
       navigation={navigation}
+      header={false}
       tab="record"
       contentStyle={st.fabClearance}
       floating={
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="영수증 등록"
-          testID="calendar-receipt-fab"
-          onPress={() => navigation.navigate('Receipt')}
+          accessibilityLabel={
+            tab === 'purchase' ? '영수증 찍기' : '마신 음료 기록'
+          }
+          testID={
+            tab === 'purchase'
+              ? 'calendar-receipt-fab'
+              : 'calendar-caffeine-fab'
+          }
+          onPress={
+            tab === 'purchase'
+              ? () => navigation.navigate('Receipt')
+              : openCaffeine
+          }
           style={({ pressed }) => [st.fab, pressed && st.pressed]}
         >
-          <Plus size={18} color={tokens.white} strokeWidth={2.5} />
-          <Text style={st.fabLabel}>영수증 등록</Text>
+          {tab === 'purchase' ? (
+            <ScanLine size={20} color={tokens.white} />
+          ) : (
+            <Plus size={20} color={tokens.white} />
+          )}
+          <Text style={st.fabLabel}>
+            {tab === 'purchase' ? '영수증 찍기' : '마신 음료 기록'}
+          </Text>
         </Pressable>
       }
     >
       <View style={s.content}>
-        <Button label="카페인 관리" variant="outline" onPress={() => navigation.navigate('Caffeine')} />
+        <View style={[s.between, st.header]}>
+          <Text style={st.title}>구매 캘린더</Text>
+          <View style={st.monthNav}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="이전 달"
+              testID="calendar-previous-month"
+              onPress={() => changeMonth(-1)}
+              hitSlop={10}
+            >
+              <ChevronLeft size={20} color={tokens.ink} />
+            </Pressable>
+            <Text style={st.month}>
+              {year}.{String(month + 1).padStart(2, '0')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="다음 달"
+              testID="calendar-next-month"
+              onPress={() => changeMonth(1)}
+              hitSlop={10}
+            >
+              <ChevronRight size={20} color={tokens.ink} />
+            </Pressable>
+          </View>
+        </View>
+        <View style={st.segment}>
+          {recordTabs.map(({ value, label, Icon }) => {
+            const active = tab === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ selected: active }}
+                onPress={() => setTab(value)}
+                style={[st.segmentItem, active && st.segmentActive]}
+              >
+                <Icon size={16} color={active ? tokens.ink : tokens.muted} />
+                <Text
+                  style={[st.segmentText, active && st.segmentTextActive]}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         {personalError && (
           <View style={s.card}>
             <Text accessibilityRole="alert" style={s.error}>
@@ -244,192 +455,497 @@ export default function CalendarScreen({
             />
           </View>
         )}
-        <View style={s.between}>
-          <Text style={s.title}>구매 캘린더</Text>
-          <View style={s.row}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="이전 달"
-              testID="calendar-previous-month"
-              onPress={() => changeMonth(-1)}
-              hitSlop={10}
-            >
-              <RewardAsset name="left" />
-            </Pressable>
-            <Text style={[s.heading, s.font15]}>
-              {year}년 {month + 1}월
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="다음 달"
-              testID="calendar-next-month"
-              onPress={() => changeMonth(1)}
-              hitSlop={10}
-            >
-              <RewardAsset name="right" />
-            </Pressable>
-          </View>
-        </View>
-        <Button
-          label="나의 커피 취향 수정"
-          variant="outline"
-          onPress={() => navigation.navigate('Preferences')}
-        />
-        <View style={s.stats}>
-          {monthStats.map(({ label, value }) => (
-            <View key={label} style={s.stat}>
-              <Text style={s.small}>{label}</Text>
-              <Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>
-                {value}
+        {tab === 'purchase' ? (
+          <Board style={st.board}>
+            <View style={st.boardMain}>
+              <Text style={st.boardLabel}>이번 달 지출</Text>
+              <View
+                testID="calendar-summary-spend"
+                accessible
+                accessibilityLabel={`이번 달 지출 ${formatMoney(
+                  stats.totalAmount,
+                )}`}
+                style={st.bigRow}
+              >
+                <Text
+                  style={st.bigAmount}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {Math.round(stats.totalAmount).toLocaleString('ko-KR')}
+                </Text>
+                <Text style={st.bigUnit}>원</Text>
+              </View>
+            </View>
+            <View style={st.boardSide}>
+              {sideStats.map(({ id, label, value, unit }) => (
+                <Text key={id} style={st.sideLine}>
+                  {label}{' '}
+                  <Text testID={`calendar-summary-${id}`}>
+                    <Text style={st.sideNumber}>{value}</Text>
+                    {unit}
+                  </Text>
+                </Text>
+              ))}
+            </View>
+          </Board>
+        ) : preview || monthData ? (
+          <Board style={st.board}>
+            <View style={st.boardMain}>
+              <Text style={st.boardLabel}>
+                {recordedDays}일 기록 · 하루 평균
+              </Text>
+              <View
+                accessible
+                accessibilityLabel={`하루 평균 ${mean}mg`}
+                style={st.bigRow}
+              >
+                <Text style={st.bigAmount}>{mean}</Text>
+                <Text style={st.bigUnit}>mg</Text>
+              </View>
+            </View>
+            <View style={st.boardSide}>
+              <Text style={st.sideLine}>
+                많이 마신 시간{' '}
+                <Text style={st.sideStrong}>{peakHour}</Text>
+              </Text>
+              <Text style={st.sideLine}>
+                기준 넘긴 날{' '}
+                <Text style={[st.sideNumber, st.overNumber]}>{over}</Text>일
               </Text>
             </View>
-          ))}
-        </View>
-        <View style={st.calendar}>
-          <View style={st.week}>
-            {weekdays.map((day, index) => (
-              <View key={day} style={st.weekday}>
-                <Text style={[s.small, index === 0 && { color: c.red }]}>
-                  {day}
-                </Text>
+          </Board>
+        ) : (
+          <View style={s.card}>
+            <Text style={s.heading}>
+              {!user
+                ? '로그인하면 월간 카페인 기록을 볼 수 있어요.'
+                : caffeineMonth.error ?? '월간 카페인 기록을 불러오는 중이에요.'}
+            </Text>
+            {!!user && !!caffeineMonth.error && (
+              <Button
+                label="다시 불러오기"
+                onPress={caffeineMonth.reload}
+                variant="outline"
+              />
+            )}
+            <Button
+              label="오늘 카페인 보기"
+              onPress={openCaffeine}
+              variant="soft"
+            />
+          </View>
+        )}
+        {showCalendar && (
+          <View style={st.calendar}>
+            <View style={st.week}>
+              {weekdays.map(day => (
+                <View key={day} style={st.weekday}>
+                  <Text style={st.weekText}>{day}</Text>
+                </View>
+              ))}
+            </View>
+            {weeks.map((week, wi) => (
+              <View key={wi} style={st.week}>
+                {week.map((day, di) => {
+                  if (day === null)
+                    return <View key={`empty-${di}`} style={st.day} />;
+                  const key = localDateKey(new Date(year, month, day));
+                  const dayRecords = recordsOnDate(purchases, key);
+                  const spent = dayRecords.reduce(
+                    (sum, item) => sum + item.total,
+                    0,
+                  );
+                  const totalMg = totals.get(key);
+                  const isSelected = key === selectedKey;
+                  const future = key > today;
+                  const heat =
+                    totalMg === undefined ? undefined : caffeineHeat(totalMg);
+                  const cuff = tab === 'caffeine';
+                  const bought = dayRecords.length > 0;
+                  return (
+                    <Pressable
+                      key={day}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${month + 1}월 ${day}일, ${
+                        cuff
+                          ? totalMg === undefined
+                            ? '기록 없음'
+                            : totalMg + 'mg'
+                          : `구매 ${dayRecords.length}건`
+                      }`}
+                      accessibilityState={{ selected: isSelected }}
+                      testID={`calendar-day-${day}`}
+                      onPress={() => setSelectedKey(key)}
+                      style={[
+                        st.day,
+                        !cuff && bought && st.dayFilled,
+                        cuff && heat && { backgroundColor: heat.background },
+                        isSelected &&
+                          (cuff ? st.caffeineSelected : st.selected),
+                      ]}
+                    >
+                      <View style={st.dayCell}>
+                        <Text
+                          style={[
+                            st.dayText,
+                            future && st.future,
+                            !cuff && isSelected && st.selectedText,
+                            cuff && heat && { color: heat.color },
+                          ]}
+                        >
+                          {day}
+                        </Text>
+                        {(cuff ? totalMg !== undefined : bought) && (
+                          <Text
+                            style={[
+                              st.dayTotal,
+                              !cuff && isSelected && st.selectedTotal,
+                              cuff && heat && { color: heat.color },
+                            ]}
+                          >
+                            {cuff ? totalMg : spent.toLocaleString('ko-KR')}
+                          </Text>
+                        )}
+                      </View>
+                    </Pressable>
+                  );
+                })}
               </View>
             ))}
           </View>
-          {weeks.map((week, wi) => (
-            <View key={wi} style={st.week}>
-              {week.map((day, di) => {
-                if (day === null)
-                  return <View key={`empty-${di}`} style={st.day} />;
-                const key = localDateKey(new Date(year, month, day));
-                const dayRecords = recordsOnDate(purchases, key);
-                const isSelected = key === selectedKey;
-                const future = key > today;
-                return (
+        )}
+        {tab === 'purchase' ? (
+          <View>
+            <View style={st.recordHeader}>
+              <Text style={st.dayHeading}>{selectedLabel}</Text>
+              <Text style={st.daySummary}>
+                {cups}잔 · {formatMoney(total)}
+              </Text>
+            </View>
+            {selected.length === 0 ? (
+              <Empty message="이날의 구매 기록이 없어요." />
+            ) : (
+              selected.map((record, index) => (
+                <View
+                  key={record.id}
+                  style={[st.dayRecord, index > 0 && st.rowDivider]}
+                >
                   <Pressable
-                    key={day}
                     accessibilityRole="button"
-                    accessibilityLabel={`${month + 1}월 ${day}일, 구매 ${
-                      dayRecords.length
-                    }건`}
-                    accessibilityState={{ selected: isSelected }}
-                    testID={`calendar-day-${day}`}
-                    onPress={() => setSelectedKey(key)}
-                    style={st.day}
+                    testID={`purchase-${record.id}`}
+                    onPress={() => openRecord(record)}
+                    style={st.recordMain}
                   >
-                    <View style={[st.dayCircle, isSelected && st.selected]}>
-                      <Text
-                        style={[
-                          st.dayText,
-                          di === 0 && { color: c.red },
-                          future && { color: c.muted },
-                          isSelected && st.selectedText,
-                        ]}
-                      >
-                        {day}
+                    <V2StoreLogo name={record.cafeName} size={40} />
+                    <View style={s.flex}>
+                      <Text numberOfLines={1} style={st.recordName}>
+                        {record.cafeName}
+                      </Text>
+                      <Text numberOfLines={1} style={st.recordMeta}>
+                        {time(record.purchasedAt)} · {record.menuName}
+                        {record.quantity > 1 ? ` · ${record.quantity}잔` : ''}
                       </Text>
                     </View>
-                    {dayRecords.length > 0 && (
-                      <RewardAsset
-                        name={dayRecords.length > 1 ? 'twoDots' : 'oneDot'}
-                      />
-                    )}
                   </Pressable>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}`}
-          testID="calendar-coupon-shortcut"
-          onPress={() => navigation.navigate('Coupons')}
-          style={({ pressed }) => [st.couponShortcut, pressed && st.pressed]}
-        >
-          <RewardAsset name="ticket" />
-          <View style={[s.flex, s.gap2]}>
-            <Text style={st.couponTitle}>
-              쿠폰함 · 사용 가능 쿠폰 {couponCountLabel}
-            </Text>
-            <Text style={st.couponSummary}>{couponSummary}</Text>
-          </View>
-          <RewardAsset name="right" />
-        </Pressable>
-        <View style={s.card}>
-          <View style={s.between}>
-            <Text style={[s.heading, s.font15]}>
-              {selectedDate.getMonth() + 1}월 {selectedDate.getDate()}일 (
-              {weekdays[selectedDate.getDay()]})
-            </Text>
-            <Text style={[s.text, s.green, s.font13]}>
-              {cups}잔 · {formatMoney(total)}
-            </Text>
-          </View>
-          {selected.length === 0 ? (
-            <Empty message="이날의 구매 기록이 없어요." />
-          ) : (
-            selected.map(record => (
-              <Pressable
-                key={record.id}
-                accessibilityRole="button"
-                testID={`purchase-${record.id}`}
-                onPress={() => openRecord(record)}
-                style={s.row}
-              >
-                <Text style={[s.muted, st.timeWidth]}>
-                  {time(record.purchasedAt)}
-                </Text>
-                <View style={s.flex}>
-                  <Text style={s.heading}>{record.cafeName}</Text>
-                  <Text style={s.muted}>
-                    {record.menuName}
-                    {record.quantity > 1 ? ` · ${record.quantity}잔` : ''}
-                  </Text>
+                  <View style={st.recordEnd}>
+                    {Number.isFinite(record.total) ? (
+                      <View style={st.priceRow}>
+                        <Text style={st.recordPrice}>
+                          {Math.round(record.total).toLocaleString('ko-KR')}
+                        </Text>
+                        <Text style={st.priceUnit}>원</Text>
+                      </View>
+                    ) : (
+                      <Text style={st.recordMeta}>
+                        {formatMoney(record.total)}
+                      </Text>
+                    )}
+                    {record.cafeId && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${record.cafeName} 리뷰 쓰기`}
+                        onPress={() =>
+                          navigation.navigate('ReviewWrite', {
+                            cafeId: record.cafeId,
+                          })
+                        }
+                        style={st.reviewButton}
+                      >
+                        <Pencil size={16} color={tokens.amberInk} />
+                        <Text style={st.reviewText}>리뷰 쓰기</Text>
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
-                <Text style={s.heading}>{formatMoney(record.total)}</Text>
-              </Pressable>
-            ))
-          )}
-        </View>
-        {(error || resource.error) && (
-          <Text accessibilityRole="alert" style={s.error}>
-            {error || resource.error}
-          </Text>
-        )}
-        {resource.loading && (
-          <ActivityIndicator
-            accessibilityLabel="서버 구매 기록 불러오는 중"
-            color={tokens.green}
-          />
-        )}
-        {resource.error && (
-          <Button
-            label="서버 기록 다시 불러오기"
-            variant="outline"
-            onPress={resource.reload}
-          />
+              ))
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={mockMode ? `쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}` : couponTitle}
+              disabled={!mockMode}
+              testID="calendar-coupon-shortcut"
+              onPress={() => navigation.navigate('Coupons')}
+              style={({ pressed }) => [
+                st.couponShortcut,
+                pressed && st.pressed,
+              ]}
+            >
+              <Ticket size={20} color={tokens.ink} />
+              <View style={s.flex}>
+                <Text style={st.recordName}>{couponTitle}</Text>
+                <Text style={st.recordMeta}>{couponSummary}</Text>
+              </View>
+              <ChevronRight size={18} color={tokens.ink} />
+            </Pressable>
+          </View>
+        ) : preview || monthData ? (
+          <>
+            <View style={st.legend}>
+              {(
+                [
+                  ['150 미만', 0],
+                  ['150~299', 150],
+                  ['300 이상', 300],
+                  ['400 초과', 401],
+                ] as const
+              ).map(([label, value]) => (
+                <View key={label} style={st.legendItem}>
+                  <View
+                    style={[
+                      st.sample,
+                      { backgroundColor: caffeineHeat(value).background },
+                    ]}
+                  />
+                  <Text style={st.legendText}>{label}</Text>
+                </View>
+              ))}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                monthData
+                  ? `${month + 1}월 카페인 리포트 보기`
+                  : `${coachReport.month} 카페인 리포트 보기`
+              }
+              onPress={() =>
+                navigation.navigate(
+                  'CaffeineCoach',
+                  monthData
+                    ? { view: 'report', month: monthData.month }
+                    : { view: 'report' },
+                )
+              }
+              style={({ pressed }) => [st.coach, pressed && st.pressed]}
+            >
+              <View style={st.coachIcon}>
+                <Bot size={20} color={tokens.deal} />
+              </View>
+              <View style={s.flex}>
+                <Text style={st.coachTitle}>
+                  {monthData
+                    ? `${month + 1}월 카페인을 코치와 돌아봐요`
+                    : `${coachReport.month} 카페인 리포트가 나왔어요`}
+                </Text>
+                <Text style={st.coachNote}>
+                  {monthData
+                    ? over
+                      ? `내 기준 ${limitMg}mg을 넘은 날이 ${over}일 있었어요`
+                      : `내 기준 ${limitMg}mg을 넘은 날은 없었어요`
+                    : `기준을 넘은 ${coachOverDays}일이 모두 월요일이었어요`}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={tokens.white} />
+            </Pressable>
+            <View>
+              <View style={st.recordHeader}>
+                <Text style={st.dayHeading}>
+                  {selectedLabel}
+                  {selectedKey === today ? ' · 오늘' : ''}
+                </Text>
+                <Text style={st.daySummary}>
+                  {intakeCups}잔 · {selectedMg}mg
+                  {unknown ? ` · 미확인 ${unknown}건` : ''}
+                </Text>
+              </View>
+              {dayIntakes.length === 0 ? (
+                <Empty message="이날의 카페인 기록이 없어요." />
+              ) : (
+                dayIntakes.map((item, index) => (
+                  <View
+                    key={item.id}
+                    style={[st.intakeRecord, index > 0 && st.rowDivider]}
+                  >
+                    <Text style={st.intakeTime}>{time(item.consumedAt)}</Text>
+                    <Text numberOfLines={1} style={[st.recordName, s.flex]}>
+                      {item.menuName}
+                    </Text>
+                    <Text style={st.intakeMg}>
+                      {item.totalCaffeineMg === null
+                        ? '미확인'
+                        : `${roundMg(item.totalCaffeineMg)}mg`}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          </>
+        ) : null}
+        {tab === 'purchase' && (
+          <>
+            {(error || resource.error) && (
+              <Text accessibilityRole="alert" style={s.error}>
+                {error || resource.error}
+              </Text>
+            )}
+            {resource.loading && (
+              <ActivityIndicator
+                accessibilityLabel="서버 구매 기록 불러오는 중"
+                color={tokens.green}
+              />
+            )}
+            {resource.error && (
+              <Button
+                label="서버 기록 다시 불러오기"
+                variant="outline"
+                onPress={resource.reload}
+              />
+            )}
+            <Button
+              label="나의 커피 취향 수정"
+              variant="quiet"
+              onPress={() => navigation.navigate('Preferences')}
+            />
+          </>
         )}
       </View>
     </Screen>
   );
 }
 
+const roundMg = (value: number) => Math.round(value * 10) / 10;
+function hourLabel(hour: number) {
+  const shown = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour < 12 ? '오전' : '오후'} ${shown}시`;
+}
+
+// 150 미만 흰색, 150부터 연한 노랑, 300부터 진한 노랑, 400을 넘으면 빨강
+function caffeineHeat(milligrams: number) {
+  if (milligrams > 400) return { background: tokens.sale, color: tokens.white };
+  if (milligrams >= 300) return { background: tokens.deal, color: tokens.text };
+  if (milligrams >= 150)
+    return { background: tokens.dealSoft, color: tokens.amberInk };
+  return { background: tokens.white, color: tokens.muted };
+}
+
 const st = StyleSheet.create({
-  timeWidth: { width: 33 },
-  // 플로팅 버튼이 마지막 카드를 가리지 않도록 아래 여백을 둡니다.
-  fabClearance: { paddingBottom: 88 },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 16,
+  fabClearance: { paddingTop: tokens.space.card, paddingBottom: 88 },
+  header: { minHeight: 28.6 },
+  title: {
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 22,
+    lineHeight: 28.6,
+    color: tokens.text,
+    letterSpacing: -0.55,
+  },
+  monthNav: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  month: {
+    color: tokens.text,
+    fontFamily: tokens.fontNumbers,
+    fontSize: 20,
+    lineHeight: 20,
+    includeFontPadding: false,
+  },
+  // 구매/카페인 전환 (350x48, 안쪽 170x40 흰 칸)
+  segment: {
+    flexDirection: 'row',
+    gap: 2,
+    padding: tokens.space.xs,
+    borderRadius: 14,
+    backgroundColor: tokens.card,
+  },
+  segmentItem: {
+    flex: 1,
+    height: 40,
+    borderRadius: 11,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 999,
-    backgroundColor: c.green,
-    shadowColor: c.text,
+  },
+  segmentActive: { backgroundColor: tokens.white },
+  segmentText: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  segmentTextActive: { color: tokens.ink },
+  board: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: tokens.space.md,
+    minHeight: 101,
+    paddingTop: tokens.space.card,
+  },
+  boardMain: { flexShrink: 1, gap: tokens.space.xs },
+  boardLabel: {
+    fontFamily: tokens.fontSemibold,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    color: tokens.onDarkMuted,
+  },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  bigAmount: {
+    flexShrink: 1,
+    fontFamily: tokens.fontNumbersStrong,
+    fontSize: 44,
+    lineHeight: 44,
+    letterSpacing: 0.44,
+    color: tokens.deal,
+    includeFontPadding: false,
+  },
+  bigUnit: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+    color: tokens.deal,
+  },
+  boardSide: { alignItems: 'flex-end' },
+  sideLine: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 22.1,
+    letterSpacing: -0.18,
+    color: tokens.onDarkStrong,
+    textAlign: 'right',
+  },
+  sideNumber: {
+    fontFamily: tokens.fontNumbers,
+    fontSize: 18,
+    letterSpacing: 0,
+    color: tokens.white,
+  },
+  sideStrong: { fontWeight: '700', color: tokens.white },
+  overNumber: { color: tokens.reward.overDays },
+  fab: {
+    position: 'absolute',
+    right: tokens.space.page,
+    bottom: tokens.space.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.sm,
+    paddingHorizontal: tokens.space.card,
+    minHeight: tokens.size.action,
+    borderRadius: tokens.size.action / 2,
+    backgroundColor: tokens.text,
+    shadowColor: tokens.text,
     shadowOpacity: 0.14,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
@@ -437,64 +953,228 @@ const st = StyleSheet.create({
   },
   fabLabel: {
     fontFamily: tokens.font,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 23.2,
+    letterSpacing: -0.18,
     fontWeight: '700',
-    color: c.white,
+    color: tokens.white,
   },
   pressed: { opacity: 0.8 },
   couponShortcut: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: c.greenLight,
+    gap: tokens.space.md,
+    marginTop: tokens.space.sm,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: tokens.space.md,
+    backgroundColor: tokens.white,
+    borderRadius: tokens.radius.card,
+    minHeight: 68.59,
   },
-  couponTitle: {
-    fontFamily: tokens.font,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '700',
-    color: c.green,
-  },
-  couponSummary: {
-    fontFamily: tokens.font,
-    fontSize: 12,
-    lineHeight: 17,
-    color: c.greenMid,
-  },
-  calendar: {
-    backgroundColor: c.white,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 12,
-    gap: 4,
-  },
-  week: { flexDirection: 'row' },
+  calendar: { gap: tokens.space.xs },
+  week: { flexDirection: 'row', gap: tokens.space.xs },
   weekday: {
     flex: 1,
-    height: 22,
+    height: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  day: { flex: 1, height: 44, gap: 2, alignItems: 'center' },
-  dayCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  weekText: {
+    color: tokens.muted,
+    fontFamily: tokens.font,
+    fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.18,
+    fontWeight: '700',
+  },
+  // 안드로이드에서 overflow:'hidden' 칸의 테두리가 생겼다 사라지면 자식 글자가 모두 잘려 보이지 않습니다.
+  // 그래서 칸은 자르지 않고, 카페인 색 배경도 둥근 모서리를 가진 칸 자신에 칠합니다.
+  day: { flex: 1, height: 50, borderRadius: 12 },
+  dayFilled: { backgroundColor: tokens.white },
+  dayCell: {
+    flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
+    paddingTop: 5,
+    gap: 3,
   },
   dayText: {
     fontFamily: tokens.font,
     fontSize: 13,
-    lineHeight: 19,
-    color: c.text,
-    fontWeight: '500',
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    color: tokens.textSecondary,
+    fontWeight: '700',
   },
-  selected: { backgroundColor: c.green },
-  selectedText: { color: c.white, fontWeight: '700' },
+  dayTotal: {
+    color: tokens.green,
+    fontFamily: tokens.fontNumbers,
+    fontSize: 12,
+    lineHeight: 17.4,
+  },
+  future: { color: tokens.textFaint },
+  selected: { backgroundColor: tokens.ink },
+  caffeineSelected: { borderColor: tokens.ink, borderWidth: 2 },
+  selectedText: { color: tokens.white },
+  selectedTotal: { color: tokens.deal },
+  recordHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.space.sm,
+  },
+  dayHeading: {
+    fontFamily: tokens.fontExtrabold,
+    fontSize: 18,
+    lineHeight: 24.3,
+    letterSpacing: -0.36,
+    color: tokens.text,
+  },
+  daySummary: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  // 구매 한 줄 79.5 (로고 40 · 위아래 여백 약 20), 줄 사이 구분선
+  dayRecord: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.space.sm,
+    minHeight: 79.5,
+    paddingVertical: tokens.space.md,
+  },
+  rowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.border,
+  },
+  recordMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
+  },
+  recordName: {
+    fontFamily: tokens.font,
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+    color: tokens.text,
+  },
+  recordMeta: {
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  recordEnd: { alignItems: 'flex-end', gap: 8 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 3 },
+  recordPrice: {
+    fontFamily: tokens.fontNumbers,
+    fontSize: 20,
+    lineHeight: 22,
+    color: tokens.text,
+    includeFontPadding: false,
+  },
+  priceUnit: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 10,
+    lineHeight: 14.5,
+    letterSpacing: -0.2,
+    color: tokens.text,
+  },
+  reviewButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 22,
+    paddingHorizontal: 7,
+    backgroundColor: tokens.dealSoft,
+    borderRadius: 6,
+  },
+  reviewText: {
+    color: tokens.amberInk,
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 12,
+    lineHeight: 17.4,
+    letterSpacing: -0.12,
+  },
+  legend: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.space.md,
+    marginTop: -tokens.space.xs,
+  },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendText: {
+    fontFamily: tokens.font,
+    fontSize: 12,
+    lineHeight: 16.8,
+    letterSpacing: -0.18,
+    color: tokens.muted,
+  },
+  sample: {
+    width: 12,
+    height: 12,
+    borderRadius: 4,
+    borderColor: tokens.border,
+    borderWidth: 1,
+  },
+  // 코치 리포트 알림 (350x68.6, 가격판 초록 · 모서리 20)
+  coach: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
+    minHeight: 68.59,
+    paddingHorizontal: tokens.space.card,
+    paddingVertical: tokens.space.md,
+    borderRadius: tokens.radius.card,
+    backgroundColor: tokens.board,
+  },
+  coachTitle: {
+    color: tokens.white,
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    fontSize: 15,
+    lineHeight: 21.75,
+    letterSpacing: -0.18,
+  },
+  coachNote: {
+    color: tokens.v2.onBoardSubtle,
+    fontFamily: tokens.font,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+  },
+  coachIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: tokens.onDarkLine,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  intakeRecord: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.sm,
+    minHeight: 49.75,
+  },
+  intakeTime: {
+    color: tokens.muted,
+    fontFamily: tokens.fontNumbers,
+    fontSize: 16,
+    minWidth: 44,
+  },
+  intakeMg: {
+    fontFamily: tokens.fontNumbers,
+    fontSize: 18,
+    color: tokens.text,
+  },
 });

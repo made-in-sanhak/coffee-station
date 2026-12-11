@@ -22,7 +22,7 @@ export default function ParkPreferencesRoute({ navigation, onboarding = false }:
     try {
       if (onboarding && next === null) {
         await usePreferenceStore.getState().savePreferences(null);
-        if (navigation.isFocused()) navigation.replace('Map');
+        if (navigation.isFocused()) navigation.replace('Home');
         return;
       }
       if (!usePersonalStore.getState().hydrated) await usePersonalStore.getState().hydrate();
@@ -35,7 +35,7 @@ export default function ParkPreferencesRoute({ navigation, onboarding = false }:
         throw error;
       }
       if (navigation.isFocused()) {
-        if (onboarding) navigation.replace('Map');
+        if (onboarding) navigation.replace('Home');
         else navigation.goBack();
       }
     } catch {

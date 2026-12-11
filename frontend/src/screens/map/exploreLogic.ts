@@ -1,9 +1,12 @@
-import type { Cafe } from '../../app/domain';
+import type { Cafe, Menu } from '../../app/domain';
+import { sizeChoiceValue } from '../../utils/sizeGroups';
 
 export type CafeSort = 'price' | 'distance' | 'rating';
+// 사이즈 조건: null 은 전체, 문자열은 그 이름 하나, 배열은 묶음에 속한 이름들(utils/sizeGroups). 이름은 그대로 비교합니다.
+export type SizeFilter = string | readonly string[] | null;
 export interface CafeFilters {
   menu: string;
-  size: string | null;
+  size: SizeFilter;
   temperature: string;
   driveThrough?: boolean;
   openOnly?: boolean;
@@ -47,7 +50,7 @@ export function mergeCafeSources(
 export function cheapestMenu(
   cafe: Cafe,
   menu: string,
-  size: string | null,
+  size: SizeFilter,
   temperature: string,
 ) {
   return (cafe.menus ?? [])
@@ -55,7 +58,7 @@ export function cheapestMenu(
       item =>
         item.available !== false &&
         canonicalMenu(item.name) === canonicalMenu(menu) &&
-        (size === null || item.size === size) &&
+        (size === null || (typeof size === 'string' ? item.size === size : size.includes(item.size))) &&
         item.temperature === temperature &&
         Number.isFinite(item.price) &&
         item.price >= 0,
@@ -63,7 +66,7 @@ export function cheapestMenu(
     .sort((a,b) => a.price-b.price || a.id.localeCompare(b.id))[0] ?? null;
 }
 
-export function cafePrice(cafe: Cafe, menu: string, size: string | null, temperature: string): number | null {
+export function cafePrice(cafe: Cafe, menu: string, size: SizeFilter, temperature: string): number | null {
   return cheapestMenu(cafe,menu,size,temperature)?.price ?? null;
 }
 
@@ -125,13 +128,67 @@ export const distanceLabel = (distance?: number) =>
     ? `${(distance / 1000).toFixed(1)}km`
     : `${Math.round(distance)}m`;
 
+// 걷는 속도를 분당 70m(시속 4.2km)로 어림합니다. 거리를 모르면 시간을 적지 않습니다.
+export const walkLabel = (distance?: number) =>
+  distance == null || !Number.isFinite(distance) || distance < 0
+    ? ''
+    : `도보 ${Math.max(1, Math.ceil(distance / 70))}분`;
+
 export const MENU_CHOICES = [
   '아이스 아메리카노',
   '카페라떼',
-  '콜드브루',
   '바닐라라떼',
+  '콜드브루',
   '카푸치노',
   '디카페인 아메리카노',
   '카라멜 마키아또',
   '아인슈페너',
 ];
+
+export const temperatureLabel = (value: string) =>
+  value === 'ICE' ? '아이스' : value === 'HOT' ? '핫' : value;
+
+// 메뉴 옵션은 이름+사이즈+온도로 구분합니다. 이름에 온도가 없으면 앞에 붙여
+// '아메리카노 라지'가 아이스·핫 두 줄로 똑같이 보이지 않게 합니다. 확인되지 않은 온도는 붙이지 않습니다.
+export function optionName(name: string, temperature?: string | null) {
+  const trimmed = name.trim();
+  if (temperature === 'ICE')
+    return /^(아이스|ice)(\s|$)/i.test(trimmed) ? trimmed : '아이스 ' + trimmed;
+  if (temperature === 'HOT')
+    return /^(핫|따뜻한|뜨거운|hot)(\s|$)/i.test(trimmed) ? trimmed : '핫 ' + trimmed;
+  return trimmed;
+}
+
+export const sizeLabel = (value: string) =>
+  value === 'Regular' ? '레귤러' : value === 'Large' ? '라지' : value;
+
+// 서버 비교 응답은 시연 가격 출처를 문장('시연 데이터 …')으로 줍니다. 두 표기를 모두 시연으로 봅니다.
+export const isDemoSource = (source?: string | null) =>
+  source === 'DEMO' || (typeof source === 'string' && source.startsWith('시연'));
+
+// 가격 확인일을 디자인 표기(2026.10.11 · 10.11)로 바꿉니다. 날짜가 아니면 그대로 둡니다.
+export function dottedDate(value: string, withYear = true) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return (withYear ? date.getFullYear() + '.' : '') + month + '.' + day;
+}
+
+// 가격판의 순위와 평균은 한 사이즈 묶음(지도 사이즈 칩과 같은 규칙) 안에서만 비교해요.
+// 묶음을 먼저 정한 뒤 매장마다 그 묶음의 최저가를 다시 찾습니다. 매장 전체 최저가를 먼저 고르면
+// 그 매장의 다른 사이즈 가격이 비교에서 빠지기 때문이에요. 레귤러 묶음이 있으면 레귤러로 비교합니다.
+export function homePriceBoard(cafes: Cafe[], menuName: string, temperature = 'ICE'): { cafe: Cafe; menu: Menu }[] {
+  const options = cafes.flatMap(cafe => (cafe.menus ?? []).filter(item =>
+    cheapestMenu({ ...cafe, menus: [item] }, menuName, null, temperature) !== null));
+  if (!options.length) return [];
+  const groups = new Set(options.map(item => sizeChoiceValue(item.size)));
+  const cheapestOverall = [...options].sort((a, b) => a.price - b.price || a.id.localeCompare(b.id))[0];
+  const group = groups.has('Regular') ? 'Regular' : sizeChoiceValue(cheapestOverall.size);
+  return cafes.flatMap(cafe => {
+    const sizes = [...new Set((cafe.menus ?? []).map(item => item.size)
+      .filter(value => sizeChoiceValue(value) === group))];
+    const menu = sizes.length ? cheapestMenu(cafe, menuName, sizes, temperature) : null;
+    return menu ? [{ cafe, menu }] : [];
+  }).sort((a, b) => a.menu.price - b.menu.price || a.cafe.id.localeCompare(b.cafe.id));
+}

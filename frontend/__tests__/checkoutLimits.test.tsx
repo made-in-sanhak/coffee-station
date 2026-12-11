@@ -108,6 +108,9 @@ test('a failed quote refresh cannot authorize payment using a cached amount', as
     await new Promise<void>(resolve => setTimeout(resolve, 30));
   });
   try {
+  await act(() => tree.root.findAll(
+    n => n.props.testID === 'checkout-consent-details' && typeof n.props.onPress === 'function',
+  )[0].props.onPress());
     const check = (label: string) =>
       tree.root.findAll(
         n => n.props.label === label && typeof n.props.onPress === 'function',
@@ -118,8 +121,7 @@ test('a failed quote refresh cannot authorize payment using a cached amount', as
     });
     const pay = tree.root.findAll(
       n =>
-        typeof n.props.label === 'string' &&
-        n.props.label.startsWith('카카오페이로') &&
+        n.props.testID === 'checkout-pay' &&
         typeof n.props.onPress === 'function',
     )[0];
     expect(pay.props.disabled).toBe(true);
@@ -197,11 +199,13 @@ test('a rejected stale price refreshes the quote and requires both consents agai
   const pay = () =>
     tree.root.findAll(
       n =>
-        typeof n.props.label === 'string' &&
-        n.props.label.startsWith('카카오페이로') &&
+        n.props.testID === 'checkout-pay' &&
         typeof n.props.onPress === 'function',
     )[0];
   try {
+  await act(() => tree.root.findAll(
+    n => n.props.testID === 'checkout-consent-details' && typeof n.props.onPress === 'function',
+  )[0].props.onPress());
     await act(() => agree());
     await act(async () => {
       await pay().props.onPress();
@@ -311,11 +315,13 @@ test('uncertain create responses freeze the original checkout and displayed quot
   const pay = () =>
     tree.root.findAll(
       n =>
-        typeof n.props.label === 'string' &&
-        n.props.label.startsWith('카카오페이로') &&
+        n.props.testID === 'checkout-pay' &&
         typeof n.props.onPress === 'function',
     )[0];
   try {
+  await act(() => tree.root.findAll(
+    n => n.props.testID === 'checkout-consent-details' && typeof n.props.onPress === 'function',
+  )[0].props.onPress());
     await act(() => {
       note().props.onChangeText('얼음 적게');
       button('20분 후').props.onPress();

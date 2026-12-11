@@ -187,7 +187,9 @@ test('실제 서버 모드의 대화는 서버 합계와 답, 제외 사유를 �
     recommendationConditions: { tastes: ['DECAF'] },
   });
   await act(async () => { pressable(tree, '한 잔 더 마셔도 돼?').props.onPress(); });
-  expect(mockSend).toHaveBeenLastCalledWith('한 잔 더 마셔도 돼?');
+  // 지도에서 보고 있던 위치(기본값: 행신)를 함께 보내 근처 메뉴를 고르게 한다.
+  const { center } = jest.requireActual('../map/exploreSession').useExploreSession.getState();
+  expect(mockSend).toHaveBeenLastCalledWith('한 잔 더 마셔도 돼?', { lat: center.latitude, lng: center.longitude });
   expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 250mg, 남은 양은 50mg이에요.', '행신 카페의 아메리카노 Large(185.9mg)은 남은 50mg을 넘어서 뺐어요.', '행신 카페', '185.9mg']));
   // 오늘 250mg + 30.6mg을 부동소수 오차 없이 보여 준다
   expect(texts(tree)).toContain('30.6 → 280.6mg');
@@ -212,6 +214,8 @@ test('실제 서버 모드의 설정은 200/300/400만 고르고 저장 실패 �
   expect([...new Set(options)]).toEqual(['200mg', '300mg', '400mg']);
   expect(radio('400mg').props.accessibilityState).toMatchObject({ checked: true });
   expect(texts(tree)).toEqual(expect.arrayContaining(['밤 10시 ~ 아침 8시', '오후 5시 이후 카페인 음료를 기록하면', '알림은 하루 최대 3번까지만 보내요']));
+  // 스케줄 실행이 필요한 두 알림은 준비 중이라고 알린다.
+  expect(texts(tree).filter(text => text.endsWith(' · 아직 준비 중이에요'))).toHaveLength(2);
 
   mockUpdate.mockResolvedValueOnce({ ...liveSettings, dailyLimitMg: 300 });
   await act(async () => { radio('300mg').props.onPress(); });

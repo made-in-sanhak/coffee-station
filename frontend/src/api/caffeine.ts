@@ -1,9 +1,13 @@
 import { api } from '../app/api';
 import { queryClient } from '../app/queryClient';
 
-// 기록을 바꾸면 이 기록으로 계산하는 화면(구매 캘린더 카페인 보기, 코치 조언)을 다시 불러옵니다.
+// 기록을 바꾸면 이 기록으로 계산하는 화면(구매 캘린더 카페인 보기, 코치 조언·리포트, 알림)만 다시 불러옵니다.
+// useResource 키는 ['coffee-api', baseUrl, account, path, query]라 네 번째 값(경로)으로 고릅니다.
+export const affectsCaffeine = (queryKey: readonly unknown[]) =>
+  queryKey[0] === 'coffee-api' && typeof queryKey[3] === 'string'
+  && (queryKey[3].startsWith('/api/caffeine') || queryKey[3].startsWith('/api/notifications'));
 const refreshCaffeineViews = <T,>(value: T) => {
-  queryClient.invalidateQueries({ queryKey: ['coffee-api'] }).catch(() => undefined);
+  queryClient.invalidateQueries({ predicate: query => affectsCaffeine(query.queryKey) }).catch(() => undefined);
   return value;
 };
 

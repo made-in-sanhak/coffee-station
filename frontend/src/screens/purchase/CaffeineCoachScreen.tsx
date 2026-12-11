@@ -13,6 +13,7 @@ import {
   type CoachAdvice, type CoachMessage, type CoachReply, type CoachSettings as CoachSettingsValue,
 } from '../../api/caffeineCoach';
 import { useResource } from '../../app/api';
+import { useExploreSession } from '../map/exploreSession';
 import { caffeineMonthlyPath, type CaffeineMonth } from '../../api/caffeine';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { env } from '../../utils/env';
@@ -580,7 +581,9 @@ function LiveChat({ navigation, open }: CoachProps) {
     setSending(true);
     setTurns(previous => [...previous, { question }]);
     try {
-      const reply = await sendCoachChat(question);
+      // "한 잔 더" 후보를 근처(도보 15분)에서 고르도록 지도에서 보고 있던 위치를 함께 보냅니다.
+      const { latitude, longitude } = useExploreSession.getState().center;
+      const reply = await sendCoachChat(question, { lat: latitude, lng: longitude });
       setTurns(previous => previous.map((turn, index) => (index === previous.length - 1 ? { ...turn, reply } : turn)));
       advice.reload();
     } catch (error) {
@@ -727,7 +730,11 @@ function LiveSettings({ navigation }: { navigation: CoachNavigation }) {
           <View key={title} style={[s.alertRow, index > 0 && s.alertDivider]}>
             <View style={s.grow}>
               <Text style={s.rowTitle}>{title}</Text>
-              <Text style={s.rowNote}>{index === 1 ? `${clockLabel(settings.lateAlertTime)} 이후 카페인 음료를 기록하면` : description}</Text>
+              <Text style={s.rowNote}>
+                {index === 1 ? `${clockLabel(settings.lateAlertTime)} 이후 카페인 음료를 기록하면` : description}
+                {/* 기록 도우미·주간 리포트는 정해진 시각에 서버가 실행해야 해서 아직 오지 않습니다. */}
+                {index >= 2 ? ' · 아직 준비 중이에요' : ''}
+              </Text>
             </View>
             <Toggle label={title} value={settings[alertKeys[index]]} onChange={enabled => save({ [alertKeys[index]]: enabled })} />
           </View>

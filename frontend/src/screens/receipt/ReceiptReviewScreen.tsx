@@ -50,6 +50,7 @@ export default function ReceiptReviewScreen({
   );
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptDraftToForm(draft));
+  const [confirmedStore, setConfirmedStore] = useState<string | null>(null);
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [editing, setEditing] = useState<'store' | 'date' | number | null>(
     null,
@@ -70,6 +71,8 @@ export default function ReceiptReviewScreen({
     draft.total !== null &&
     draft.total !== amount;
   const needsAmountConfirmation = totalMismatch && confirmedAmount !== amount;
+  // 매장명이 아니라 주소로 찾았거나(address) 이름·주소가 어긋나거나(conflict) 후보가 여러 곳(ambiguous)이면, 매장을 확인받은 뒤 저장합니다(#78).
+  const needsStoreConfirmation = !!draft.storeMatch && !draft.sample && confirmedStore !== form.storeName;
   const updateItem = (key: keyof ReceiptFormItem, value: string) => {
     if (typeof editing !== 'number') return;
     const index = editing;
@@ -93,7 +96,8 @@ export default function ReceiptReviewScreen({
     if (
       (draft.sample && !mockScan) ||
       busyRef.current ||
-      needsAmountConfirmation
+      needsAmountConfirmation ||
+      needsStoreConfirmation
     )
       return;
     if (localPurchaseId && form.items.length !== 1) {
@@ -215,7 +219,7 @@ export default function ReceiptReviewScreen({
                   savedRemote.current ? '기기에 저장 다시 시도' : '저장하기'
                 }
                 disabled={
-                  saving || (!mockScan && !hydrated) || needsAmountConfirmation
+                  saving || (!mockScan && !hydrated) || needsAmountConfirmation || needsStoreConfirmation
                 }
                 loading={saving}
                 onPress={() => save(localOnly || !user)}
@@ -298,13 +302,14 @@ export default function ReceiptReviewScreen({
                     <Text style={st.value}>
                       {item.name || '메뉴를 입력해 주세요'}
                     </Text>
-                    {!mockScan && item.matched && (
+                    {/* 매장 확인 전에는 메뉴 매칭도 확정하지 않습니다(#78). */}
+                    {!mockScan && item.matched && !needsStoreConfirmation && (
                       <Text style={[s.muted, s.green]}>메뉴 매칭됨</Text>
                     )}
-                    {!mockScan && !item.matched && (
+                    {!mockScan && (!item.matched || needsStoreConfirmation) && (
                       <Text style={s.muted}>확인 필요</Text>
                     )}
-                    {item.standardMenuName &&
+                    {!needsStoreConfirmation && item.standardMenuName &&
                       item.standardMenuName !== item.name && (
                         <Text style={s.muted}>{item.standardMenuName}</Text>
                       )}
@@ -338,6 +343,24 @@ export default function ReceiptReviewScreen({
             {formatMoney(amount)}이에요. 빠진 메뉴나 할인이 있는지 확인해
             주세요.
           </Text>
+        )}
+        {draft.storeMatch === 'address' && form.storeName === draft.storeName && (
+          <Text style={s.muted}>주소로 찾은 매장이에요.</Text>
+        )}
+        {draft.storeMatch === 'conflict' && needsStoreConfirmation && (
+          <Text style={s.muted}>영수증의 매장명과 주소가 달라요. 실제 매장명을 확인해 주세요.</Text>
+        )}
+        {draft.storeMatch === 'ambiguous' && needsStoreConfirmation && (
+          <Text style={s.muted}>일치하는 매장이 여러 곳이에요. 실제 매장명을 확인해 주세요.</Text>
+        )}
+        {needsStoreConfirmation && (
+          <Button
+            testID="receipt-confirm-store"
+            label="매장 확인했어요"
+            variant="outline"
+            disabled={!form.storeName.trim()}
+            onPress={() => setConfirmedStore(form.storeName)}
+          />
         )}
         {(!draft.sample || mockScan) && needsAmountConfirmation && (
           <Button
@@ -381,7 +404,7 @@ export default function ReceiptReviewScreen({
             testID="receipt-save-local"
             label="기기에 수동 기록으로 저장"
             variant="outline"
-            disabled={saving || needsAmountConfirmation}
+            disabled={saving || needsAmountConfirmation || needsStoreConfirmation}
             onPress={() => save(true)}
           />
         )}

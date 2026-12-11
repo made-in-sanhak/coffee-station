@@ -101,7 +101,8 @@ async function backup(conn, directory, database, names) {
   }
 }
 async function connect(db) {
-  const { name: database, ...settings } = db;
+  const { name: database, sslCaFile, ...settings } = db;
+  if (sslCaFile) settings.ssl = { ca: await fs.readFile(sslCaFile, 'utf8'), rejectUnauthorized: true, verifyIdentity: true };
   try {
     return await mysql.createConnection({
       ...settings,
@@ -228,6 +229,7 @@ async function prepareDevelopmentDatabase({
     const commerceId = '011_commerce';
     const commerceTables = ['commerce_deals','commerce_orders','commerce_payments','commerce_order_history'];
     const needsCommerce = commerceTables.some(t => !initial.has(t)) || !(await seen(commerceId));
+    const needsOcrBudget = !initial.has('ocr_monthly_budget') || !(await seen('012_ocr_budget'));
     const coachId = '013_caffeine_coach';
     const coachTables = ['caffeine_coach_settings','caffeine_coach_messages','caffeine_reports','notifications','push_tokens'];
     const needsCoach = coachTables.some(t => !initial.has(t)) || !(await seen(coachId));
@@ -249,6 +251,7 @@ async function prepareDevelopmentDatabase({
         needsMeetups ||
         needsPurchases ||
         needsCommerce ||
+        needsOcrBudget ||
         needsCoach ||
         !authReady ||
         needsPrices ||
@@ -291,6 +294,7 @@ async function prepareDevelopmentDatabase({
     await run(meetupId, await file('migrations/009_meetups.sql'), needsMeetups);
     await run(purchaseId, await file('migrations/010_user_purchases.sql'), needsPurchases);
     await run(commerceId, await file('migrations/011_commerce.sql'), needsCommerce);
+    await run('012_ocr_budget', await file('migrations/012_ocr_budget.sql'), needsOcrBudget);
     await run(coachId, await file('migrations/013_caffeine_coach.sql'), needsCoach);
     await run(
       priceId,

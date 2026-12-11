@@ -10,6 +10,39 @@ permissions:
   contents: read
 
 jobs:
+  production-demo:
+    name: Production demo deployment and OCR budget (MySQL)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: production-demo-test-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Empty and initial RDS schemas, seed preservation and two-process OCR budget
+        env:
+          PRODUCTION_DEMO_TEST_PORT: '3306'
+        run: node --test tests/productionDemo.cjs tests/productionDemoMysql.cjs tests/productionDeploymentReviewsMysql.cjs
+
   test:
     runs-on: ubuntu-latest
     services:

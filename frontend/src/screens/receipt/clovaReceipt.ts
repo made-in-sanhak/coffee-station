@@ -167,6 +167,9 @@ export function clovaReceiptDraft(value: unknown): ReceiptDraft {
   ) {
     return {
       storeName: draft.storeName,
+      ...(draft.storeMatch === 'address' || draft.storeMatch === 'conflict' || draft.storeMatch === 'ambiguous'
+        ? { storeMatch: draft.storeMatch }
+        : {}),
       purchasedAt: draft.purchasedAt,
       total: draft.total,
       items: draft.items as ReceiptItem[],

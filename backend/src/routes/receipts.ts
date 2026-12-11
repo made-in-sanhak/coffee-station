@@ -8,8 +8,11 @@ import { ok } from '../common/response';
 import { env } from '../config/env';
 import { parseReceipt } from '../modules/receipts/model';
 import { matchReceiptMenusWithinDeadline } from '../modules/receipts/menuMatching';
+import { requireAuth } from '../middlewares/requireAuth';
+import { assertProductionDemo } from '../config/productionDemo';
+import { reserveOcrAttempts, reserveOcrUser } from '../modules/receipts/ocrBudget';
 
-type Budget = { month: string; limit: number; directory: string };
+type Budget = { month: string; limit: number; directory: string; userId?: string };
 const maxImageBytes = 10 * 1024 * 1024;
 
 async function reserveScan({ month, limit, directory }: Budget) {
@@ -49,9 +52,13 @@ export async function scanReceipt(
   }
 
   // Count attempts before sending so concurrent requests and timeouts cannot bypass the cap.
-  await reserveScan(settings.budget);
+  const production = env.nodeEnv === 'production';
+  if (production) assertProductionDemo('ocr');
+  const release = production ? await reserveOcrUser(settings.budget.userId ?? '') : undefined;
   let result: unknown;
   try {
+    if (production) await reserveOcrAttempts(settings.budget.month, settings.budget.limit, 1);
+    else await reserveScan(settings.budget);
     const response = await send(settings.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-OCR-SECRET': settings.secret },
@@ -64,18 +71,25 @@ export async function scanReceipt(
     });
     if (!response.ok) throw new Error('CLOVA OCR request failed');
     result = await response.json();
-  } catch {
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     throw new AppError(502, '영수증 인식 서비스에 연결하지 못했어요. 직접 입력할 수도 있어요.');
-  }
+  } finally { await release?.(); }
   return parseReceipt(result);
 }
 
 const router = Router();
 const parseImageBody = json({ limit: '14mb' });
 router.post('/scan', (req, res, next) => {
+  if (env.nodeEnv === 'production') {
+    assertProductionDemo('ocr');
+    return requireAuth(req, res, next);
+  }
+  next();
+}, (req, res, next) => {
   const month = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 7);
   const limit = Number(process.env.CLOVA_OCR_CALL_LIMIT);
-  if (env.nodeEnv !== 'development' || env.host !== '127.0.0.1' ||
+  if ((env.nodeEnv !== 'production' && (env.nodeEnv !== 'development' || env.host !== '127.0.0.1')) ||
       process.env.RECEIPT_OCR_ENABLED !== 'true' ||
       process.env.CLOVA_OCR_BUDGET_MONTH !== month || !Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new AppError(503, '사진 인식이 아직 활성화되지 않았어요. 구매 내용을 직접 입력할 수 있어요.');
@@ -97,9 +111,10 @@ router.post('/scan', (req, res, next) => {
     if (error) { next(error); return; }
     void scanReceipt(req.body, {
       url, secret,
-      budget: { month, limit, directory: ocrUsageDirectory() },
+      budget: { month, limit, directory: env.nodeEnv === 'production' ? '' : ocrUsageDirectory(), userId: String(res.locals.auth?.userId ?? '') },
     }).then(draft => matchReceiptMenusWithinDeadline(draft)).then(result => {
-      res.set('Cache-Control', 'no-store').json(ok(result));
+      const { storeAddresses: _storeAddresses, ...publicDraft } = result;
+      res.set('Cache-Control', 'no-store').json(ok(publicDraft));
     }).catch(next);
   });
 });

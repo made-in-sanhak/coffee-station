@@ -132,6 +132,24 @@ test.each([3000, 0])('OCR total %i requires confirmation again only if the saved
   await act(() => tree.unmount());
 });
 
+test.each(['address', 'conflict', 'ambiguous'] as const)('a cafe match flagged as %s requires confirmation before saving', async storeMatch => {
+  const storeName = '컴포즈커피 고양행신점';
+  const { tree, replace } = await render({ ...draft, scanned: true, storeName, storeMatch });
+  const save = () => control(tree, 'receipt-save');
+  try {
+    expect(save().props.disabled).toBe(true);
+    await act(async () => save().props.onPress());
+    expect(usePersonalStore.getState().purchases).toEqual([]);
+    await act(() => control(tree, 'receipt-confirm-store').props.onPress());
+    expect(save().props.disabled).toBe(false);
+    await act(async () => save().props.onPress());
+    expect(usePersonalStore.getState().purchases).toContainEqual(expect.objectContaining({ cafeName: storeName }));
+    expect(replace).toHaveBeenCalledWith('Calendar');
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('an unreadable OCR total does not require confirmation', async () => {
   const { tree } = await render({ ...draft, scanned: true, total: null });
   expect(control(tree, 'receipt-confirm-total')).toBeUndefined();

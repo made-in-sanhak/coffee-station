@@ -51,6 +51,10 @@ export function parseReceipt(value: unknown) {
   }
 
   const store = object(result.storeInfo);
+  const storeAddresses = [...new Set(list(store.addresses).flatMap(value => {
+    const address = object(value);
+    return [field(address), field({ text: address.text })].filter(Boolean);
+  }))];
   const name = field(store.name);
   const branch = field(store.subName);
   const normalize = (text: string) =>
@@ -87,8 +91,11 @@ export function parseReceipt(value: unknown) {
       }];
     }),
   );
-  if (!storeName && !purchasedAt && total === null && !items.length) {
+  if (!storeName && !storeAddresses.length && !purchasedAt && total === null && !items.length) {
     throw new AppError(422, '영수증에서 구매 정보를 찾지 못했어요. 다시 촬영해 주세요.');
   }
-  return { storeName, purchasedAt, total, items, scanned: true, verified: false };
+  return {
+    storeName, purchasedAt, total, items, scanned: true, verified: false,
+    ...(storeAddresses.length ? { storeAddresses } : {}),
+  };
 }

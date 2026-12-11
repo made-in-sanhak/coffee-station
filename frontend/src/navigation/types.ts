@@ -49,7 +49,8 @@ export type RootStackParamList = {
     quantity: number;
   };
   Compare: { menu?: string; size?: string; temperature?: 'HOT' | 'ICE' } | undefined;
-  Recommend: { emptyResult?: true } | undefined;
+  // tastes: 다른 화면(예: 카페인 코치의 디카페인 버튼)에서 미리 고른 취향 조건
+  Recommend: { emptyResult?: true; tastes?: Array<'디카페인'> } | undefined;
   RecommendationResult: { request: RecommendationRequest; proposalId?: string };
   Community:
     | { tab?: 'reviews' | 'meetups'; cafeId?: string; cafeName?: string }

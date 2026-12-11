@@ -195,7 +195,8 @@ test('실제 서버 모드의 대화는 서버 합계와 답, 제외 사유를 �
   expect(texts(tree)).toContain('30.6 → 280.6mg');
   expect(mockReload).toHaveBeenCalled();
   act(() => pressable(tree, '근처 디카페인 카페').props.onPress());
-  expect(navigation.navigate).toHaveBeenLastCalledWith('Recommend');
+  // 서버가 준 DECAF 조건을 추천 화면의 '디카페인' 선택으로 넘긴다.
+  expect(navigation.navigate).toHaveBeenLastCalledWith('Recommend', { tastes: ['디카페인'] });
 
   mockSend.mockRejectedValueOnce(new Error('잠시 후 다시 시도해 주세요.'));
   act(() => tree.root.findByType(TextInput).props.onChangeText('이번 주 어땠어?'));

@@ -644,7 +644,10 @@ function LiveChat({ navigation, open }: CoachProps) {
           ))}
           <View style={s.chatChips}>
             {last?.recommendationConditions && (
-              <CoachChip label="근처 디카페인 카페" onPress={() => navigation.navigate('Recommend')} />
+              // 서버가 준 DECAF 조건을 추천 화면의 '디카페인' 선택으로 넘겨, 디카페인이 고른 상태로 열리게 합니다.
+              <CoachChip label="근처 디카페인 카페" onPress={() => navigation.navigate('Recommend', {
+                tastes: last.recommendationConditions?.tastes.includes('DECAF') ? ['디카페인'] : [],
+              })} />
             )}
             {quickQuestions.map(question => <CoachChip key={question} label={question} onPress={() => send(question)} />)}
           </View>

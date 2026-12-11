@@ -189,6 +189,28 @@ test(
       const [[{ bobCount }]] = await pool.query('SELECT COUNT(*) AS bobCount FROM notifications WHERE user_id = ?', [bob.id]);
       assert.equal(Number(bobCount), 3);
 
+      // 리뷰 P1: 연결 풀(10개)보다 많은 12명이 동시에 기록해도, 트랜잭션 연결을 돌려준 뒤 코치가 판단하므로 모두 응답합니다.
+      const crowd = [];
+      for (let i = 0; i < 12; i++) {
+        const u = await userStore.upsertKakaoUser({ kakaoId: 'crowd-' + i + '-' + randomBytes(3).toString('hex'), nickname: 'crowd' + i, profileImageUrl: null });
+        const r = newRefreshToken(), sessionId = randomUUID();
+        await userStore.saveRefreshToken(u.id, r.hash, r.expiresAt, sessionId);
+        crowd.push({ id: u.id, token: signAccessToken({ userId: u.id, role: u.role, sessionId }) });
+      }
+      const started = Date.now();
+      const saves = Promise.all(crowd.map(user => call('/intakes/batch', 'POST', { idempotencyKey: 'crowd-' + randomUUID(),
+        items: [{ source: 'manual', menuName: '아메리카노', quantity: 1, consumedAt: new Date().toISOString(), labelCaffeineMg: 350 }] }, user)));
+      const crowdResults = await Promise.race([saves, new Promise((_, reject) => setTimeout(() => reject(new Error('동시 저장이 15초 안에 끝나지 않음')), 15_000))]);
+      assert.deepEqual(crowdResults.map(r => r.status), Array(12).fill(200));
+      assert.ok(Date.now() - started < 15_000);
+      // 각자 350/400mg(87%)이라 기준 알림이 하나씩 만들어집니다(방해 금지 시간이면 0개).
+      const [[{ crowdAlerts }]] = await pool.query(
+        `SELECT COUNT(*) AS crowdAlerts FROM notifications WHERE type = 'CAFFEINE_LIMIT' AND user_id IN (${crowd.map(() => '?').join(',')})`,
+        crowd.map(user => user.id));
+      const kstMinutes = (new Date(Date.now() + 9 * 3600_000).getUTCHours()) * 60 + new Date().getUTCMinutes();
+      const quiet = kstMinutes >= 22 * 60 || kstMinutes < 8 * 60;
+      assert.equal(Number(crowdAlerts), quiet ? 0 : 12);
+
       // DB 제약: 기준은 200/300/400만, 발화자는 USER/COACH만, 리포트 기간은 사용자별로 하나
       await assert.rejects(pool.query('UPDATE caffeine_coach_settings SET daily_limit_mg = 250 WHERE user_id = ?', [alice.id]));
       await assert.rejects(pool.query("INSERT INTO caffeine_coach_messages (user_id, role, content) VALUES (?, 'BOT', 'x')", [alice.id]));

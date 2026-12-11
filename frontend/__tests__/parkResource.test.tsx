@@ -26,9 +26,11 @@ async function open(gcTime = 0) {
 }
 beforeEach(() => {
   requests.length = 0; enabled = true;
+  // 서버 주소를 먼저 되돌립니다. 앞 테스트가 다른 주소로 바꿔 둔 상태에서 세션을 먼저 만들면,
+  // 주소를 되돌리는 순간이 '서버 변경'이 되어 방금 만든 세션이 로그아웃됩니다.
+  useConfigStore.setState({ backendUrl: '', hydrated: true });
   useAuthStore.getState().setSession({ accessToken: 'service-token', refreshToken: 'service-refresh',
     user: { id: 42, nickname: '회원', profileImageUrl: null } });
-  useConfigStore.setState({ backendUrl: '', hydrated: true });
   globalThis.fetch = jest.fn(async (url: string | URL | Request) => {
     requests.push(String(url));
     return { ok: true, json: async () => ({ success: true, data: ['actual-service-response'], message: null }) } as Response;
@@ -62,40 +64,40 @@ test('emulator address can replace a saved USB server override', async () => {
   expect(result!.data).toEqual(['actual-service-response']);
 });
 
-test('switching servers keeps cached responses separate for the same account', async () => {
-  const emulatorUrl = 'http://10.0.2.2:8080';
+test('switching servers ends the real session so the old token never reaches the new server', async () => {
   const usbUrl = 'http://127.0.0.1:8080';
-  const sessionRevision = useAuthStore.getState().sessionRevision;
-  let resolveUsbResponse!: (response: Response) => void;
-  const usbResponse = new Promise<Response>(resolve => { resolveUsbResponse = resolve; });
+  const authorization = (call: unknown[]) => new Headers((call[1] as RequestInit).headers).get('Authorization');
 
   notifyManager.setScheduler(callback => Promise.resolve().then(callback));
   try {
-    const client = await open(Infinity);
+    await open(Infinity);
     expect(result.data).toEqual(['actual-service-response']);
-
     const fetch = jest.mocked(globalThis.fetch);
-    fetch.mockReturnValueOnce(usbResponse);
-    await act(async () => { await useConfigStore.getState().setBackendUrl(usbUrl); });
-    expect(fetch).toHaveBeenNthCalledWith(2, `${usbUrl}/api/cafes`, expect.anything());
-    expect(result.loading).toBe(true);
-    expect(result.data).toBeUndefined();
+    expect(authorization(fetch.mock.calls[0])).toBe('Bearer service-token');
 
-    await act(async () => {
-      resolveUsbResponse({
-        ok: true,
-        json: async () => ({ success: true, data: ['usb-service-response'], message: null }),
-      } as Response);
-    });
-    expect(result.data).toEqual(['usb-service-response']);
-    expect(client.getQueryData(['coffee-api', emulatorUrl, '42', '/api/cafes', {}]))
-      .toEqual(['actual-service-response']);
-    expect(client.getQueryData(['coffee-api', usbUrl, '42', '/api/cafes', {}]))
-      .toEqual(['usb-service-response']);
-    expect(useAuthStore.getState()).toMatchObject({ accessToken: 'service-token', sessionRevision });
+    await act(async () => { await useConfigStore.getState().setBackendUrl(usbUrl); });
+    await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 20)); });
+    // 이전 서버(에뮬레이터 주소)가 발급한 세션은 새 주소로 넘어가지 않습니다.
+    expect(useAuthStore.getState()).toMatchObject({ accessToken: null, refreshToken: null, user: null });
+    const usbCalls = fetch.mock.calls.filter(([url]) => String(url).startsWith(usbUrl));
+    expect(usbCalls.length).toBeGreaterThan(0);
+    for (const call of usbCalls) expect(authorization(call)).toBeNull();
+    expect(result.data).toEqual(['actual-service-response']);
   } finally {
     notifyManager.setScheduler(defaultScheduler);
   }
+});
+
+test('re-saving the same server address keeps the session', async () => {
+  await useConfigStore.getState().setBackendUrl('http://10.0.2.2:8080');
+  expect(useAuthStore.getState().accessToken).toBe('service-token');
+});
+
+test('switching servers keeps a screen-preview session, which never sends its token', async () => {
+  useAuthStore.getState().setSession({ accessToken: 'mock-access', refreshToken: 'mock-refresh',
+    user: { id: 1, nickname: '미리보기', profileImageUrl: null } });
+  await useConfigStore.getState().setBackendUrl('http://127.0.0.1:8080');
+  expect(useAuthStore.getState().accessToken).toBe('mock-access');
 });
 
 test('switching servers clears comparison fallback cafes and keeps map location', async () => {

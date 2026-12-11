@@ -4,12 +4,14 @@ import { apiFetch, getApiBaseUrl } from '../../api/client';
 import { Button, Card, Field, Screen, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
-import { useConfigStore } from '../../store/configStore';
+import { normalizeBackendUrl, useConfigStore } from '../../store/configStore';
+import { resolveApiBaseUrl } from '../../config/buildEnvironment';
 import { useSessionStore } from '../../store/sessionStore';
 import { CODE128_LICENSE } from '../coupon/barcode';
 
 function DevelopmentServerSettings() {
   const currentUrl = useConfigStore(getApiBaseUrl);
+  const signedIn = useSessionStore(state => state.user !== null);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -22,6 +24,18 @@ function DevelopmentServerSettings() {
     setSaving(true);
     setError(null);
     try {
+      // 주소가 바뀌면 로그인을 끝냅니다. 주소를 바꾸기 전에 이전 서버에서 refresh 토큰을 폐기하고(실패해도 진행),
+      // 기기의 세션을 지운 뒤 새 주소를 저장합니다. authStore도 주소 변경을 보고 남은 세션을 지웁니다.
+      const next = resolveApiBaseUrl(true, normalizeBackendUrl(url));
+      const { refreshToken } = useSessionStore.getState();
+      if (refreshToken && next !== getApiBaseUrl()) {
+        await apiFetch('/api/auth/logout', {
+          method: 'POST',
+          authentication: 'none',
+          body: JSON.stringify({ refreshToken }),
+        }).catch(() => undefined);
+        await useSessionStore.getState().logout();
+      }
       await useConfigStore.getState().setBackendUrl(url);
       setDraft(null);
     } catch (reason) {
@@ -45,6 +59,11 @@ function DevelopmentServerSettings() {
       <Text style={styles.serverHint}>
         USB로 연결한 폰은 PC에서 adb reverse tcp:8080 tcp:8080 실행 후 USB 주소를 선택하세요.
       </Text>
+      {signedIn ? (
+        <Text style={styles.serverHint}>
+          주소를 바꾸면 로그아웃돼요. 새 서버에서 다시 로그인해 주세요.
+        </Text>
+      ) : null}
       <Button
         label="에뮬레이터 10.0.2.2:8080"
         variant="outline"

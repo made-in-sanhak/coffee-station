@@ -1,5 +1,8 @@
 import { AppError } from '../../common/AppError';
 
+// 앱의 이동 시간 칩(도보 5·10분, 차로 10분)을 넉넉히 덮는 상한입니다. 정수 분만 받습니다.
+export const MAX_TRAVEL_MINUTES = 60;
+
 export interface ProductConditions {
   maxPrice: number | null;
   purpose: 'DRIVE_THRU' | null;
@@ -34,7 +37,8 @@ export function productConditions(value: unknown): ProductConditions {
     ...(v.lat === undefined ? {} : {lat: v.lat as number, lng: v.lng as number}) };
   if (v.travelMode !== undefined || v.travelMinutes !== undefined) {
     if (conditions.lat === undefined || (v.travelMode !== 'walk' && v.travelMode !== 'drive')
-      || typeof v.travelMinutes !== 'number' || !Number.isFinite(v.travelMinutes) || v.travelMinutes <= 0) return fail();
+      || typeof v.travelMinutes !== 'number' || !Number.isSafeInteger(v.travelMinutes)
+      || v.travelMinutes < 1 || v.travelMinutes > MAX_TRAVEL_MINUTES) return fail();
     conditions.travelMode = v.travelMode;
     conditions.travelMinutes = v.travelMinutes;
   }

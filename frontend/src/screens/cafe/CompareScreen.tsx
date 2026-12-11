@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronDown, Flame, Info, SlidersHorizontal, Snowflake } from 'lucide-react-native';
 import type { ComparisonItem } from '../../app/domain';
-import { Empty, Notice, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
+import { Button, Empty, Notice, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { ChoiceSegment, RankedPriceRow, StatsBoard, fonts } from '../../components/map/ExploreParts';
 import { storeBrand } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -186,7 +186,13 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
         <Info size={16} color={tokens.v2.muted} strokeWidth={2} />
         <Text style={[fonts.p400, styles.sourceText]}>{sourceNote}</Text>
       </View>
-      {result.error && !items.length ? <Notice>{result.error}</Notice> : null}
+      {result.error ? (
+        <View style={styles.failure} accessibilityLiveRegion="polite">
+          {/* 실패를 숨기지 않습니다. 지도에서 받은 가격이 보이더라도 서버 비교가 빠졌음을 알리고 다시 묻게 합니다. */}
+          <Notice>{items.length ? `${result.error} 지금은 지도에서 받은 가격으로 보여 드려요.` : result.error}</Notice>
+          <Button label="다시 불러오기" variant="outline" onPress={result.reload} />
+        </View>
+      ) : null}
       <Modal visible={chooser !== null} transparent animationType="slide" onRequestClose={closeChooser}>
         <Pressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
         <View style={styles.sheet} accessibilityViewIsModal>
@@ -238,6 +244,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
 
 const styles = StyleSheet.create({
   content: { paddingTop: 0, gap: 0 },
+  failure: { gap: 8, marginTop: 12 },
   heading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 16 },
   headingInfo: { flex: 1, gap: 6 },
   menuName: { fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55, color: tokens.ink },

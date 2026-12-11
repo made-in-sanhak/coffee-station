@@ -1,4 +1,5 @@
-import type { Cafe } from '../../app/domain';
+import type { Cafe, Menu } from '../../app/domain';
+import { sizeChoiceValue } from '../../utils/sizeGroups';
 
 export type CafeSort = 'price' | 'distance' | 'rating';
 // 사이즈 조건: null 은 전체, 문자열은 그 이름 하나, 배열은 묶음에 속한 이름들(utils/sizeGroups). 이름은 그대로 비교합니다.
@@ -172,4 +173,22 @@ export function dottedDate(value: string, withYear = true) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return (withYear ? date.getFullYear() + '.' : '') + month + '.' + day;
+}
+
+// 가격판의 순위와 평균은 한 사이즈 묶음(지도 사이즈 칩과 같은 규칙) 안에서만 비교해요.
+// 묶음을 먼저 정한 뒤 매장마다 그 묶음의 최저가를 다시 찾습니다. 매장 전체 최저가를 먼저 고르면
+// 그 매장의 다른 사이즈 가격이 비교에서 빠지기 때문이에요. 레귤러 묶음이 있으면 레귤러로 비교합니다.
+export function homePriceBoard(cafes: Cafe[], menuName: string, temperature = 'ICE'): { cafe: Cafe; menu: Menu }[] {
+  const options = cafes.flatMap(cafe => (cafe.menus ?? []).filter(item =>
+    cheapestMenu({ ...cafe, menus: [item] }, menuName, null, temperature) !== null));
+  if (!options.length) return [];
+  const groups = new Set(options.map(item => sizeChoiceValue(item.size)));
+  const cheapestOverall = [...options].sort((a, b) => a.price - b.price || a.id.localeCompare(b.id))[0];
+  const group = groups.has('Regular') ? 'Regular' : sizeChoiceValue(cheapestOverall.size);
+  return cafes.flatMap(cafe => {
+    const sizes = [...new Set((cafe.menus ?? []).map(item => item.size)
+      .filter(value => sizeChoiceValue(value) === group))];
+    const menu = sizes.length ? cheapestMenu(cafe, menuName, sizes, temperature) : null;
+    return menu ? [{ cafe, menu }] : [];
+  }).sort((a, b) => a.menu.price - b.menu.price || a.cafe.id.localeCompare(b.cafe.id));
 }

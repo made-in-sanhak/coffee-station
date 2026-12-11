@@ -46,6 +46,17 @@ test('a blank time uses the draft’s Korean time and preserves the selected dat
   expect(() => toCaffeineInput({ ...input, time: '25:00' })).toThrow();
 });
 
+test('자연어 초안에 날짜가 없으면 보고 있는 기록 날짜를 쓰고, 서버가 준 날짜는 그대로 둔다', () => {
+  const now = new Date('2026-12-09T03:00:00Z');
+  const undated = makeCaffeineDraft({ source: 'naturalLanguage', menuName: '아메리카노', quantity: 1 }, now, '2026-12-08');
+  expect(undated.date).toBe('2026-12-08');
+  expect(toCaffeineInput(undated).consumedAt).toBe('2026-12-08T12:00:00+09:00');
+  const dated = makeCaffeineDraft(
+    { source: 'naturalLanguage', menuName: '아메리카노', quantity: 1, consumedAt: '2026-12-07T09:30:00+09:00' }, now, '2026-12-08');
+  expect(dated.date).toBe('2026-12-07');
+  expect(makeCaffeineDraft({ menuName: '라떼' }, now).date).toBe('2026-12-09');
+});
+
 test('locks the draft and retries the exact batch after a save response is lost', async () => {
   useSessionStore.setState({
     user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },

@@ -148,6 +148,10 @@ export default function RecommendScreen({
         : name === 'purposes' ? [value] : [...previous[name], value],
     }));
   };
+  const { budget, travel, ...criteria } = request;
+  const effectiveTravel = travel === null
+    ? { ...defaultTravel, travelMinutes: 0 }
+    : travel ?? defaultTravel;
   const submit = async () => {
     if (submitting.current || recording.current) return;
 
@@ -165,12 +169,10 @@ export default function RecommendScreen({
     }
 
     try {
-      const { budget, travel, ...criteria } = request;
-
       const normalizedRequest = makeRecommendationRequest({
         ...criteria,
         budget: budget ?? null,
-        ...(travel === null ? { ...defaultTravel, travelMinutes: 0 } : travel ?? defaultTravel),
+        ...effectiveTravel,
         ...location,
       });
 
@@ -261,7 +263,7 @@ export default function RecommendScreen({
         </View>
         <RecommendationSummary input={{
           budget: request.budget ?? null, purposes: request.purposes, tastes: request.tastes,
-          ...(request.travel ?? defaultTravel),
+          ...effectiveTravel,
         }} />
       </View>
       {proposal?.status === 'NEEDS_CLARIFICATION' && (

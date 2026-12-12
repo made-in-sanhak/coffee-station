@@ -15,7 +15,7 @@ const { space, radius } = tokens;
 
 export default function LoginScreen({ navigation, route }: RootStackScreenProps<'Login'>) {
   function handleKakaoLogin() {
-    if (!env.kakaoRestApiKey) {
+    if (env.useMockApi && !env.kakaoRestApiKey) {
       Alert.alert('카카오 로그인 연결 오류', '카카오 로그인을 시작할 수 없습니다.');
       return;
     }

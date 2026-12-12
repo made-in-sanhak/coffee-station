@@ -59,7 +59,7 @@ export default function OwnerLoginScreen({
     } finally { setBusy(false); }
   };
   const startKakao = () => {
-    if (!env.kakaoRestApiKey) {
+    if (env.useMockApi && !env.kakaoRestApiKey) {
       Alert.alert('카카오 로그인 연결 오류', '카카오 로그인을 시작할 수 없습니다.');
       return;
     }

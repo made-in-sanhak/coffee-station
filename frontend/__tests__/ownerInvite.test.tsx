@@ -20,6 +20,7 @@ import OwnerInviteScreen from '../src/screens/owner/invite/OwnerInviteScreen';
 import OwnerStoreConfirmScreen from '../src/screens/owner/invite/OwnerStoreConfirmScreen';
 import OwnerLoginScreen from '../src/screens/owner/invite/OwnerLoginScreen';
 import LoginScreen from '../src/screens/auth/LoginScreen';
+import { env } from '../src/utils/env';
 
 const mockVerify = jest.fn();
 const mockAccept = jest.fn();
@@ -70,6 +71,8 @@ const hasJoinedText = (tree: Renderer.ReactTestRenderer, text: string) =>
   tree.root.findAllByType(Text).some(node => textOf(node) === text);
 
 beforeEach(() => {
+  env.useMockApi = true;
+  env.kakaoRestApiKey = 'test-key';
   mockVerify.mockReset();
   mockAccept.mockReset();
   mockStatus.mockReset().mockResolvedValue({ linked: false, cafe: null, menuCount: 0 });
@@ -255,5 +258,31 @@ test('login links to the owner login, which returns to the invite screen after k
   });
   await act(() => pressable(tree, 'owner-login-user').props.onPress());
   expect(navigation.goBack).toHaveBeenCalled();
+  await act(() => tree.unmount());
+});
+
+test('user and owner can start server Kakao login without a bundled key', async () => {
+  env.useMockApi = false;
+  env.kakaoRestApiKey = '';
+  const navigation = nav();
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<LoginScreen {...({ navigation, route: route('Login', undefined) } as any)} />);
+  });
+  const kakaoButton = tree.root.findAll(node =>
+    typeof node.props.onPress === 'function' &&
+    node.findAllByType(Text).some(label => label.props.children === '카카오로 시작하기'),
+  )[0];
+  await act(() => kakaoButton.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('KakaoLogin');
+  await act(() => tree.unmount());
+
+  await act(() => {
+    tree = Renderer.create(<OwnerLoginScreen {...({ navigation, route: route('OwnerLogin', undefined) } as any)} />);
+  });
+  await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+  expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+    returnTo: { name: 'OwnerInvite', params: undefined },
+  });
   await act(() => tree.unmount());
 });

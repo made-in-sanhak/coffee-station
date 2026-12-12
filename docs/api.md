@@ -18,6 +18,16 @@
 
 표준 메뉴가 하나로 확인된 품목에 `matchedMenuId`(`menus.menu_id` 문자열)와 `standardMenuName`을 추가한다. 원래 OCR 이름은 `menuName`으로 유지한다. 가격 옵션이 여러 개여도 메뉴 ID가 하나라면 메뉴는 매칭되며, 이 값은 개별 가격 옵션이나 영수증 인증을 의미하지 않는다. 매장 조회가 실패하거나 전체 조회 제한인 1.5초를 넘기면 OCR 결과를 반환한다. 이미 매장을 찾았고 메뉴 조회만 실패하거나 제한 시간을 넘겼다면 매장 결과는 유지하고 품목은 미매칭 상태로 반환한다.
 
+## 영수증 인증과 쿠폰 (`/api/coupons`)
+
+규칙: 서버 OCR로 읽은 영수증을 저장하면 인증 도장 1개, 3개마다 1,000원 쿠폰 1장(발급일부터 30일째 날 23:59:59 KST까지). 같은 영수증은 계정과 관계없이 한 번만 인증된다. 결제 후 30일이 지났거나 매장·결제 일시·합계를 읽지 못한 영수증은 인증하지 않는다. 타임딜 주문 결제에는 아직 쿠폰을 적용하지 않는다(`couponId`는 400).
+
+- `POST /api/receipts/scan` 응답에 다음 중 하나가 더해진다. 로그인한 사용자이고 인증할 수 있으면 `id`(영수증 UUID, 24시간 유효), 아니면 `verificationNote`(인증할 수 없는 이유). 인증 판단은 사용자가 고치기 전의 OCR 값으로 한다.
+- `POST /api/purchases/batch`: 항목이 `source: "ocr"`, `receiptId: <id>`이면 같은 트랜잭션에서 영수증을 인증하고 필요하면 쿠폰을 발급한다. 한 요청에는 영수증 한 장만 담는다. 같은 영수증의 두 번째 인증은 409, 만료되거나 다른 사람의 `receiptId`는 409/404. 같은 `idempotencyKey` 재시도는 인증·발급 없이 저장 결과만 돌려준다. 응답과 `GET /api/purchases`의 `verified`는 인증된 영수증으로 저장한 기록만 `true`다.
+- `GET /api/users/me/statistics` → `{ reviewCount, stamps, receiptReward: { total, progress, target: 3 } }`.
+- `GET /api/coupons?status=ACTIVE|USED|EXPIRED`(USER) → `Coupon[]`: `id, title, type(FIXED), value, minSpend, expiresAt, status, code(14자리 바코드), issuedAt, usedAt?, cafeId?, cafeName?`. 만료는 조회 시 `expiresAt`으로 계산한다.
+- `POST /api/coupons/{couponId}/use`(USER) `{ cafeId? }` → 사용 처리된 `Coupon`. 매장 직원이 확인한 뒤 앱에서 누른다. 이미 사용 409, 만료 409, 다른 사람의 쿠폰 404.
+
 ## 매장 (`/api/cafes`)
 
 매장 API는 `backend/src/modules/cafes/router.ts` 한 곳에서만 정의한다. 리뷰 요약(`/:cafeId/review-summary`)만 `modules/reviewSummaries/router.ts`에 있다. 같은 접두사에 라우터를 새로 붙이지 않는다.

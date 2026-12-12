@@ -233,6 +233,8 @@ async function prepareDevelopmentDatabase({
     const coachId = '013_caffeine_coach';
     const coachTables = ['caffeine_coach_settings','caffeine_coach_messages','caffeine_reports','notifications','push_tokens'];
     const needsCoach = coachTables.some(t => !initial.has(t)) || !(await seen(coachId));
+    const couponsId = '014_receipt_coupons';
+    const needsCoupons = ['receipts','coupons'].some(t => !initial.has(t)) || !(await seen(couponsId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
@@ -253,6 +255,7 @@ async function prepareDevelopmentDatabase({
         needsCommerce ||
         needsOcrBudget ||
         needsCoach ||
+        needsCoupons ||
         !authReady ||
         needsPrices ||
         needsCaffeineOptions ||
@@ -296,6 +299,7 @@ async function prepareDevelopmentDatabase({
     await run(commerceId, await file('migrations/011_commerce.sql'), needsCommerce);
     await run('012_ocr_budget', await file('migrations/012_ocr_budget.sql'), needsOcrBudget);
     await run(coachId, await file('migrations/013_caffeine_coach.sql'), needsCoach);
+    await run(couponsId, await file('migrations/014_receipt_coupons.sql'), needsCoupons);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

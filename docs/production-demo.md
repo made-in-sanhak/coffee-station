@@ -61,7 +61,7 @@ npm run db:production -- \
 2. `006_community_schema.sql`.
 3. `migrateAuth(connection)`로 `005_unified_auth` 실행. SQL만 실행하지 않는다.
 4. `007_caffeine_intakes` → `008_menu_option_caffeine` → `010_owner_option_caffeine` → `001_recommendation_quota`.
-5. `007_owner_invites` → `008_owner_management` → `009_meetups` → `010_user_purchases` → `011_commerce` → `012_ocr_budget` → `013_caffeine_coach`(카페인 코치 설정·대화·리포트·알림·푸시 토큰 테이블 추가, 기존 테이블 변경 없음).
+5. `007_owner_invites` → `008_owner_management` → `009_meetups` → `010_user_purchases` → `011_commerce` → `012_ocr_budget` → `013_caffeine_coach`(카페인 코치 설정·대화·리포트·알림·푸시 토큰 테이블 추가, 기존 테이블 변경 없음) → `014_receipt_coupons`(영수증 인증·쿠폰 테이블 추가, 기존 테이블 변경 없음).
 6. 요청한 경우 행신 메뉴·가격/좌표/주소 갱신 후 `haengsin_caffeine.sql` 적용.
 
 `004_service_auth`, 생성 가상 리뷰와 리뷰 import는 실행하지 않는다. 실제 사용자/시연 계정이나 점주를 자동 생성하지 않는다.

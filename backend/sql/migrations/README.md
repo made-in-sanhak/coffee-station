@@ -71,3 +71,12 @@ API 계약과 범위는 docs/screen-flows-purchases.md를 참조한다.
 013_caffeine_coach.sql은 (develop의 012_ocr_budget과 번호가 겹치지 않도록 013을 쓴다) 카페인 코치 설정, 코치 대화, 주간·월간 리포트, 알림(중복 방지 키 포함), 푸시 토큰 테이블을 추가한다. 정의는 docs/erd/coffee_station_erd.sql을 따르며 기존 섭취 기록(caffeine_intakes)은 변경하지 않는다.
 로컬 개발 시 기존 DB 백업 후 자동 적용한다. 운영에서는 API 배포 전 승인된 migration 절차로 적용한다.
 설정 행이 없는 사용자는 서버 기본값(400mg, 방해 금지 22:00~08:00, 하루 최대 알림 3회)으로 동작한다. API는 docs/api.md의 카페인 코치 절을 참조한다.
+
+## 영수증 인증과 쿠폰 (014)
+
+`014_receipt_coupons.sql`은 영수증 인증(`receipts`)과 쿠폰(`coupons`) 테이블을 추가한다. 정의는 `docs/erd/coffee_station_erd.sql`을 따르고 기존 테이블은 변경하지 않는다. 구매 기록과는 `(user_id, request_key)`로 연결한다.
+
+- 영수증 OCR 직후 서버가 읽은 매장·결제 일시·합계·승인번호로 `dedupe_hash`를 만들어 `PENDING` 행을 남긴다. 사용자가 고친 값은 인증 판단에 쓰지 않는다.
+- 구매 기록 저장 트랜잭션에서 `CONFIRMED`로 바꾸며 `confirmed_hash` UNIQUE로 같은 영수증의 두 번째 인증(다른 계정 포함)을 막는다. ERD의 NULL 허용 UNIQUE 대신 이 열을 쓴다.
+- 인증 3장째마다 `issue_key=RECEIPT:{user_id}:{n}` UNIQUE로 1,000원 쿠폰을 한 번만 발급한다. 만료는 스케줄 작업 없이 조회할 때 `valid_until`로 계산한다.
+- 로컬 준비 manifest와 운영 적용 순서(`production-db.cjs`)에 등록했다.

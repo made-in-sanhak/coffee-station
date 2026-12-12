@@ -110,6 +110,7 @@ export interface ReceiptDraft {
   scanned?: true;
   sample?: true;
   id?: Id;
+  verificationNote?: string;
   imageUri?: string;
   storeName: string;
   storeMatch?: 'address' | 'conflict' | 'ambiguous';

@@ -175,6 +175,9 @@ export function clovaReceiptDraft(value: unknown): ReceiptDraft {
       items: draft.items as ReceiptItem[],
       scanned: true,
       verified: false,
+      // 서버가 인증할 수 있는 영수증이면 id를, 아니면 그 이유를 줘요.
+      ...(typeof draft.id === 'string' && /^[0-9a-f-]{36}$/.test(draft.id) ? { id: draft.id } : {}),
+      ...(typeof draft.verificationNote === 'string' ? { verificationNote: draft.verificationNote } : {}),
     };
   }
   const words = readWords(value);

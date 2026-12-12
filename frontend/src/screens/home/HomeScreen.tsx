@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
 import { mockRewardsCoupons, mockVerifiedProgress } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
-import type { Cafe } from '../../app/domain';
+import type { Cafe, Coupon } from '../../app/domain';
 import { Board, BoardDigits, Screen, V2StoreLogo, formatMoney, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
@@ -11,7 +11,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import TimeDealPromotion from '../events/TimeDealPromotion';
 import { distanceLabel, homePriceBoard } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
-import { couponStatus, receiptCouponProgress, type ReceiptRewardStatistics } from '../purchase/purchaseMath';
+import { couponStatus, RECEIPT_COUPON_VALUE, receiptCouponProgress, type ReceiptRewardStatistics } from '../purchase/purchaseMath';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 
 const { space, radius } = tokens;
@@ -32,10 +32,12 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
-  // TODO(백엔드 협의) 홈 쿠폰 보유 수와 영수증 쿠폰 금액은 아직 서버가 알려 주지 않아 모의 쿠폰에서만 보여 준다.
-  const previewCoupons = preview ? mockRewardsCoupons() : undefined;
-  const available = previewCoupons?.filter(coupon => couponStatus(coupon) === 'available').length;
-  const receiptCoupon = previewCoupons?.find(coupon => coupon.id === 'mock-coupon-receipt' && coupon.type === 'FIXED');
+  const liveCoupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser && !preview);
+  const couponList = preview ? mockRewardsCoupons() : liveCoupons.data;
+  const available = couponList?.filter(coupon => couponStatus(coupon) === 'available').length;
+  const receiptCouponValue = preview
+    ? couponList?.find(coupon => coupon.id === 'mock-coupon-receipt' && coupon.type === 'FIXED')?.value
+    : isServiceUser ? RECEIPT_COUPON_VALUE : undefined;
   const progress = preview ? mockVerifiedProgress : receiptCouponProgress(statistics.data);
   const showMap = () => navigation.navigate('Map');
   const search = () => navigation.navigate('PlaceSearch');
@@ -129,7 +131,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
           <Text style={s.stampTitle}>{progress === 2 ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
           <Text style={s.stampCaption}>
             {progress == null ? '영수증 찍기' : `벌써 ${progress}장 모았어요`}
-            {progress != null && receiptCoupon ? ` · ${formatMoney(receiptCoupon.value)} 할인` : ''}
+            {progress != null && receiptCouponValue ? ` · ${formatMoney(receiptCouponValue)} 할인` : ''}
           </Text>
         </View>
         {progress != null && [0, 1, 2].map(index => (

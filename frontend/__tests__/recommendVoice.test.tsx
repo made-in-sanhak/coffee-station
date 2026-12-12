@@ -1,10 +1,11 @@
 import React from 'react';
+import { Text } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import RecommendScreen from '../src/screens/recommend/RecommendScreen';
 import { native } from '../src/app/native';
 import { api } from '../src/app/api';
 import { DEFAULT_PREFERENCES } from '../src/app/domain';
-import { ActionButton, ChoiceChip } from '../src/screens/recommend/RecommendationUi';
+import { ActionButton, ChoiceChip, RecommendationSummary } from '../src/screens/recommend/RecommendationUi';
 import { usePersonalStore } from '../src/store/personalStore';
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
@@ -303,6 +304,27 @@ test('saved preferences preselect recommendation chips and later edits retain th
   } }));
   expect(selected()).toEqual(['3,000원 이하', '우유 들어간', '도보 10분']);
   expect(input().props.value).toBe('입력 중인 문장');
+});
+
+test('pressing the selected travel time removes the limit from the recommendation', async () => {
+  jest.mocked(native.requestLocation).mockResolvedValueOnce({ latitude: 37.5, longitude: 127 });
+  const { tree, navigation } = await render();
+  const chip = () => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '도보 10분')!;
+  const summaryShowsTravel = () => tree.root.findByType(RecommendationSummary)
+    .findAllByType(Text).some(node => node.props.children === '도보 10분');
+  await act(() => chip().props.onPress());
+  expect(chip().props.selected).toBe(true);
+  expect(summaryShowsTravel()).toBe(true);
+  await act(() => chip().props.onPress());
+  expect(chip().props.selected).toBe(false);
+  expect(summaryShowsTravel()).toBe(false);
+
+  await act(async () => {
+    await tree.root.findByType(ActionButton).props.onPress();
+  });
+  expect(navigation.navigate).toHaveBeenCalledWith('RecommendationResult', {
+    request: expect.objectContaining({ travelMinutes: 0, latitude: 37.5, longitude: 127 }),
+  });
 });
 
 test('unsupported saved tastes do not block natural language preparation', async () => {

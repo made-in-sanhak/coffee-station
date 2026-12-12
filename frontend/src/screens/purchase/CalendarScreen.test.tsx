@@ -319,35 +319,49 @@ test('cached server purchases from the personal store cannot leak into an anonym
   await act(() => tree.unmount());
 });
 
-test('real calendar shows coupons as unavailable and leaves the coupon query disabled', async () => {
+test('real calendar loads coupons for a signed-in user and opens the coupon box', async () => {
   const originalMockMode = env.useMockApi;
   env.useMockApi = false;
   useSessionStore.setState({
     user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
   });
-  mockUseResource.mockClear().mockReturnValue({ data: undefined, error: null });
+  const coupon = {
+    id: '7',
+    title: '영수증 인증 쿠폰',
+    type: 'FIXED',
+    value: 1000,
+    minSpend: 0,
+    expiresAt: '2999-01-01T14:59:59.000Z',
+    status: 'ACTIVE',
+    code: '12345678901234',
+  };
+  mockUseResource.mockClear().mockImplementation((path: string) =>
+    path === '/api/coupons'
+      ? { data: [coupon], error: null }
+      : { data: undefined, error: null },
+  );
+  const navigate = jest.fn();
   let tree: Renderer.ReactTestRenderer | undefined;
   try {
     await act(() => {
       tree = Renderer.create(
-        <CalendarScreen
-          navigation={{ navigate: jest.fn() } as never}
-          route={{} as never}
-        />,
+        <CalendarScreen navigation={{ navigate } as never} route={{} as never} />,
       );
     });
     expect(
       mockUseResource.mock.calls.some(
-        ([path, , enabled]) => path === '/api/coupons' && enabled !== false,
+        ([path, , enabled]) => path === '/api/coupons' && enabled === true,
       ),
-    ).toBe(false);
-    expect(JSON.stringify(tree!.toJSON())).toContain(
-      '쿠폰 서비스는 준비 중이에요.',
-    );
+    ).toBe(true);
+    const text = JSON.stringify(tree!.toJSON());
+    expect(text).not.toContain('쿠폰 서비스는 준비 중이에요.');
+    expect(text).toContain('쿠폰 1장 사용 가능');
     const shortcut = tree!.root.findAllByProps({
       testID: 'calendar-coupon-shortcut',
     })[0];
-    expect(shortcut.props.disabled).toBe(true);
+    expect(shortcut.props.disabled).toBeFalsy();
+    await act(() => shortcut.props.onPress());
+    expect(navigate).toHaveBeenCalledWith('Coupons');
   } finally {
     env.useMockApi = originalMockMode;
     await act(() => tree?.unmount());

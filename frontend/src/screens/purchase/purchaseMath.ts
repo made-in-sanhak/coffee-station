@@ -65,7 +65,9 @@ export function averagePerCup(totalAmount: number, totalCups: number) {
   return totalCups > 0 ? Math.round(totalAmount / totalCups) : null;
 }
 
+// 서버 규칙(backend/src/modules/coupons/rewards.ts)과 같은 값이에요.
 export const RECEIPTS_PER_COUPON = 3;
+export const RECEIPT_COUPON_VALUE = 1000;
 export interface ReceiptRewardStatistics {
   stamps?: number;
   receiptReward?: { total: number; progress: number; target: number };

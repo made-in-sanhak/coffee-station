@@ -21,6 +21,7 @@ import ownerManagementRouter from './modules/ownerManagement/router';
 import meetupsRouter from './modules/meetups/router';
 
 import purchasesRouter, { purchaseStatisticsRouter } from './modules/purchases/router';
+import couponsRouter from './modules/coupons/router';
 
 import { ownerCommerceRouter, dealsRouter, eventsRouter, ordersRouter, paymentCallbacksRouter } from './modules/commerce/router';
 
@@ -72,6 +73,7 @@ app.use('/api/auth', sessionRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/users', purchaseStatisticsRouter);
 app.use('/api/purchases', purchasesRouter);
+app.use('/api/coupons', couponsRouter);
 
 // 아래 두 줄은 항상 맨 마지막에 둡니다.
 app.use(notFound);

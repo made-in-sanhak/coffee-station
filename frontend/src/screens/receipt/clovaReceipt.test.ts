@@ -136,3 +136,21 @@ test('loads a specialized receipt scan into the existing purchase form', () => {
   expect(form.items[0].amount).toBe('0');
   expect(result).toMatchObject({ scanned: true, verified: false, total: 0 });
 });
+
+test('server drafts keep the receipt id for verification and the reason when it cannot be verified', () => {
+  const server = {
+    scanned: true,
+    storeName: '메가MGC커피 행신역점',
+    purchasedAt: '2026-12-12T08:42:00.000Z',
+    total: 2000,
+    items: [],
+    verified: false,
+  };
+  const id = '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d';
+  expect(clovaReceiptDraft({ ...server, id }).id).toBe(id);
+  expect(clovaReceiptDraft({ ...server, id: '1; DROP' }).id).toBeUndefined();
+  const note = '이미 인증된 영수증이에요.';
+  const unverifiable = clovaReceiptDraft({ ...server, verificationNote: note });
+  expect(unverifiable.id).toBeUndefined();
+  expect(unverifiable.verificationNote).toBe(note);
+});

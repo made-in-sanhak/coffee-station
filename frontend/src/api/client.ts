@@ -17,6 +17,7 @@ export interface ApiResponse<T> {
   success: boolean;
   data: T;
   message: string | null;
+  code?: string;
 }
 
 // 로그인 후 토큰을 꺼내는 함수 (로그인 구현 시 Zustand store 와 연결)
@@ -26,7 +27,8 @@ export const setTokenGetter = (fn: () => string | null) => {
 };
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  // code: 서버가 상황을 구분해 줄 때만 와요(예: RECEIPT_REJECTED = 영수증 인증 거절, 저장은 롤백됨).
+  constructor(public readonly status: number, message: string, public readonly code?: string) {
     super(message);
     this.name = 'ApiError';
   }
@@ -74,7 +76,11 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const body = (await res.json()) as ApiResponse<T>;
   if (!body || typeof body.success !== 'boolean') throw new Error('서버 응답 형식을 확인할 수 없습니다.');
   if (!res.ok || !body.success) {
-    throw new ApiError(res.status, body.message ?? `요청 실패 (${res.status})`);
+    throw new ApiError(
+      res.status,
+      body.message ?? `요청 실패 (${res.status})`,
+      typeof body.code === 'string' ? body.code : undefined,
+    );
   }
   return body.data;
   } catch (error) {

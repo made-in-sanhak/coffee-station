@@ -94,8 +94,12 @@ export function parseReceipt(value: unknown) {
   if (!storeName && !storeAddresses.length && !purchasedAt && total === null && !items.length) {
     throw new AppError(422, '영수증에서 구매 정보를 찾지 못했어요. 다시 촬영해 주세요.');
   }
+  // 카드 승인번호는 같은 시각·금액의 다른 결제를 구분하는 데만 쓰고 앱에는 내려보내지 않습니다.
+  const confirmNum = field(object(result.paymentInfo).confirmNum).replace(/\s/g, '');
+  const transactionRef = /^[A-Za-z0-9-]{4,50}$/.test(confirmNum) ? confirmNum : '';
   return {
     storeName, purchasedAt, total, items, scanned: true, verified: false,
     ...(storeAddresses.length ? { storeAddresses } : {}),
+    ...(transactionRef ? { transactionRef } : {}),
   };
 }

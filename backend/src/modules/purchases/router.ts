@@ -6,6 +6,12 @@ import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
+import {
+  confirmReceipt,
+  lockRewardUser,
+  receiptIdOf,
+  receiptReward,
+} from "../coupons/rewards";
 
 export function purchaseMonth(value: unknown) {
   if (
@@ -40,14 +46,16 @@ export function purchaseInput(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new AppError(400, "구매 기록을 확인해 주세요.");
   const v = value as Record<string, unknown>;
+  // 직접 입력(manual)이거나, 서버 OCR이 남긴 영수증 id를 가진 기록(ocr)만 받습니다.
+  // 인증 여부는 앱이 보낸 verified가 아니라 서버가 영수증 행으로 판단합니다.
+  const ocr = v.source === "ocr" && v.receiptId != null;
   if (
-    v.source !== "manual" ||
-    v.receiptId != null ||
+    (!ocr && (v.source !== "manual" || v.receiptId != null)) ||
     (v.verified != null && v.verified !== false)
   )
     throw new AppError(
       400,
-      "직접 입력한 미인증 구매 기록만 저장할 수 있습니다."
+      "직접 입력했거나 영수증으로 읽은 구매 기록만 저장할 수 있습니다."
     );
   if (
     typeof v.purchasedAt !== "string" ||
@@ -87,25 +95,32 @@ export function purchaseInput(value: unknown) {
     caffeineMg:
       v.caffeineMg == null ? null : integer(v.caffeineMg, "카페인", 0, 10000),
     purchasedAt: date.toISOString(),
-    source: "manual" as const,
+    source: ocr ? ("ocr" as const) : ("manual" as const),
+    receiptId: ocr ? receiptIdOf(v.receiptId) : null,
   };
 }
+// 인증된 영수증(receipts.status='CONFIRMED')과 같은 저장 요청으로 만든 기록만 verified입니다.
 const columns =
-  "id, cafe_id cafeId, cafe_name cafeName, menu_name menuName, quantity, unit_price unitPrice, caffeine_mg caffeineMg, DATE_FORMAT(purchased_at,'%Y-%m-%dT%H:%i:%s.%f+09:00') purchasedAt";
+  "p.id, p.cafe_id cafeId, p.cafe_name cafeName, p.menu_name menuName, p.quantity, p.unit_price unitPrice, p.caffeine_mg caffeineMg, DATE_FORMAT(p.purchased_at,'%Y-%m-%dT%H:%i:%s.%f+09:00') purchasedAt, r.receipt_id receiptId";
+const from =
+  " FROM user_purchases p LEFT JOIN receipts r ON r.user_id=p.user_id AND r.request_key=p.request_key AND r.status='CONFIRMED'";
 function output(row: RowDataPacket) {
+  const { receiptId, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     cafeId: row.cafeId == null ? undefined : String(row.cafeId),
     total: row.quantity * row.unitPrice,
-    verified: false,
-    source: "manual",
+    verified: receiptId != null,
+    source: receiptId != null ? "ocr" : "manual",
+    ...(receiptId != null ? { receiptId } : {}),
   };
 }
 async function batchRows(conn: PoolConnection, userId: number, key: string) {
   const [rows] = await conn.query<RowDataPacket[]>(
     "SELECT " +
       columns +
-      " FROM user_purchases WHERE user_id=? AND request_key=? AND deleted_at IS NULL ORDER BY purchased_at,id",
+      from +
+      " WHERE p.user_id=? AND p.request_key=? AND p.deleted_at IS NULL ORDER BY p.purchased_at,p.id",
     [userId, key]
   );
   return rows.map(output);
@@ -117,7 +132,8 @@ router.get("/", async (req, res) => {
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT " +
       columns +
-      " FROM user_purchases WHERE user_id=? AND deleted_at IS NULL AND purchased_at>=? AND purchased_at<? ORDER BY purchased_at,id",
+      from +
+      " WHERE p.user_id=? AND p.deleted_at IS NULL AND p.purchased_at>=? AND p.purchased_at<? ORDER BY p.purchased_at,p.id",
     [res.locals.user.id, start, end]
   );
   res.json(ok(rows.map(output)));
@@ -133,10 +149,16 @@ router.post("/batch", async (req, res) => {
     throw new AppError(400, "한 번에 1~50개의 기록을 저장할 수 있습니다.");
   const records = items.map(purchaseInput),
     userId = res.locals.user.id;
+  const receiptIds = new Set(records.map((r) => r.receiptId));
+  if (receiptIds.size > 1)
+    throw new AppError(400, "한 번에 영수증 한 장의 기록만 저장할 수 있습니다.");
+  const receiptId = records[0].receiptId;
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(records))
     .digest("hex");
   const saved = await transaction(async (conn) => {
+    // 영수증 인증이 있으면 회원 잠금을 가장 먼저 잡습니다(rewards.ts lockRewardUser 설명 참고).
+    if (receiptId) await lockRewardUser(conn, userId);
     await conn.query(
       "INSERT IGNORE INTO purchase_batches(user_id,request_key,fingerprint) VALUES(?,?,?)",
       [userId, idempotencyKey, fingerprint]
@@ -151,6 +173,9 @@ router.post("/batch", async (req, res) => {
       "SELECT id FROM user_purchases WHERE user_id=? AND request_key=? LIMIT 1",
       [userId, idempotencyKey]
     );
+    // 같은 요청 키로 다시 보내면(응답 유실 후 재시도) 인증·발급 없이 저장된 기록만 돌려줍니다.
+    if (!existing.length && receiptId)
+      await confirmReceipt(conn, userId, receiptId, idempotencyKey);
     if (!existing.length)
       for (const r of records) {
         if (r.cafeId) {
@@ -211,8 +236,15 @@ purchaseStatisticsRouter.get(
       "SELECT COUNT(*) reviewCount FROM community_reviews WHERE author_id=?",
       [res.locals.user.id]
     );
-    // Receipt verification/rewards require their own trusted pipeline; do not invent counters.
-    res.json(ok({ reviewCount: Number(rows[0].reviewCount) }));
+    // 진행도는 서버 OCR로 인증(CONFIRMED)된 영수증 수로만 계산합니다.
+    const receiptRewardStatus = await receiptReward(res.locals.user.id);
+    res.json(
+      ok({
+        reviewCount: Number(rows[0].reviewCount),
+        stamps: receiptRewardStatus.total,
+        receiptReward: receiptRewardStatus,
+      })
+    );
   }
 );
 export default router;

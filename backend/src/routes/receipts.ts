@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
 import { ocrUsageDirectory } from '../config/ocrUsage';
@@ -8,7 +8,8 @@ import { ok } from '../common/response';
 import { env } from '../config/env';
 import { parseReceipt } from '../modules/receipts/model';
 import { matchReceiptMenusWithinDeadline } from '../modules/receipts/menuMatching';
-import { requireAuth } from '../middlewares/requireAuth';
+import { authenticatedUser, requireAuth } from '../middlewares/requireAuth';
+import { registerReceiptScan, type ScanVerification } from '../modules/coupons/rewards';
 import { assertProductionDemo } from '../config/productionDemo';
 import { reserveOcrAttempts, reserveOcrUser } from '../modules/receipts/ocrBudget';
 
@@ -78,6 +79,23 @@ export async function scanReceipt(
   return parseReceipt(result);
 }
 
+async function receiptVerification(
+  req: Parameters<typeof authenticatedUser>[0],
+  signedInUserId: number | undefined,
+  draft: Awaited<ReturnType<typeof scanReceipt>>,
+  base64: string,
+): Promise<ScanVerification> {
+  try {
+    // 개발에서는 로그인 없이도 스캔할 수 있어요. 미리보기 토큰처럼 확인할 수 없는 로그인은 미인증으로 둡니다.
+    const userId = signedInUserId ?? (await authenticatedUser(req, false).catch(() => null))?.id ?? null;
+    const imageHash = createHash('sha256').update(base64).digest('hex');
+    return await registerReceiptScan(userId, draft, imageHash);
+  } catch (error) {
+    console.warn('영수증 인증 준비 실패', (error as { code?: string })?.code ?? 'unknown');
+    return { verificationNote: '지금은 영수증 인증을 확인할 수 없어요. 기록으로는 저장할 수 있어요.' };
+  }
+}
+
 const router = Router();
 const parseImageBody = json({ limit: '14mb' });
 router.post('/scan', (req, res, next) => {
@@ -112,9 +130,12 @@ router.post('/scan', (req, res, next) => {
     void scanReceipt(req.body, {
       url, secret,
       budget: { month, limit, directory: env.nodeEnv === 'production' ? '' : ocrUsageDirectory(), userId: String(res.locals.auth?.userId ?? '') },
-    }).then(draft => matchReceiptMenusWithinDeadline(draft)).then(result => {
-      const { storeAddresses: _storeAddresses, ...publicDraft } = result;
-      res.set('Cache-Control', 'no-store').json(ok(publicDraft));
+    }).then(async draft => {
+      // 인증 판단은 사용자가 고치기 전의 OCR 값으로 합니다. 실패해도 이미 읽은 결과는 돌려줍니다.
+      const verification = await receiptVerification(req, res.locals.user?.id, draft, String(req.body.base64));
+      const { storeAddresses: _storeAddresses, transactionRef: _transactionRef, ...publicDraft } =
+        await matchReceiptMenusWithinDeadline(draft);
+      res.set('Cache-Control', 'no-store').json(ok({ ...publicDraft, ...verification }));
     }).catch(next);
   });
 });

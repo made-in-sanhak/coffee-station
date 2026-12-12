@@ -9,7 +9,8 @@ import {
   View,
 } from 'react-native';
 import { Check, Pencil, Ticket } from 'lucide-react-native';
-import { api } from '../../app/api';
+import { api, useResource } from '../../app/api';
+import { queryClient } from '../../app/queryClient';
 import { ApiError } from '../../api/client';
 import type { Purchase, PurchaseInput } from '../../app/domain';
 import { mockReceiptId, useMockRewards } from '../../api/mocks/rewards';
@@ -26,24 +27,55 @@ import {
   validateReceiptForm,
   type ReceiptFormItem,
 } from './receiptForm';
+import {
+  RECEIPT_COUPON_VALUE,
+  RECEIPTS_PER_COUPON,
+  receiptCouponProgress,
+  type ReceiptRewardStatistics,
+} from '../purchase/purchaseMath';
 import { ReceiptThumbnail } from './RewardVisuals';
 import ReceiptIntakeSheet from './ReceiptIntakeSheet';
 import { useRewardPreview } from './useRewardPreview';
 import { rewardColors as c, rewardStyles as s } from './RewardStyles';
 
+// useResource 키는 ['coffee-api', baseUrl, account, path, query]라 네 번째 값(경로)으로 골라요.
+const affectsRewards = (queryKey: readonly unknown[]) =>
+  queryKey[0] === 'coffee-api' &&
+  typeof queryKey[3] === 'string' &&
+  (queryKey[3].startsWith('/api/coupons') ||
+    queryKey[3].startsWith('/api/users/me/statistics') ||
+    queryKey[3].startsWith('/api/purchases'));
+
 export default function ReceiptReviewScreen({
   navigation,
   route,
 }: RootStackScreenProps<'ReceiptReview'>) {
-  const { draft, localPurchaseId } = route.params;
+  const { draft: scannedDraft, localPurchaseId } = route.params;
   const preview = useRewardPreview();
-  const mockScan = preview && draft.sample && draft.id === mockReceiptId;
+  const mockScan =
+    preview && scannedDraft.sample && scannedDraft.id === mockReceiptId;
+  // 서버가 영수증 인증을 확정적으로 거절하면(RECEIPT_REJECTED, 저장은 롤백됨) 영수증 id를 떼고
+  // 같은 내용을 인증 없는 기록으로 저장하거나 다시 찍을 수 있게 해요.
+  const [rejection, setRejection] = useState<string | null>(null);
+  const draft = rejection
+    ? { ...scannedDraft, id: undefined, verificationNote: rejection }
+    : scannedDraft;
   const [sampleDrinks, setSampleDrinks] = useState<PurchaseInput[] | null>(
     null,
   );
   const localOnly =
     !!localPurchaseId || (!draft.id && !draft.scanned && !draft.sample);
   const user = useSessionStore(state => state.user);
+  // 서버가 인증할 수 있다고 한 영수증(id 있음)만 도장과 쿠폰 안내를 보여 줘요.
+  const verifiable = !!draft.id && !!user && !localOnly && !mockScan;
+  const statistics = useResource<ReceiptRewardStatistics>(
+    '/api/users/me/statistics',
+    undefined,
+    verifiable,
+  );
+  const stampProgress = verifiable
+    ? receiptCouponProgress(statistics.data)
+    : undefined;
   const addPurchases = usePersonalStore(state => state.addPurchases);
   const updateLocalPurchase = usePersonalStore(
     state => state.updateLocalPurchase,
@@ -156,12 +188,27 @@ export default function ReceiptReviewScreen({
           );
         records = savedRemote.current;
         setOfferLocal(false);
+        // 인증 도장·쿠폰이 바뀌었을 수 있어 홈·쿠폰함·캘린더가 다시 불러오게 해요.
+        queryClient
+          .invalidateQueries({ predicate: query => affectsRewards(query.queryKey) })
+          .catch(() => undefined);
       }
       if (localPurchaseId) await updateLocalPurchase(records[0]);
       else await addPurchases(records);
       if (localPurchaseId) navigation.goBack();
       else navigation.replace('Calendar');
     } catch (cause) {
+      if (
+        !savedRemote.current &&
+        cause instanceof ApiError &&
+        cause.code === 'RECEIPT_REJECTED'
+      ) {
+        // 인증 거절은 서버가 저장을 롤백했다는 뜻이라 같은 요청 키를 버려도 중복 저장되지 않아요.
+        idempotencyKey.current = null;
+        setRejection(cause.message);
+        setError(null);
+        return;
+      }
       // Input validation rejects the batch before it can commit. Other errors
       // can hide a committed response and must retain the request identity.
       if (
@@ -385,9 +432,29 @@ export default function ReceiptReviewScreen({
             기기에 개인 기록으로 저장돼요. 인증 횟수와 쿠폰에는 반영되지 않아요.
           </Text>
         )}
-        {!!draft.id && !draft.verified && !mockScan && (
-          <Text style={s.muted}>
-            구매 내용 인식 결과예요. 영수증 인증 여부는 저장할 때 확인돼요.
+        {verifiable && (
+          <View style={st.rewardNote} testID="receipt-live-reward">
+            <Ticket size={18} color={tokens.reward.noteInk} />
+            <Text style={[st.rewardText, s.flex]}>
+              {stampProgress === RECEIPTS_PER_COUPON - 1 ? (
+                <>
+                  저장하면 <Text style={st.rewardStrong}>세 번째 인증</Text>
+                  이에요. {formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.
+                </>
+              ) : (
+                <>
+                  저장하면 영수증 인증 도장이 찍혀요
+                  {stampProgress === undefined
+                    ? '.'
+                    : ` (${stampProgress + 1}/${RECEIPTS_PER_COUPON}).`}
+                </>
+              )}
+            </Text>
+          </View>
+        )}
+        {!!draft.verificationNote && !mockScan && !localOnly && !!user && (
+          <Text style={s.muted} testID="receipt-verification-note">
+            {draft.verificationNote}
           </Text>
         )}
         {error && (

@@ -7,6 +7,7 @@ export interface ApiResponse<T> {
   success: boolean;
   data: T | null;
   message: string | null;
+  code?: string;
 }
 
 export const ok = <T>(data: T): ApiResponse<T> => ({
@@ -15,8 +16,9 @@ export const ok = <T>(data: T): ApiResponse<T> => ({
   message: null,
 });
 
-export const fail = (message: string): ApiResponse<null> => ({
+export const fail = (message: string, code?: string): ApiResponse<null> => ({
   success: false,
   data: null,
   message,
+  ...(code ? { code } : {}),
 });

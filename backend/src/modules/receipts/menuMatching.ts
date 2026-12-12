@@ -1,12 +1,15 @@
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
+import { menuCaffeineMgSql } from '../caffeine/menuCaffeine';
 import haengsinAliases from './haengsinAliases.json';
 import type { parseReceipt } from './model';
 
 const normalize = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 
 interface CafeRow extends RowDataPacket { id: string; name: string; address: string }
-interface MenuRow extends RowDataPacket { id: string; name: string; size: string }
+interface MenuRow extends RowDataPacket {
+  id: string; name: string; size: string; temperature: string | null; caffeineMg: number | null;
+}
 
 function matchNames(menus: MenuRow[], cafeName: string) {
   const candidates = new Map<string, Map<string, string>>();
@@ -44,11 +47,16 @@ function optionVariants(text: string, options: Set<string>) {
       options.has(normalize(token)) || /^[hi]$/i.test(token),
     );
   };
-  const variants = new Set<string>();
+  const variants: { name: string; qualifiers: string[] }[] = [];
   // 한쪽만 제거한 후보도 남겨 표준명의 일부인 '아이스' 등을 보존합니다.
   for (let start = 0; start < words.length; start++) {
     for (let end = words.length; end > start; end--) {
-      if (start > 0 || end < words.length) variants.add(normalize(words.slice(start, end).join(' ')));
+      if (start > 0 || end < words.length) variants.push({
+        name: normalize(words.slice(start, end).join(' ')),
+        qualifiers: [...words.slice(0, start), ...words.slice(end)]
+          .filter(word => !/^t\/o$/i.test(word))
+          .flatMap(word => word.replace(/[()[\]]/g, '').split(/[\s/,]+/).map(normalize).filter(Boolean)),
+      });
       const last = words[end - 1];
       if (!isOption(last) && !/^t\/o$/i.test(last)) break;
     }
@@ -57,6 +65,11 @@ function optionVariants(text: string, options: Set<string>) {
   return variants;
 }
 
+const temperatures = new Map([
+  ['h', 'HOT'], ['hot', 'HOT'], ['핫', 'HOT'], ['따뜻한', 'HOT'],
+  ['i', 'ICE'], ['ice', 'ICE'], ['iced', 'ICE'], ['아이스', 'ICE'],
+]);
+
 type ReceiptDraft = ReturnType<typeof parseReceipt>;
 type MatchedReceiptDraft = Omit<ReceiptDraft, 'items'> & {
   matchedCafeId?: string;
@@ -64,6 +77,7 @@ type MatchedReceiptDraft = Omit<ReceiptDraft, 'items'> & {
   items: (ReceiptDraft['items'][number] & {
     matchedMenuId?: string;
     standardMenuName?: string;
+    matchedCaffeineMg?: number;
   })[];
 };
 
@@ -134,8 +148,10 @@ export async function matchReceiptMenus(
   onStoreMatched?.(matched);
   if (!draft.items.some(item => normalize(item.menuName))) return matched;
 
-  const [menus] = await pool.execute<MenuRow[]>(`SELECT DISTINCT CAST(m.menu_id AS CHAR) AS id, m.standard_name AS name, p.size
+  const [menus] = await pool.execute<MenuRow[]>(`SELECT CAST(m.menu_id AS CHAR) AS id, m.standard_name AS name,
+      p.size, p.option_name AS temperature, ${menuCaffeineMgSql} AS caffeineMg
     FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id
+    LEFT JOIN menu_option_caffeine n ON n.price_id=p.price_id
     WHERE p.cafe_id=? AND p.sale_status='ON_SALE'`, [cafe.id]);
   signal?.throwIfAborted();
   const candidates = matchNames(menus, cafe.name);
@@ -150,9 +166,10 @@ export async function matchReceiptMenus(
     items: draft.items.map(item => {
       const name = item.menuName.normalize('NFKC').replace(/^\s*\[(?:포장|매장)\]\s*/, '');
       let matches = candidates.get(normalize(name));
+      const variants = matches ? [] : optionVariants(name, options);
       if (!matches) {
         matches = new Map();
-        for (const variant of optionVariants(name, options)) {
+        for (const { name: variant } of variants) {
           for (const [id, standardName] of candidates.get(variant) ?? []) {
             matches.set(id, standardName);
           }
@@ -160,7 +177,20 @@ export async function matchReceiptMenus(
       }
       if (matches.size !== 1) return item;
       const [[matchedMenuId, standardMenuName]] = matches;
-      return { ...item, matchedMenuId, standardMenuName };
+      const possibleOptions = menus.filter(menu => menu.id === matchedMenuId &&
+        (!variants.length || variants.some(({ name: variant, qualifiers }) =>
+          candidates.get(variant)?.has(matchedMenuId) && qualifiers.every(qualifier =>
+            temperatures.has(qualifier)
+              ? temperatures.get(qualifier) === menu.temperature
+              : qualifier === normalize(menu.size),
+          ),
+        )));
+      const caffeine = possibleOptions[0]?.caffeineMg;
+      return {
+        ...item, matchedMenuId, standardMenuName,
+        ...(possibleOptions.length === 1 && typeof caffeine === 'number' && Number.isFinite(caffeine) &&
+          caffeine >= 0 && caffeine <= 3000 ? { matchedCaffeineMg: caffeine } : {}),
+      };
     }),
   };
 }

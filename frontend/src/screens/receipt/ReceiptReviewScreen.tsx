@@ -12,6 +12,7 @@ import { Check, Pencil, Ticket } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { queryClient } from '../../app/queryClient';
 import { ApiError } from '../../api/client';
+import { saveIntakes, type IntakeInput } from '../../api/caffeine';
 import type { Purchase, PurchaseInput } from '../../app/domain';
 import { mockReceiptId, useMockRewards } from '../../api/mocks/rewards';
 import { useMockCaffeine } from '../../api/mocks/caffeine';
@@ -30,6 +31,7 @@ import {
 import {
   RECEIPT_COUPON_VALUE,
   RECEIPTS_PER_COUPON,
+  purchaseDateKey,
   receiptCouponProgress,
   type ReceiptRewardStatistics,
 } from '../purchase/purchaseMath';
@@ -60,7 +62,7 @@ export default function ReceiptReviewScreen({
   const draft = rejection
     ? { ...scannedDraft, id: undefined, verificationNote: rejection }
     : scannedDraft;
-  const [sampleDrinks, setSampleDrinks] = useState<PurchaseInput[] | null>(
+  const [intakeDrinks, setIntakeDrinks] = useState<PurchaseInput[] | null>(
     null,
   );
   const localOnly =
@@ -93,6 +95,7 @@ export default function ReceiptReviewScreen({
   const savedRemote = useRef<Purchase[] | null>(null);
   const busyRef = useRef(false);
   const idempotencyKey = useRef<string | null>(null);
+  const intakeKey = useRef<string | null>(null);
   const localIds = useRef<string[]>([]);
   const amount = form.items.reduce(
     (sum, item) => sum + (Number(item.amount.replace(/,/g, '')) || 0),
@@ -124,6 +127,22 @@ export default function ReceiptReviewScreen({
     }));
     setError(null);
   };
+  const openCalendar = (purchasedAt?: string, tab?: 'caffeine') =>
+    navigation.replace('Calendar', purchasedAt
+      ? { purchaseDate: purchaseDateKey(purchasedAt), ...(tab ? { tab } : {}) }
+      : undefined);
+  const recordIntakes = async (items: IntakeInput[]) => {
+    if (mockScan) {
+      useMockCaffeine.getState().record(mockReceiptId, items);
+    } else {
+      intakeKey.current ??= await native.randomHex(20);
+      // 카페인 API는 한 번에 20건까지 받습니다. 재시도에서도 배치마다 같은 키를 씁니다.
+      for (let offset = 0; offset < items.length; offset += 20) {
+        await saveIntakes(`${intakeKey.current}-${offset}`, items.slice(offset, offset + 20));
+      }
+    }
+    openCalendar(items[0].consumedAt, 'caffeine');
+  };
   const save = async (local: boolean) => {
     if (
       (draft.sample && !mockScan) ||
@@ -144,7 +163,7 @@ export default function ReceiptReviewScreen({
     if (mockScan) {
       const drinks = receiptPurchaseInputs(form, draft);
       useMockRewards.getState().saveReceipt(drinks);
-      setSampleDrinks(drinks);
+      setIntakeDrinks(drinks);
       return;
     }
     busyRef.current = true;
@@ -152,12 +171,12 @@ export default function ReceiptReviewScreen({
     setError(null);
     try {
       let records: Purchase[];
+      const inputs = receiptPurchaseInputs(form, draft, local);
       if (local && idempotencyKey.current)
         throw new Error(
           '서버 저장 결과를 확인해야 합니다. 로그인 후 같은 요청으로 다시 시도해 주세요.',
         );
       if (local) {
-        const inputs = receiptPurchaseInputs(form, draft, true);
         records = await Promise.all(
           inputs.map(async (input, index) => {
             if (!localPurchaseId && !localIds.current[index])
@@ -182,7 +201,7 @@ export default function ReceiptReviewScreen({
           savedRemote.current = await api.post<Purchase[]>(
             '/api/purchases/batch',
             {
-              items: receiptPurchaseInputs(form, draft),
+              items: inputs,
               idempotencyKey: idempotencyKey.current,
             },
           );
@@ -196,7 +215,18 @@ export default function ReceiptReviewScreen({
       if (localPurchaseId) await updateLocalPurchase(records[0]);
       else await addPurchases(records);
       if (localPurchaseId) navigation.goBack();
-      else navigation.replace('Calendar');
+      else if (!local && (draft.scanned || draft.id) && records.length)
+        setIntakeDrinks(inputs.map((input, index) => {
+          const { matched, matchedCaffeineMg } = form.items[index];
+          return {
+            ...input,
+            caffeineMg: matched && typeof matchedCaffeineMg === 'number' &&
+              Number.isFinite(matchedCaffeineMg) && matchedCaffeineMg >= 0 && matchedCaffeineMg <= 3000
+              ? matchedCaffeineMg
+              : input.caffeineMg,
+          };
+        }));
+      else openCalendar(records[0]?.purchasedAt);
     } catch (cause) {
       if (
         !savedRemote.current &&
@@ -476,25 +506,12 @@ export default function ReceiptReviewScreen({
           />
         )}
       </View>
-      {sampleDrinks && (
+      {intakeDrinks && (
         <ReceiptIntakeSheet
-          drinks={sampleDrinks}
-          onSkip={() => navigation.replace('Calendar')}
-          onRecord={items => {
-            useMockCaffeine.getState().record(
-              mockReceiptId,
-              items.map(item => ({
-                source: 'manual',
-                menuName: item.menuName,
-                quantity: item.quantity,
-                consumedAt: item.consumedAt,
-                ...(item.totalCaffeineMg === null
-                  ? {}
-                  : { labelCaffeineMg: item.totalCaffeineMg / item.quantity }),
-              })),
-            );
-            navigation.replace('Calendar');
-          }}
+          drinks={intakeDrinks}
+          onSkip={() => openCalendar(intakeDrinks[0].purchasedAt)}
+          onCheckRecords={() => openCalendar(intakeDrinks[0].purchasedAt, 'caffeine')}
+          onRecord={recordIntakes}
         />
       )}
       <Modal

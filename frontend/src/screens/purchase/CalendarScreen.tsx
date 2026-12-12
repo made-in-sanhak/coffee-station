@@ -79,12 +79,13 @@ const time = (value: string) => {
 
 export default function CalendarScreen({
   navigation,
+  route,
 }: RootStackScreenProps<'Calendar'>) {
-  const now = new Date();
-  const today = koreanDateKey(now);
+  const today = koreanDateKey(new Date());
+  const initialDate = route?.params?.purchaseDate ?? today;
   const user = useSessionStore(state => state.user);
   const preview = useRewardPreview();
-  const [tab, setTab] = useState<'purchase' | 'caffeine'>('purchase');
+  const [tab, setTab] = useState<'purchase' | 'caffeine'>(route?.params?.tab ?? 'purchase');
   const mockPurchased = useMockRewards(state => state.purchased);
   const mockIntakes = useMockCaffeine(state => state.items);
   const local = usePersonalStore(state => state.purchases);
@@ -92,10 +93,10 @@ export default function CalendarScreen({
   const personalError = usePersonalStore(state => state.error);
   const hydratePersonal = usePersonalStore(state => state.hydrate);
   const [{ year, month }, setMonth] = useState({
-    year: Number(today.slice(0, 4)),
-    month: Number(today.slice(5, 7)) - 1,
+    year: Number(initialDate.slice(0, 4)),
+    month: Number(initialDate.slice(5, 7)) - 1,
   });
-  const [selectedKey, setSelectedKey] = useState(today);
+  const [selectedKey, setSelectedKey] = useState(initialDate);
   const [error, setError] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());

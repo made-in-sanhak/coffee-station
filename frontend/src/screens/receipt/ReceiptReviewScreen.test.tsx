@@ -133,7 +133,7 @@ test.each([3000, 0])('OCR total %i requires confirmation again only if the saved
   expect(usePersonalStore.getState().purchases).toEqual([
     expect.objectContaining({ cafeName: '수정 매장', menuName: '아이스 아메리카노', total: 2200 }),
   ]);
-  expect(replace).toHaveBeenCalledWith('Calendar');
+  expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   await act(() => tree.unmount());
 });
 
@@ -149,7 +149,7 @@ test.each(['address', 'conflict', 'ambiguous'] as const)('a cafe match flagged a
     expect(save().props.disabled).toBe(false);
     await act(async () => save().props.onPress());
     expect(usePersonalStore.getState().purchases).toContainEqual(expect.objectContaining({ cafeName: storeName }));
-    expect(replace).toHaveBeenCalledWith('Calendar');
+    expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   } finally {
     await act(() => tree.unmount());
   }
@@ -196,7 +196,7 @@ test('a partially read item stays visible and blocks saving without an OCR total
       expect.objectContaining({ menuName: '커피', total: 4000 }),
       expect.objectContaining({ menuName: '라떼', total: 5000 }),
     ]));
-    expect(replace).toHaveBeenCalledWith('Calendar');
+    expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   } finally {
     await act(() => tree.unmount());
   }
@@ -230,7 +230,7 @@ test.each([5000, 0])('an unnamed OCR item with amount %i requires a name before 
     expect(usePersonalStore.getState().purchases).toContainEqual(
       expect.objectContaining({ menuName: '라떼', total: unitPrice }),
     );
-    expect(replace).toHaveBeenCalledWith('Calendar');
+    expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   } finally {
     await act(() => tree.unmount());
   }
@@ -249,7 +249,7 @@ test('anonymous save persists personal manual purchase without fabricated verifi
       total: 2000,
     }),
   ]);
-  expect(replace).toHaveBeenCalledWith('Calendar');
+  expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   await act(() => tree.unmount());
 });
 
@@ -332,8 +332,53 @@ test('successful server batch is not resubmitted when local storage needs a retr
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(usePersonalStore.getState().purchases).toEqual(saved);
-  expect(replace).toHaveBeenCalledWith('Calendar');
+  const skip = tree.root.findAll(node =>
+    node.props.accessibilityLabel === '카페인 기록 건너뛰기' && typeof node.props.onPress === 'function',
+  )[0];
+  await act(() => skip.props.onPress());
+  expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   await act(() => tree.unmount());
+});
+
+test.each([undefined, 150.5])('records an OCR intake (matched caffeine %s) and retries with the same key', async matchedCaffeineMg => {
+  useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const purchasedAt = '2026-09-30T16:10:00.000Z';
+  const saved: Purchase[] = [{
+    id: 'server-receipt', cafeName: draft.storeName, menuName: '아메리카노',
+    quantity: 2, unitPrice: 2000, total: 4000, caffeineMg: null,
+    source: 'manual', purchasedAt, verified: false,
+  }];
+  jest.mocked(api.post).mockResolvedValueOnce(saved)
+    .mockRejectedValueOnce(new Error('네트워크 오류')).mockResolvedValueOnce([]);
+  const { tree, replace } = await render({
+    ...draft, scanned: true, purchasedAt, total: 4000,
+    items: [{ ...draft.items[0], quantity: 2, matchedMenuId: '1', matchedCaffeineMg }],
+  });
+  const button = (label: string) => tree.root.findAll(node =>
+    node.props.accessibilityLabel === label && typeof node.props.onPress === 'function',
+  )[0];
+  try {
+    await act(async () => control(tree, 'receipt-save').props.onPress());
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    await act(() => button('아메리카노 마신 잔 수 줄이기').props.onPress());
+    await act(async () => button(matchedCaffeineMg === undefined ? '마신 양 기록하기' : '150.5mg 기록하기').props.onPress());
+    expect(button('카페인 기록 건너뛰기')).toBeUndefined();
+    expect(button('카페인 기록 확인하기')).toBeDefined();
+    await act(async () => button('카페인 기록 다시 저장').props.onPress());
+    const batch = {
+      idempotencyKey: 'test-random-0',
+      items: [{
+        source: 'manual', menuName: '아메리카노', quantity: 1, consumedAt: purchasedAt,
+        ...(matchedCaffeineMg === undefined ? {} : { labelCaffeineMg: matchedCaffeineMg }),
+      }],
+    };
+    expect(api.post).toHaveBeenNthCalledWith(2, '/api/caffeine/intakes/batch', batch);
+    expect(api.post).toHaveBeenNthCalledWith(3, '/api/caffeine/intakes/batch', batch);
+    expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-01', tab: 'caffeine' });
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 
@@ -343,7 +388,7 @@ test('logged-in manual input saves locally without contacting the server', async
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect(api.post).not.toHaveBeenCalled();
   expect(usePersonalStore.getState().purchases[0]).toMatchObject({ source: 'manual', verified: false });
-  expect(replace).toHaveBeenCalledWith('Calendar');
+  expect(replace).toHaveBeenCalledWith('Calendar', { purchaseDate: '2026-10-13' });
   await act(() => tree.unmount());
 });
 
@@ -382,7 +427,7 @@ test('a receipt the server can verify is saved with its receipt id and shows the
   expect((api.post as jest.Mock).mock.calls[0][1].items).toEqual([
     expect.objectContaining({ source: 'ocr', receiptId }),
   ]);
-  expect(replace).toHaveBeenCalledWith('Calendar');
+  expect(replace).toHaveBeenCalledWith('Calendar', undefined);
   await act(() => tree.unmount());
 });
 
@@ -434,7 +479,7 @@ test('a definitive receipt rejection unlocks retake and saves the same items wit
   expect(second.idempotencyKey).toBe('plain-key');
   expect(second.items).toEqual([expect.objectContaining({ source: 'manual' })]);
   expect(second.items[0].receiptId).toBeUndefined();
-  expect(replace).toHaveBeenCalledWith('Calendar');
+  expect(replace).toHaveBeenCalledWith('Calendar', undefined);
   await act(() => tree.unmount());
 });
 

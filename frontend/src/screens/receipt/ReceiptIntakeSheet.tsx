@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,18 +10,23 @@ import {
 import { CircleCheck, Minus, Plus } from 'lucide-react-native';
 import type { PurchaseInput } from '../../app/domain';
 import { SheetBottomInset, tokens } from '../../app/ui';
-import type { MockCalendarIntake } from '../../api/mocks/rewards';
+import type { IntakeInput } from '../../api/caffeine';
 
 export default function ReceiptIntakeSheet({
   drinks,
   onSkip,
+  onCheckRecords,
   onRecord,
 }: {
   drinks: PurchaseInput[];
   onSkip: () => void;
-  onRecord: (items: MockCalendarIntake[]) => void;
+  onCheckRecords: () => void;
+  onRecord: (items: IntakeInput[]) => void | Promise<void>;
 }) {
   const [counts, setCounts] = useState(() => drinks.map(item => item.quantity));
+  const running = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const total = counts.reduce(
     (sum, count, index) => sum + (drinks[index].caffeineMg ?? 0) * count,
     0,
@@ -29,23 +34,25 @@ export default function ReceiptIntakeSheet({
   const hasUnknown = drinks.some(
     (item, index) => counts[index] > 0 && item.caffeineMg === null,
   );
-  const record = () =>
-    onRecord(
-      drinks.flatMap((item, index) => {
-        const quantity = counts[index];
-        if (!quantity) return [];
-        return [
-          {
-            id: `mock-receipt-intake-${index}`,
-            menuName: item.menuName,
-            consumedAt: new Date().toISOString(),
-            quantity,
-            totalCaffeineMg:
-              item.caffeineMg === null ? null : item.caffeineMg * quantity,
-          },
-        ];
-      }),
-    );
+  const record = async () => {
+    if (running.current) return;
+    running.current = true;
+    setSaving(true);
+    try {
+      await onRecord(drinks.flatMap((item, index): IntakeInput[] => counts[index] ? [{
+        source: 'manual',
+        menuName: item.menuName,
+        consumedAt: new Date(item.purchasedAt).toISOString(),
+        quantity: counts[index],
+        ...(item.caffeineMg === null ? {} : { labelCaffeineMg: item.caffeineMg }),
+      }] : []));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '카페인 기록을 저장하지 못했어요.');
+    } finally {
+      running.current = false;
+      setSaving(false);
+    }
+  };
   const change = (index: number, amount: number) =>
     setCounts(current =>
       current.map((count, position) =>
@@ -55,10 +62,15 @@ export default function ReceiptIntakeSheet({
       ),
     );
 
-  const blocked = counts.every(value => value === 0);
+  const blocked = saving || counts.every(value => value === 0);
+  const countsLocked = saving || error !== null;
+  const close = () => {
+    if (!running.current) (error ? onCheckRecords : onSkip)();
+  };
+  const closeLabel = error ? '카페인 기록 확인하기' : '카페인 기록 건너뛰기';
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onSkip}>
+    <Modal visible transparent animationType="slide" onRequestClose={close}>
       <View style={styles.scrim}>
         <View style={styles.sheet}>
           <View style={styles.handle} />
@@ -68,7 +80,7 @@ export default function ReceiptIntakeSheet({
               <Text style={styles.noticeLabel}>구매 캘린더에 저장했어요</Text>
             </View>
             <Text style={styles.title}>몇 잔을 직접 마셨나요?</Text>
-            <Text style={styles.subtitle}>마신 잔만 카페인 기록에 더해요</Text>
+            <Text style={styles.subtitle}>마신 잔만 영수증의 결제 시각으로 기록해요.</Text>
             <View style={styles.drinks}>
               {drinks.map((item, index) => (
                 <View
@@ -95,7 +107,7 @@ export default function ReceiptIntakeSheet({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${item.menuName} 마신 잔 수 줄이기`}
-                      disabled={counts[index] === 0}
+                      disabled={countsLocked || counts[index] === 0}
                       hitSlop={6}
                       onPress={() => change(index, -1)}
                       style={styles.step}
@@ -111,7 +123,7 @@ export default function ReceiptIntakeSheet({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${item.menuName} 마신 잔 수 늘리기`}
-                      disabled={counts[index] >= item.quantity}
+                      disabled={countsLocked || counts[index] >= item.quantity}
                       hitSlop={6}
                       onPress={() => change(index, 1)}
                       style={styles.step}
@@ -129,10 +141,15 @@ export default function ReceiptIntakeSheet({
                 </View>
               ))}
             </View>
+            {error && (
+              <Text accessibilityRole="alert" style={styles.subtitle}>
+                {error}{'\n'}일부 또는 전체가 이미 저장됐을 수 있어요. 다시 시도하거나 카페인 기록을 확인해 주세요.
+              </Text>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                hasUnknown ? '마신 양 기록하기' : `${total}mg 기록하기`
+                saving ? '카페인 기록 저장 중' : error ? '카페인 기록 다시 저장' : hasUnknown ? '마신 양 기록하기' : `${total}mg 기록하기`
               }
               accessibilityState={{ disabled: blocked }}
               disabled={blocked}
@@ -142,8 +159,8 @@ export default function ReceiptIntakeSheet({
                 (blocked || pressed) && styles.dim,
               ]}
             >
-              {hasUnknown ? (
-                <Text style={styles.recordLabel}>마신 양 기록하기</Text>
+              {saving || error || hasUnknown ? (
+                <Text style={styles.recordLabel}>{saving ? '저장 중' : error ? '다시 시도' : '마신 양 기록하기'}</Text>
               ) : (
                 <Text style={styles.recordLabel}>
                   <Text style={styles.recordMg}>{total}mg</Text> 기록하기
@@ -152,11 +169,12 @@ export default function ReceiptIntakeSheet({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="카페인 기록 건너뛰기"
-              onPress={onSkip}
+              accessibilityLabel={closeLabel}
+              disabled={saving}
+              onPress={close}
               style={styles.skip}
             >
-              <Text style={styles.skipLabel}>카페인 기록 건너뛰기</Text>
+              <Text style={styles.skipLabel}>{closeLabel}</Text>
             </Pressable>
           </ScrollView>
           <SheetBottomInset />

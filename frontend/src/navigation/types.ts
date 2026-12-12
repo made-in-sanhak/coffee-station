@@ -61,7 +61,7 @@ export type RootStackParamList = {
   MeetupDetail: { meetupId: string };
   Receipt: undefined;
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
-  Calendar: undefined;
+  Calendar: { purchaseDate: string; tab?: 'caffeine' } | undefined;
   Caffeine: { orderId?: string; menuName?: string; quantity?: number; cafeName?: string } | undefined;
   // month: 리포트로 볼 달(YYYY-MM). 없으면 이번 달
   CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings'; month?: string } | undefined;

@@ -340,7 +340,7 @@ test('successful server batch is not resubmitted when local storage needs a retr
   await act(() => tree.unmount());
 });
 
-test('a saved OCR purchase records only the confirmed intake and retries with the same key', async () => {
+test.each([undefined, 150.5])('records an OCR intake (matched caffeine %s) and retries with the same key', async matchedCaffeineMg => {
   useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   const purchasedAt = '2026-09-30T16:10:00.000Z';
   const saved: Purchase[] = [{
@@ -350,7 +350,10 @@ test('a saved OCR purchase records only the confirmed intake and retries with th
   }];
   jest.mocked(api.post).mockResolvedValueOnce(saved)
     .mockRejectedValueOnce(new Error('네트워크 오류')).mockResolvedValueOnce([]);
-  const { tree, replace } = await render({ ...draft, scanned: true, purchasedAt });
+  const { tree, replace } = await render({
+    ...draft, scanned: true, purchasedAt, total: 4000,
+    items: [{ ...draft.items[0], quantity: 2, matchedMenuId: '1', matchedCaffeineMg }],
+  });
   const button = (label: string) => tree.root.findAll(node =>
     node.props.accessibilityLabel === label && typeof node.props.onPress === 'function',
   )[0];
@@ -359,11 +362,16 @@ test('a saved OCR purchase records only the confirmed intake and retries with th
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(replace).not.toHaveBeenCalled();
     await act(() => button('아메리카노 마신 잔 수 줄이기').props.onPress());
-    await act(async () => button('마신 양 기록하기').props.onPress());
+    await act(async () => button(matchedCaffeineMg === undefined ? '마신 양 기록하기' : '150.5mg 기록하기').props.onPress());
+    expect(button('카페인 기록 건너뛰기')).toBeUndefined();
+    expect(button('카페인 기록 확인하기')).toBeDefined();
     await act(async () => button('카페인 기록 다시 저장').props.onPress());
     const batch = {
       idempotencyKey: 'test-random-0',
-      items: [{ source: 'manual', menuName: '아메리카노', quantity: 1, consumedAt: purchasedAt }],
+      items: [{
+        source: 'manual', menuName: '아메리카노', quantity: 1, consumedAt: purchasedAt,
+        ...(matchedCaffeineMg === undefined ? {} : { labelCaffeineMg: matchedCaffeineMg }),
+      }],
     };
     expect(api.post).toHaveBeenNthCalledWith(2, '/api/caffeine/intakes/batch', batch);
     expect(api.post).toHaveBeenNthCalledWith(3, '/api/caffeine/intakes/batch', batch);

@@ -15,10 +15,12 @@ import type { IntakeInput } from '../../api/caffeine';
 export default function ReceiptIntakeSheet({
   drinks,
   onSkip,
+  onCheckRecords,
   onRecord,
 }: {
   drinks: PurchaseInput[];
   onSkip: () => void;
+  onCheckRecords: () => void;
   onRecord: (items: IntakeInput[]) => void | Promise<void>;
 }) {
   const [counts, setCounts] = useState(() => drinks.map(item => item.quantity));
@@ -62,9 +64,13 @@ export default function ReceiptIntakeSheet({
 
   const blocked = saving || counts.every(value => value === 0);
   const countsLocked = saving || error !== null;
+  const close = () => {
+    if (!running.current) (error ? onCheckRecords : onSkip)();
+  };
+  const closeLabel = error ? '카페인 기록 확인하기' : '카페인 기록 건너뛰기';
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => { if (!running.current) onSkip(); }}>
+    <Modal visible transparent animationType="slide" onRequestClose={close}>
       <View style={styles.scrim}>
         <View style={styles.sheet}>
           <View style={styles.handle} />
@@ -135,7 +141,11 @@ export default function ReceiptIntakeSheet({
                 </View>
               ))}
             </View>
-            {error && <Text accessibilityRole="alert">{error}</Text>}
+            {error && (
+              <Text accessibilityRole="alert" style={styles.subtitle}>
+                {error}{'\n'}일부 또는 전체가 이미 저장됐을 수 있어요. 다시 시도하거나 카페인 기록을 확인해 주세요.
+              </Text>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -159,12 +169,12 @@ export default function ReceiptIntakeSheet({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="카페인 기록 건너뛰기"
+              accessibilityLabel={closeLabel}
               disabled={saving}
-              onPress={onSkip}
+              onPress={close}
               style={styles.skip}
             >
-              <Text style={styles.skipLabel}>카페인 기록 건너뛰기</Text>
+              <Text style={styles.skipLabel}>{closeLabel}</Text>
             </Pressable>
           </ScrollView>
           <SheetBottomInset />

@@ -171,12 +171,12 @@ export default function ReceiptReviewScreen({
     setError(null);
     try {
       let records: Purchase[];
+      const inputs = receiptPurchaseInputs(form, draft, local);
       if (local && idempotencyKey.current)
         throw new Error(
           '서버 저장 결과를 확인해야 합니다. 로그인 후 같은 요청으로 다시 시도해 주세요.',
         );
       if (local) {
-        const inputs = receiptPurchaseInputs(form, draft, true);
         records = await Promise.all(
           inputs.map(async (input, index) => {
             if (!localPurchaseId && !localIds.current[index])
@@ -201,7 +201,7 @@ export default function ReceiptReviewScreen({
           savedRemote.current = await api.post<Purchase[]>(
             '/api/purchases/batch',
             {
-              items: receiptPurchaseInputs(form, draft),
+              items: inputs,
               idempotencyKey: idempotencyKey.current,
             },
           );
@@ -216,10 +216,16 @@ export default function ReceiptReviewScreen({
       else await addPurchases(records);
       if (localPurchaseId) navigation.goBack();
       else if (!local && (draft.scanned || draft.id) && records.length)
-        setIntakeDrinks(records.map(record => ({
-          ...record,
-          caffeineMg: record.caffeineMg !== null && record.caffeineMg > 3000 ? null : record.caffeineMg,
-        })));
+        setIntakeDrinks(inputs.map((input, index) => {
+          const { matched, matchedCaffeineMg } = form.items[index];
+          return {
+            ...input,
+            caffeineMg: matched && typeof matchedCaffeineMg === 'number' &&
+              Number.isFinite(matchedCaffeineMg) && matchedCaffeineMg >= 0 && matchedCaffeineMg <= 3000
+              ? matchedCaffeineMg
+              : input.caffeineMg,
+          };
+        }));
       else openCalendar(records[0]?.purchasedAt);
     } catch (cause) {
       if (
@@ -504,6 +510,7 @@ export default function ReceiptReviewScreen({
         <ReceiptIntakeSheet
           drinks={intakeDrinks}
           onSkip={() => openCalendar(intakeDrinks[0].purchasedAt)}
+          onCheckRecords={() => openCalendar(intakeDrinks[0].purchasedAt, 'caffeine')}
           onRecord={recordIntakes}
         />
       )}

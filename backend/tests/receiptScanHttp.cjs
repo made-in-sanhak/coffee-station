@@ -17,8 +17,9 @@ test('matches store aliases and options to a single menu ID, preserving the OCR 
     if (sql.includes('FROM cafes')) return [[{ id: '9002', name: '스타벅스 행신역점' }]];
     assert.deepEqual(parameters, ['9002']);
     return [[
-      { id: '1', name: '아메리카노', size: 'Tall' },
-      { id: '1', name: '아메리카노', size: 'Grande' },
+      { id: '1', name: '아메리카노', size: 'Tall', temperature: 'ICE', caffeineMg: 155.5 },
+      { id: '1', name: '아메리카노', size: 'Tall', temperature: 'HOT', caffeineMg: 150 },
+      { id: '1', name: '아메리카노', size: 'Grande', temperature: 'ICE', caffeineMg: null },
       { id: '341', name: '블론드 카페 아메리카노', size: 'Tall' },
       { id: '42', name: '중복 메뉴', size: 'Tall' },
       { id: '43', name: '중복메뉴', size: 'Tall' },
@@ -36,6 +37,7 @@ test('matches store aliases and options to a single menu ID, preserving the OCR 
     '카페 아메리카노 (ICE 특별)', '수박 주스 (착즙) [ICE Tall]',
     '카페 아메리카노 (ICE/Tall)', '카페 아메리카노 [ICE,Tall]',
     '카페 아메리카노 (ICE/특별)', '수박 주스 (착즙) [ICE, Tall]',
+    '아메리카노', '아메리카노 (ICE/Grande)', '아메리카노 (HOT/Grande)',
   ];
   const draft = { ...parseReceipt(receipt), storeName: '스타벅스 (행신역점)', items: names.map(menuName => ({ menuName })) };
   const matched = await matchReceiptMenus(draft);
@@ -43,9 +45,16 @@ test('matches store aliases and options to a single menu ID, preserving the OCR 
     '1', '341', undefined, undefined, '44', '1', '1', undefined, '45', undefined, undefined,
     '1', '1', undefined, '47',
     '1', '1', undefined, '47',
+    '1', '1', '1',
   ]);
   assert.deepEqual(matched.items.map(item => item.menuName), names);
   assert.equal(matched.items[0].standardMenuName, '아메리카노');
+  assert.equal(matched.items[0].matchedCaffeineMg, 155.5);
+  assert.equal(matched.items[5].matchedCaffeineMg, 150);
+  assert.equal(matched.items[15].matchedCaffeineMg, 155.5);
+  assert.deepEqual(matched.items.slice(-3).map(item => item.matchedCaffeineMg), [
+    undefined, undefined, undefined,
+  ]);
   assert.equal(matched.verified, false);
   assert.deepEqual(await matchReceiptMenus({ ...draft, storeName: '스타벅스' }), { ...draft, storeName: '스타벅스' });
 });

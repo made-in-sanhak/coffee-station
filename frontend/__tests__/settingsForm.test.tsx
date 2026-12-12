@@ -7,6 +7,7 @@ import { useAuthStore } from '../src/store/authStore';
 import { useConfigStore } from '../src/store/configStore';
 import { useKakaoSettingsStore } from '../src/store/kakaoSettingsStore';
 import { useSessionStore } from '../src/store/sessionStore';
+import { env } from '../src/utils/env';
 import LoginScreen from '../src/screens/auth/LoginScreen';
 import SettingsScreen from '../src/screens/settings/SettingsScreen';
 
@@ -81,10 +82,34 @@ test('release settings hides technical inputs and preserves stored configuration
     expect(rendered).not.toContain(text);
   }
   expect(button('오픈소스 안내')).toBeDefined();
+  expect(button('개발용 점주 로그인')).toBeUndefined();
   await act(() => button('카카오 계정으로 로그인').props.onPress());
   expect(navigate).toHaveBeenCalledWith('Login', undefined, { pop: true });
   expect(useKakaoSettingsStore.getState().settings).toEqual(savedSettings);
   expect(useConfigStore.getState().backendUrl).toBe(serverUrl);
+});
+
+test('local development settings opens owner code entry without ending the current session', async () => {
+  jest.replaceProperty(env, 'useMockApi', false);
+  await act(() => useConfigStore.setState({ backendUrl: 'http://127.0.0.1:8080' }));
+  const session = {
+    accessToken: 'service-token', refreshToken: 'service-refresh',
+    user: { id: 42, nickname: '회원', profileImageUrl: null },
+  };
+  await act(() => useAuthStore.getState().setSession(session));
+  const navigate = await renderSettings();
+
+  await act(() => button('개발용 점주 로그인').props.onPress());
+  expect(navigate).toHaveBeenCalledWith('OwnerLogin');
+  expect(useAuthStore.getState()).toMatchObject(session);
+  expect(apiFetch).not.toHaveBeenCalled();
+});
+
+test('development settings hides owner code login for a remote service', async () => {
+  jest.replaceProperty(env, 'useMockApi', false);
+  await renderSettings();
+
+  expect(button('개발용 점주 로그인')).toBeUndefined();
 });
 
 test('development settings saves presets and normalized input and restores the default', async () => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { apiFetch, getApiBaseUrl } from '../../api/client';
+import { canUseDevelopmentOwner } from '../../api/endpoints/developmentOwner';
 import { Button, Card, Field, Screen, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
@@ -9,7 +10,7 @@ import { resolveApiBaseUrl } from '../../config/buildEnvironment';
 import { useSessionStore } from '../../store/sessionStore';
 import { CODE128_LICENSE } from '../coupon/barcode';
 
-function DevelopmentServerSettings() {
+function DevelopmentServerSettings({ onOwnerLogin }: { onOwnerLogin: () => void }) {
   const currentUrl = useConfigStore(getApiBaseUrl);
   const signedIn = useSessionStore(state => state.user !== null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -97,6 +98,14 @@ function DevelopmentServerSettings() {
         disabled={saving}
         onPress={() => save('')}
       />
+      {canUseDevelopmentOwner() && (
+        <Button
+          label="개발용 점주 로그인"
+          variant="outline"
+          disabled={saving}
+          onPress={onOwnerLogin}
+        />
+      )}
     </Card>
   );
 }
@@ -209,7 +218,9 @@ export default function SettingsScreen({
         />
       )}
 
-      {__DEV__ && <DevelopmentServerSettings />}
+      {__DEV__ && (
+        <DevelopmentServerSettings onOwnerLogin={() => navigation.navigate('OwnerLogin')} />
+      )}
 
       <Text style={styles.version}>커피 주유소 1.3</Text>
 

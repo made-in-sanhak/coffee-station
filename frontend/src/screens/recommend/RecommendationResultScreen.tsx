@@ -267,7 +267,6 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
                   <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
                     {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
                     {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
-                    {item.matchedMenu?.isDemo ? ' · 시연 가격' : ''}
                   </Text>
                 </View>
                 {item.matchedMenu && <Price amount={item.matchedMenu.price} lead={index === 0} />}
@@ -305,14 +304,11 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
           {locationUnavailable && (
             <Notice>{preview ? '위치 정보가 없어 매장까지의 직선거리를 표시할 수 없습니다.' : '현재 위치를 확인하지 못해 이동 시간 조건을 적용하지 못했어요.'}</Notice>
           )}
-          {result.mode === 'rules' && (
-            <Notice>{recommendationHeading('rules')} · DB 시연 가격입니다. 실제 판매 가격과 확인일은 검증되지 않았습니다.</Notice>
-          )}
           <View style={styles.explanation}>
             <Info size={16} color={tokens.muted} />
             <Text style={styles.explanationText}>
-              {result.mode === 'ai' ? '순위는 DB 시연 가격으로 정하고, AI는 확인된 사실 문구만 선택했습니다.'
-                : '선택한 조건에 맞는 DB 시연 가격을 기준으로 정렬했습니다.'}
+              {result.mode === 'ai' ? '순위는 메뉴 가격으로 정하고, AI는 확인된 사실 문구만 골랐어요. 실제 가격은 매장에서 달라질 수 있어요.'
+                : '선택한 조건에 맞는 메뉴 가격을 기준으로 정렬했어요. 실제 가격은 매장에서 달라질 수 있어요.'}
             </Text>
           </View>
         </>

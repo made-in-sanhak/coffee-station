@@ -250,10 +250,10 @@ test('map shows only DB cafes with a matching price, excluding duplicate SDK pla
   await act(() => tree!.unmount());
 });
 
-test('지도 목록 줄에는 시연 가격 안내를 적지 않고, 매장 상세의 가격 출처에는 남긴다', async () => {
+test('지도 목록과 매장 상세에 시연 가격·가격 출처 표시를 하지 않는다', async () => {
   const demoMenu = { id: 'demo-offer', cafeId: '9101', name: '아메리카노', size: '기본', temperature: 'ICE',
     price: 1800, caffeineMg: null, available: true, source: 'DEMO', isDemo: true, priceScope: 'STORE' };
-  const demoCafe = { id: '9101', name: '시연 가격 카페', address: '행신', latitude: 37.5, longitude: 127, menus: [demoMenu] };
+  const demoCafe = { id: '9101', name: '행신 테스트 카페', address: '행신', latitude: 37.5, longitude: 127, menus: [demoMenu] };
   mockResources['/api/cafes'] = [
     demoCafe,
     { id: '9102', name: '브랜드 가격 카페', address: '행신', latitude: 37.5, longitude: 127,
@@ -267,7 +267,7 @@ test('지도 목록 줄에는 시연 가격 안내를 적지 않고, 매장 상�
     expect(byId(tree, 'cafe-9101')).toBeDefined();
     const mapText = JSON.stringify(tree.toJSON());
     expect(mapText).toContain('1,800');
-    expect(mapText).not.toContain('시연 가격 · 확인일 미확인');
+    expect(mapText).not.toContain('시연');
     expect(mapText).not.toContain('점주 확인');
     expect(mapText).toContain('브랜드 기준 가격');
 
@@ -276,7 +276,12 @@ test('지도 목록 줄에는 시연 가격 안내를 적지 않고, 매장 상�
     await act(() => tree.update(
       <CafeDetailScreen {...props<React.ComponentProps<typeof CafeDetailScreen>>(nav, { cafeId: '9101', cafe: demoCafe })} />,
     ));
-    expect(JSON.stringify(tree.toJSON())).toContain('시연 가격 · 확인일 미확인');
+    const detailText = JSON.stringify(tree.toJSON());
+    expect(detailText).not.toContain('시연 가격 · 확인일 미확인');
+    expect(detailText).toContain('1,800');
+    expect(detailText).not.toContain('가격 출처');
+    expect(detailText).not.toContain('시연');
+    expect(detailText).not.toContain('점주 확인');
   } finally {
     await act(() => tree.unmount());
   }

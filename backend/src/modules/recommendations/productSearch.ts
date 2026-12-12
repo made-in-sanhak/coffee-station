@@ -177,7 +177,7 @@ export async function searchProducts(
         reviewCount: Number(cafe.review_count),
         tags: [
           cafe.has_drive_thru ? "드라이브스루" : null,
-          menu.source === "DEMO" ? "시연 가격" : "점주 확인",
+          menu.source === "OWNER" ? "점주 확인" : null,
         ].filter(Boolean),
       },
       score: 0,
@@ -199,8 +199,8 @@ export async function searchProducts(
         `${menu.menu_name} ${menu.option_name} ${
           menu.size
         } ${price}원은 선택한 예산 조건에 맞는 ${
-          menu.source === "OWNER" ? "점주 확인" : "DB 시연"
-        } 가격입니다.`,
+          menu.source === "OWNER" ? "점주 확인 " : ""
+        }가격입니다.`,
       ],
     }));
   const hasDemo = items.some((item) => item.matchedMenu.isDemo);
@@ -209,7 +209,7 @@ export async function searchProducts(
     mode: "rules" as const,
     notice:
       hasDemo || !items.length
-        ? "DB 시연 가격이 포함되어 있습니다. 각 메뉴의 출처·확인일을 확인해 주세요."
+        ? "실제 판매 여부와 가격은 매장에서 달라질 수 있습니다."
         : "점주가 확인한 가격입니다. 실제 판매 여부와 가격은 매장에서 달라질 수 있습니다.",
   };
 }

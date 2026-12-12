@@ -59,7 +59,6 @@ export async function nearby(q:Record<string,unknown>,query:Select=select) {
     const cafe=cafes.get(r.cafe_id)??{id:r.cafe_id,name:r.name,address:r.address,latitude:lat,longitude:lng,
       distance,minPrice:price,verified:false,tags:[],menus:[],
       placeUrl:r.kakao_place_id?`https://place.map.kakao.com/${encodeURIComponent(String(r.kakao_place_id))}`:undefined};
-    if (!owner && !cafe.tags.includes('시연 가격')) cafe.tags.push('시연 가격');
     cafe.minPrice=Math.min(cafe.minPrice,price);cafe.menus.push(menu);cafes.set(r.cafe_id,cafe);
   }
   return [...cafes.values()].sort((a,b)=>(q.sort==='distance'?a.distance-b.distance:a.minPrice-b.minPrice)||a.id.localeCompare(b.id));

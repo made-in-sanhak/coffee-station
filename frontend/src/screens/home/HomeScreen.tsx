@@ -109,8 +109,6 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
                 </React.Fragment>
               ))}
             </View>
-            {comparable.some(({ menu }) => menu.isDemo || menu.source === 'DEMO') &&
-              <Text style={s.boardMeta}>시연용 가격이 포함돼요.</Text>}
           </>
         ) : (
           <Text accessibilityLiveRegion="polite" style={s.boardEmpty}>

@@ -6,7 +6,12 @@ import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
-import { confirmReceipt, receiptIdOf, receiptReward } from "../coupons/rewards";
+import {
+  confirmReceipt,
+  lockRewardUser,
+  receiptIdOf,
+  receiptReward,
+} from "../coupons/rewards";
 
 export function purchaseMonth(value: unknown) {
   if (
@@ -152,6 +157,8 @@ router.post("/batch", async (req, res) => {
     .update(JSON.stringify(records))
     .digest("hex");
   const saved = await transaction(async (conn) => {
+    // 영수증 인증이 있으면 회원 잠금을 가장 먼저 잡습니다(rewards.ts lockRewardUser 설명 참고).
+    if (receiptId) await lockRewardUser(conn, userId);
     await conn.query(
       "INSERT IGNORE INTO purchase_batches(user_id,request_key,fingerprint) VALUES(?,?,?)",
       [userId, idempotencyKey, fingerprint]

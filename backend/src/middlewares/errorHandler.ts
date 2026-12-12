@@ -10,7 +10,7 @@ export const notFound: RequestHandler = (req, res) => {
 // 모든 오류를 공통 응답 형식으로 변환 (Express 5는 async 함수의 오류도 자동으로 여기로 옵니다)
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof AppError) {
-    res.status(err.status).json(fail(err.message));
+    res.status(err.status).json(fail(err.message, err.code));
     return;
   }
   if ((err as { type?: string }).type === 'entity.parse.failed') {

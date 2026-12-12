@@ -87,10 +87,15 @@ test(
       assert.ok("verificationNote" in (await scan(alice, receipt(60 * 24 * 31))));
       assert.ok("verificationNote" in (await scan(alice, receipt(-30))));
 
-      // 처음 두 장: 도장만 찍히고 쿠폰은 없습니다.
-      for (const n of [1, 2]) {
-        const { id } = await scan(alice, receipt(n));
-        const saved = await save(alice, id, "coupon-key-" + n);
+      // 처음 두 장: 도장만 찍히고 쿠폰은 없습니다. 서로 다른 영수증·요청 키를 동시에 저장해도
+      // 회원 잠금을 먼저 잡으므로 교착 상태 없이 둘 다 저장돼야 합니다(PR #84 리뷰).
+      const first = await scan(alice, receipt(1));
+      const second = await scan(alice, receipt(2));
+      const together = await Promise.all([
+        save(alice, first.id, "coupon-key-1"),
+        save(alice, second.id, "coupon-key-2"),
+      ]);
+      for (const saved of together) {
         assert.equal(saved.status, 200, JSON.stringify(saved));
         assert.ok(saved.data.every((p) => p.verified && p.source === "ocr"));
       }
@@ -101,13 +106,16 @@ test(
 
       // 다른 사람이 받은 영수증 id로는 인증할 수 없습니다.
       const third = await scan(alice, receipt(3));
-      assert.equal((await save(bob, third.id, "bob-steals")).status, 404);
+      const stolen = await save(bob, third.id, "bob-steals");
+      assert.equal(stolen.status, 404);
+      assert.equal(stolen.code, "RECEIPT_REJECTED");
 
       // 같은 영수증을 동시에 두 번 저장해도 한 번만 인증되고, 같은 요청 키 재시도는 그대로 성공합니다.
       const retries = await Promise.all([save(alice, third.id, "coupon-key-3"), save(alice, third.id, "coupon-key-3")]);
       assert.deepEqual(retries.map((r) => r.status), [200, 200], JSON.stringify(retries));
       const again = await save(alice, third.id, "coupon-key-3-other");
       assert.equal(again.status, 409);
+      assert.equal(again.code, "RECEIPT_REJECTED");
 
       // 세 번째 인증에서 1,000원 쿠폰 1장이 30일 기한으로 발급됩니다.
       stats = await request("/users/me/statistics");
@@ -132,7 +140,12 @@ test(
       assert.equal((await save(bob, bobFirst.id, "bob-receipt-4")).status, 200);
       const lost = await save(alice, aliceSecond.id, "alice-receipt-4");
       assert.equal(lost.status, 409);
+      assert.equal(lost.code, "RECEIPT_REJECTED");
       assert.match(lost.message, /한 번만/);
+      // 거절된 요청은 롤백되어, 같은 내용을 인증 없이 새 요청 키로 저장할 수 있습니다.
+      const plain = await save(alice, null, "alice-receipt-4-plain");
+      assert.equal(plain.status, 200);
+      assert.ok(plain.data.every((p) => !p.verified));
 
       // 쿠폰 사용: 다른 사람은 404, 한 번 사용하면 다시 쓸 수 없습니다.
       assert.equal((await request(`/coupons/${coupon.id}/use`, "POST", bob, {})).status, 404);

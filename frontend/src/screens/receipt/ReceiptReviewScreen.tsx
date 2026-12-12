@@ -50,9 +50,16 @@ export default function ReceiptReviewScreen({
   navigation,
   route,
 }: RootStackScreenProps<'ReceiptReview'>) {
-  const { draft, localPurchaseId } = route.params;
+  const { draft: scannedDraft, localPurchaseId } = route.params;
   const preview = useRewardPreview();
-  const mockScan = preview && draft.sample && draft.id === mockReceiptId;
+  const mockScan =
+    preview && scannedDraft.sample && scannedDraft.id === mockReceiptId;
+  // 서버가 영수증 인증을 확정적으로 거절하면(RECEIPT_REJECTED, 저장은 롤백됨) 영수증 id를 떼고
+  // 같은 내용을 인증 없는 기록으로 저장하거나 다시 찍을 수 있게 해요.
+  const [rejection, setRejection] = useState<string | null>(null);
+  const draft = rejection
+    ? { ...scannedDraft, id: undefined, verificationNote: rejection }
+    : scannedDraft;
   const [sampleDrinks, setSampleDrinks] = useState<PurchaseInput[] | null>(
     null,
   );
@@ -191,6 +198,17 @@ export default function ReceiptReviewScreen({
       if (localPurchaseId) navigation.goBack();
       else navigation.replace('Calendar');
     } catch (cause) {
+      if (
+        !savedRemote.current &&
+        cause instanceof ApiError &&
+        cause.code === 'RECEIPT_REJECTED'
+      ) {
+        // 인증 거절은 서버가 저장을 롤백했다는 뜻이라 같은 요청 키를 버려도 중복 저장되지 않아요.
+        idempotencyKey.current = null;
+        setRejection(cause.message);
+        setError(null);
+        return;
+      }
       // Input validation rejects the batch before it can commit. Other errors
       // can hide a committed response and must retain the request identity.
       if (

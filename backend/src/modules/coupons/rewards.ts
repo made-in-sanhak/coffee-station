@@ -23,6 +23,16 @@ const normalize = (text: string) =>
   text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 const dayMs = 86400000;
 const isDuplicate = (error: unknown) => (error as { code?: string })?.code === 'ER_DUP_ENTRY';
+// 저장 요청이 확실히 롤백된 인증 거절입니다. 같은 요청을 다시 보내도 성공하지 않으므로
+// 앱은 이 코드를 받으면 요청 키를 버리고 재촬영이나 미인증 기록 저장을 고를 수 있게 합니다.
+export const RECEIPT_REJECTED = 'RECEIPT_REJECTED';
+const rejected = (status: number, message: string) => new AppError(status, message, RECEIPT_REJECTED);
+
+// 같은 회원의 영수증 인증·쿠폰 발급을 한 줄로 세웁니다. 다른 잠금보다 먼저, 트랜잭션의 첫 작업으로 잡아야
+// purchase_batches 등의 users FK 검사(공유 잠금)와 엇갈려 교착 상태가 생기지 않습니다.
+export async function lockRewardUser(conn: PoolConnection, userId: number) {
+  await conn.query('SELECT user_id FROM users WHERE user_id=? FOR UPDATE', [userId]);
+}
 
 // 같은 영수증 판단: 매장명·결제 시각(초)·합계·승인번호. 사용자가 고친 값이 아니라 OCR 값만 씁니다.
 export function receiptFingerprint(receipt: Required<Pick<ScannedReceipt, 'storeName' | 'purchasedAt'>> & { total: number; transactionRef?: string }) {
@@ -66,7 +76,7 @@ export function receiptIdOf(value: unknown) {
   return value;
 }
 
-// 구매 기록 저장 트랜잭션 안에서 호출합니다. 영수증을 인증하고, 3장째마다 쿠폰을 한 장 발급합니다.
+// 구매 기록 저장 트랜잭션 안에서, lockRewardUser 다음에 호출합니다. 영수증을 인증하고, 3장째마다 쿠폰을 한 장 발급합니다.
 export async function confirmReceipt(
   conn: PoolConnection,
   userId: number,
@@ -74,24 +84,24 @@ export async function confirmReceipt(
   requestKey: string,
   now = new Date(),
 ) {
-  // 같은 회원의 인증·발급을 한 줄로 세워 n번째 쿠폰이 두 번 계산되지 않게 합니다.
-  await conn.query('SELECT user_id FROM users WHERE user_id=? FOR UPDATE', [userId]);
+  // 호출한 쪽이 이미 잡았으면 같은 트랜잭션이라 바로 통과합니다. n번째 쿠폰이 두 번 계산되지 않게 합니다.
+  await lockRewardUser(conn, userId);
   const [rows] = await conn.query<RowDataPacket[]>(
     'SELECT status,dedupe_hash dedupeHash,created_at createdAt FROM receipts WHERE receipt_id=? AND user_id=? FOR UPDATE',
     [receiptId, userId],
   );
   const receipt = rows[0];
-  if (!receipt) throw new AppError(404, '영수증 인식 결과를 찾을 수 없어요. 다시 촬영해 주세요.');
-  if (receipt.status !== 'PENDING') throw new AppError(409, '이미 인증에 사용한 영수증이에요.');
+  if (!receipt) throw rejected(404, '영수증 인식 결과를 찾을 수 없어요. 다시 촬영하거나 인증 없이 저장해 주세요.');
+  if (receipt.status !== 'PENDING') throw rejected(409, '이미 인증에 사용한 영수증이에요. 인증 없이 기록으로 저장할 수 있어요.');
   if (new Date(receipt.createdAt).getTime() < now.getTime() - SCAN_VALID_HOURS * 3600000)
-    throw new AppError(409, '영수증을 읽은 지 오래되어 인증할 수 없어요. 다시 촬영해 주세요.');
+    throw rejected(409, '영수증을 읽은 지 오래되어 인증할 수 없어요. 다시 촬영하거나 인증 없이 저장해 주세요.');
   try {
     await conn.query(
       "UPDATE receipts SET status='CONFIRMED',confirmed_hash=dedupe_hash,request_key=?,confirmed_at=? WHERE receipt_id=?",
       [requestKey, now, receiptId],
     );
   } catch (error) {
-    if (isDuplicate(error)) throw new AppError(409, '같은 영수증은 한 번만 인증할 수 있어요.');
+    if (isDuplicate(error)) throw rejected(409, '같은 영수증은 한 번만 인증할 수 있어요. 인증 없이 기록으로 저장할 수 있어요.');
     throw error;
   }
   const [[count]] = await conn.query<RowDataPacket[]>(

@@ -406,3 +406,49 @@ test('a receipt the server cannot verify explains why and saves as a plain recor
   expect((api.post as jest.Mock).mock.calls[0][1].items[0].receiptId).toBeUndefined();
   await act(() => tree.unmount());
 });
+
+test('a definitive receipt rejection unlocks retake and saves the same items without verification', async () => {
+  useSessionStore.setState({
+    user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null },
+    accessToken: 'token',
+  });
+  (native.randomHex as jest.Mock)
+    .mockResolvedValueOnce('verify-key')
+    .mockResolvedValueOnce('plain-key');
+  const message = '같은 영수증은 한 번만 인증할 수 있어요. 인증 없이 기록으로 저장할 수 있어요.';
+  (api.post as jest.Mock)
+    .mockRejectedValueOnce(new ApiError(409, message, 'RECEIPT_REJECTED'))
+    .mockResolvedValueOnce([]);
+  const receiptId = '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d';
+  const { tree, replace } = await render({ ...draft, scanned: true, id: receiptId });
+  const retake = () =>
+    tree.root.findAll(node => node.props.label === '다시 찍기' && node.props.onPress)[0];
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  expect(replace).not.toHaveBeenCalled();
+  expect(control(tree, 'receipt-verification-note').props.children).toBe(message);
+  expect(control(tree, 'receipt-live-reward')).toBeUndefined();
+  expect(retake().props.disabled).toBe(false);
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  const [first, second] = (api.post as jest.Mock).mock.calls.map(call => call[1]);
+  expect(first).toMatchObject({ idempotencyKey: 'verify-key', items: [expect.objectContaining({ source: 'ocr', receiptId })] });
+  expect(second.idempotencyKey).toBe('plain-key');
+  expect(second.items).toEqual([expect.objectContaining({ source: 'manual' })]);
+  expect(second.items[0].receiptId).toBeUndefined();
+  expect(replace).toHaveBeenCalledWith('Calendar');
+  await act(() => tree.unmount());
+});
+
+test('an unexplained 409 keeps the request key so a lost response is never saved twice', async () => {
+  useSessionStore.setState({
+    user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null },
+    accessToken: 'token',
+  });
+  (native.randomHex as jest.Mock).mockResolvedValue('same-key');
+  (api.post as jest.Mock).mockRejectedValue(new ApiError(409, '이미 다른 내용으로 사용한 저장 요청입니다.'));
+  const { tree } = await render({ ...draft, scanned: true, id: '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d' });
+  await act(async () => control(tree, 'receipt-save').props.onPress());
+  const retake = tree.root.findAll(node => node.props.label === '다시 찍기' && node.props.onPress)[0];
+  expect(retake.props.disabled).toBe(true);
+  expect(control(tree, 'receipt-verification-note')).toBeUndefined();
+  await act(() => tree.unmount());
+});

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Check, ChevronDown, Flame, Info, SlidersHorizontal, Snowflake } from 'lucide-react-native';
+import { Check, ChevronDown, Flame, SlidersHorizontal, Snowflake } from 'lucide-react-native';
 import type { ComparisonItem } from '../../app/domain';
 import { Button, Empty, Notice, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { ChoiceSegment, RankedPriceRow, StatsBoard, fonts } from '../../components/map/ExploreParts';
@@ -9,7 +9,7 @@ import { storeBrand } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import {
-  cheapestMenu, distanceLabel, isDemoSource, MENU_CHOICES, priceSummary, temperatureLabel, walkLabel,
+  cheapestMenu, distanceLabel, MENU_CHOICES, priceSummary, temperatureLabel, walkLabel,
   type CafeSort,
 } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
@@ -25,7 +25,6 @@ const TEMPERATURES = [
   { value: 'ICE', label: '아이스', icon: Snowflake },
   { value: 'HOT', label: '핫', icon: Flame },
 ] as const;
-const VERIFIED_SOURCES = ['OWNER', 'RECEIPT'];
 // 온도를 고르면 메뉴 이름도 그 온도에 맞춥니다. 핫에서는 '아이스 ' 이름을 빼고, 아이스에서는 목록의 아이스 이름으로 돌립니다.
 const menuForTemperature = (label: string, temperature: string) =>
   temperature === 'HOT' ? label.replace(/^아이스\s+/, '')
@@ -116,11 +115,6 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
       ? { comparedOption: { menu, size: items.find(item => item.cafeId === id)?.size ?? size, temperature } }
       : {}),
   });
-  const hasDemo = items.some(item => isDemoSource(item.source));
-  // 디자인 문구는 확인된 출처(점주 등록·영수증)만 있을 때 씁니다. 시연 가격을 확인된 가격처럼 말하지 않습니다.
-  const sourceNote = hasDemo ? '시연 가격이 섞여 있어요. 확인된 가격만 점주 등록·영수증 인증을 기준으로 해요'
-    : items.length && items.every(item => VERIFIED_SOURCES.includes(item.source ?? '')) ? '가격은 점주 등록과 영수증 인증을 기준으로 해요'
-      : '가격은 지점마다 다를 수 있어요. 출처와 확인일은 카페 상세에서 볼 수 있어요.';
   const closeChooser = () => setChooser(null);
   // 온도를 직접 고르면 그 온도에 맞는 메뉴만 보여 줍니다. 아직 고르지 않았으면 메뉴 이름이 온도를 정합니다.
   const menuChoices = [...new Set([...MENU_CHOICES, menu].map(label =>
@@ -166,7 +160,6 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
           return (
             <RankedPriceRow key={item.cafeId} name={item.cafeName}
               meta={[distanceLabel(item.distance), walkLabel(item.distance)].filter(Boolean).join(' · ')}
-              note={isDemoSource(item.source) ? '시연 가격 · 확인일 미확인' : undefined}
               pill={lowest ? { label: '최저', tone: 'lowest' } : item.source === 'OWNER' ? { label: '점주 확인', tone: 'owner' } : undefined}
               price={item.price} average={summary.average} lowest={lowest} divider={index > 0}
               rank={sort === 'price' ? prices.indexOf(item.price) + 1 : undefined}
@@ -181,10 +174,6 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
         {!items.length && !unknown.length && (
           <Empty message={result.loading ? '메뉴 가격을 불러오는 중입니다.' : '아직 비교할 메뉴 가격이 없습니다.'} onRetry={result.reload} />
         )}
-      </View>
-      <View style={styles.source}>
-        <Info size={16} color={tokens.v2.muted} strokeWidth={2} />
-        <Text style={[fonts.p400, styles.sourceText]}>{sourceNote}</Text>
       </View>
       {result.error ? (
         <View style={styles.failure} accessibilityLiveRegion="polite">
@@ -278,8 +267,6 @@ const styles = StyleSheet.create({
   sort: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   sortText: { fontSize: 14, letterSpacing: -0.18, color: tokens.v2.muted },
   list: { marginBottom: 8 },
-  source: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
-  sourceText: { flex: 1, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.v2.muted },
   scrim: { flex: 1, backgroundColor: tokens.explore.sheetScrim },
   sheet: {
     // 아래 여백은 마지막 칸 사이 간격(14)과 SheetBottomInset(제스처 바 높이)이 맡습니다.

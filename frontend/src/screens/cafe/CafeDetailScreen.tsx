@@ -55,17 +55,15 @@ import {
 
 const isDemoMenu = (menu: Menu) => !!menu.isDemo || isDemoSource(menu.source);
 
-// 가격판·메뉴 분류 오른쪽 출처 표시. 시연 가격과 브랜드 기준 가격은 확인 표시(체크)를 붙이지 않습니다.
+// 가격판·메뉴 분류 오른쪽 표시. 점주 확인·영수증 인증처럼 확인된 가격에만 배지를 붙이고,
+// 그 밖의 가격(시연 자료·브랜드 기준·출처 미상)에는 아무 표시도 하지 않습니다. 확인되지 않은 가격을 확인된 것처럼 꾸미지 않습니다.
 function sourceBadge(menus: Menu[]) {
-  const first = menus[0];
-  if (!first) return null;
-  if (menus.some(isDemoMenu)) return { verified: false, text: '시연 가격' };
-  if (menus.some(menu => menu.priceScope === 'BRAND')) return { verified: false, text: '브랜드 기준 가격' };
+  if (!menus.length || menus.some(isDemoMenu) || menus.some(menu => menu.priceScope === 'BRAND')) return null;
   const latest = menus.map(menu => menu.checkedAt).filter((value): value is string => !!value).sort().pop();
   const date = latest ? ' · ' + dottedDate(latest, false) : '';
   if (menus.every(menu => menu.source === 'OWNER')) return { verified: true, text: '점주 확인' + date };
   if (menus.every(menu => menu.source === 'RECEIPT')) return { verified: true, text: '영수증 인증' + date };
-  return { verified: false, text: (first.source ? '출처 ' + first.source : '출처 미확인') + date };
+  return null;
 }
 
 // 타임딜 남은 시간(03). 화면 전체가 매초 다시 그려지지 않게 이 부분만 갱신합니다.
@@ -331,14 +329,6 @@ export default function CafeDetailScreen({
   );
   const nearAverage = (!comparedOption || comparedMenu) ? comparison.summary?.average ?? null : null;
   const difference = representative && nearAverage !== null ? nearAverage - representative.price : null;
-  const source = representative ?? menus[0];
-  const sourceDemo = !!source && isDemoMenu(source);
-  const priceOrigin = !source ? '' : sourceDemo ? '시연 가격 · 확인일 미확인'
-    : source.priceScope === 'BRAND' ? '브랜드 기준 가격'
-      : source.source === 'OWNER' ? '점주 등록' : source.source === 'RECEIPT' ? '영수증 인증' : source.source ?? '미확인';
-  const sourceLabel = source
-    ? '가격 출처 · ' + priceOrigin + (source.checkedAt && !sourceDemo ? ' · ' + dottedDate(source.checkedAt) + ' 확인' : '')
-    : '출처와 확인일은 가격 등록 후 표시됩니다.';
   const boardBadge = representative ? sourceBadge([representative]) : null;
   const sectionBadge = sourceBadge(filteredMenus);
   const secondaryMenus = availableMenus.filter(menu => menu.id !== representative?.id && menu.name !== representative?.name)
@@ -387,12 +377,6 @@ export default function CafeDetailScreen({
       </View>
     );
   };
-  const sourceLine = (
-    <View style={styles.source}>
-      <Info size={16} color={tokens.v2.muted} strokeWidth={2} />
-      <Text style={[fonts.p400, styles.sourceText]}>{sourceLabel}</Text>
-    </View>
-  );
 
   return (
     <Screen navigation={navigation} header={false} scroll={false} surface="white" contentStyle={styles.page}
@@ -478,7 +462,6 @@ export default function CafeDetailScreen({
                 <ChevronDown size={18} color={tokens.ink} strokeWidth={2} />
               </Pressable>
             )}
-            {sourceLine}
           </ScrollView>
         </>
       ) : (
@@ -500,23 +483,19 @@ export default function CafeDetailScreen({
             </View>
           </View>
           <View style={styles.statusRow}>
-            {representative && (
-              env.useMockApi ? (
-                <View style={[styles.status, styles.statusGreen]}>
-                  <CircleCheck size={16} color={tokens.green} strokeWidth={2} />
-                  <Text style={[fonts.p700, styles.statusText, styles.statusTextGreen]}>주문 미리보기</Text>
-                </View>
-              ) : (
-                <View style={styles.status}>
-                  <Text style={[fonts.p700, styles.statusText]}>일반 주문 준비 중</Text>
-                </View>
-              )
+            {representative && env.useMockApi && (
+              <View style={[styles.status, styles.statusGreen]}>
+                <CircleCheck size={16} color={tokens.green} strokeWidth={2} />
+                <Text style={[fonts.p700, styles.statusText, styles.statusTextGreen]}>주문 미리보기</Text>
+              </View>
             )}
-            <View style={styles.status}>
-              <Text style={[fonts.p700, styles.statusText]}>
-                {open ? '영업 중' + (cafe.closesAt ? ' · ' + cafe.closesAt + '까지' : '') : '영업 정보 없음'}
-              </Text>
-            </View>
+            {open && (
+              <View style={styles.status}>
+                <Text style={[fonts.p700, styles.statusText]}>
+                  {'영업 중' + (cafe.closesAt ? ' · ' + cafe.closesAt + '까지' : '')}
+                </Text>
+              </View>
+            )}
             {through && (
               <View style={styles.status}>
                 <Car size={16} color={tokens.v2.label} strokeWidth={2} />
@@ -620,7 +599,6 @@ export default function CafeDetailScreen({
           {overviewMenus.length > 0 ? <View>{overviewMenus.map((menu, index) => menuRow(menu, index, false))}</View> : (
             <Text style={[fonts.p400, styles.meta]}>등록된 메뉴 가격이 없습니다.</Text>
           )}
-          {sourceLine}
           {menus.length > 0 && (
             <Pressable accessibilityRole="button" accessibilityLabel="가격 확인 요청" hitSlop={8}
               onPress={openPriceRequest} style={styles.request}>

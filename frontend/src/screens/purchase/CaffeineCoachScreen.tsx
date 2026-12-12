@@ -543,7 +543,7 @@ function ReplyMenus({ reply }: { reply: CoachReply }) {
               <CircleCheck size={18} color={tokens.green} />
               <View style={s.grow}>
                 <Text style={s.compareName}>{menu.name} {menu.size}</Text>
-                <Text style={s.compareCafe}>{menu.cafeName}{menu.isDemo ? ' · 시연 가격' : ''}</Text>
+                <Text style={s.compareCafe}>{menu.cafeName}</Text>
               </View>
               {menu.caffeineMg !== null && (
                 <Text style={s.compareValue}>{menu.caffeineMg} <Text style={s.compareArrow}>→</Text> {Math.round((reply.today.todayMg + menu.caffeineMg) * 10) / 10}mg</Text>

@@ -89,6 +89,42 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
 
+test('opening after a receipt save loads the purchase month and selects its Korean date', async () => {
+  const record = {
+    id: 'server-receipt',
+    cafeName: '영수증 결제 매장',
+    menuName: '아메리카노',
+    quantity: 1,
+    unitPrice: 2000,
+    total: 2000,
+    purchasedAt: '2026-09-30T16:10:00Z',
+    source: 'ocr',
+    verified: true,
+    caffeineMg: null,
+  } satisfies Purchase;
+  useSessionStore.setState({
+    user: { id: 'receipt-user', nickname: '회원', role: 'USER', profileImageUrl: null },
+  });
+  mockUseResource.mockImplementation((path: string, query?: { month?: string }) => ({
+    data: path === '/api/purchases' && query?.month === '2026-10' ? [record] : undefined,
+  }));
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate: jest.fn() } as never}
+          route={{ params: { purchaseDate: '2026-10-01' } } as never}
+        />,
+      );
+    });
+    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-10' }, true);
+    expect(JSON.stringify(tree.toJSON())).toContain(record.cafeName);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test.each(['local', 'server'])(
   'selecting a %s purchase date shows that day and the month stats',
   async source => {

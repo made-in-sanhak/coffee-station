@@ -46,3 +46,21 @@ MySQL DDL은 트랜잭션으로 되돌릴 수 없으므로 부분 생성 상태�
 
 임시 매장 좌표나 검증 날짜를 만들어 빈 값을 채우지 않았다.
 행신 자료만 승인된 범위에서 테스트했다. 기존 모의 개발 기본 설정은 그대로 유지한다.
+
+## 행신역 매장 리뷰 조회
+
+`haengsin_survey_reviews_schema.sql`은 수업 시연용 DB에 빈 리뷰 조회 테이블을 만든다. 리뷰를 적재하려면 별도로 받은 `haengsin_survey_reviews.sql`을 같은 DB에 실행한다. 적재 파일에 테이블 생성 구문도 포함되어 있으므로 적재 파일만 실행해도 된다.
+
+MySQL 8.4 클라이언트에서 수업 시연에 사용할 DB를 선택하고 실행한다. `SOURCE`의 경로는 실제 파일 위치로 바꾼다.
+
+```sql
+SOURCE /path/to/haengsin_survey_reviews.sql
+
+SELECT source_group, cafe_name, review_text
+FROM haengsin_survey_reviews
+ORDER BY source_group, cafe_name, review_key;
+```
+
+`source_group`의 `seed`는 초기 매장, `collected`는 추가 조사 매장이다. 초기 매장은 `seed_cafe_id`로 기존 매장과 연결할 수 있다. 매장명도 함께 확인한다. 추가 조사 매장의 ID는 `NULL`이다.
+
+같은 구분과 매장명, 본문을 다시 적재하면 기존 행을 유지한다. 서버 시작이나 배포 과정에서는 이 테이블에 자동으로 데이터를 적재하지 않는다.

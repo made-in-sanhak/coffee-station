@@ -33,7 +33,7 @@ type RecommendationDraft = Pick<
   'purposes' | 'tastes' | 'query'
 > & {
   budget?: RecommendationRequest['budget'];
-  travel?: Pick<RecommendationRequest, 'travelMode' | 'travelMinutes'>;
+  travel?: Pick<RecommendationRequest, 'travelMode' | 'travelMinutes'> | null;
 };
 
 export default function RecommendScreen({
@@ -170,7 +170,7 @@ export default function RecommendScreen({
       const normalizedRequest = makeRecommendationRequest({
         ...criteria,
         budget: budget ?? null,
-        ...(travel ?? defaultTravel),
+        ...(travel === null ? { ...defaultTravel, travelMinutes: 0 } : travel ?? defaultTravel),
         ...location,
       });
 
@@ -340,10 +340,10 @@ export default function RecommendScreen({
                 setProposal(null);
                 setRequest(previous => ({
                   ...previous,
-                  travel: {
-                    travelMode: item.mode,
-                    travelMinutes: item.minutes,
-                  },
+                  travel: previous.travel?.travelMode === item.mode &&
+                    previous.travel.travelMinutes === item.minutes
+                    ? null
+                    : { travelMode: item.mode, travelMinutes: item.minutes },
                 }));
               }}
             />
@@ -351,7 +351,8 @@ export default function RecommendScreen({
         </View>
         {(!request.travel || !preview) && (
           <Text style={styles.travelHint}>
-            {!request.travel && `선택하지 않으면 ${defaultTravel.travelMode === 'walk' ? '도보' : '차로'} ${defaultTravel.travelMinutes}분을 기준으로 찾아요.`}
+            {request.travel === null && '이동 시간 제한 없이 찾아요.'}
+            {request.travel === undefined && `선택하지 않으면 ${defaultTravel.travelMode === 'walk' ? '도보' : '차로'} ${defaultTravel.travelMinutes}분을 기준으로 찾아요.`}
             {!preview && `${request.travel ? '' : ' '}이동 범위는 현재 위치에서 매장까지의 직선거리로 어림해요.`}
           </Text>
         )}

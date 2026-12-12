@@ -305,6 +305,23 @@ test('saved preferences preselect recommendation chips and later edits retain th
   expect(input().props.value).toBe('입력 중인 문장');
 });
 
+test('pressing the selected travel time removes the limit from the recommendation', async () => {
+  jest.mocked(native.requestLocation).mockResolvedValueOnce({ latitude: 37.5, longitude: 127 });
+  const { tree, navigation } = await render();
+  const chip = () => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '도보 10분')!;
+  await act(() => chip().props.onPress());
+  expect(chip().props.selected).toBe(true);
+  await act(() => chip().props.onPress());
+  expect(chip().props.selected).toBe(false);
+
+  await act(async () => {
+    await tree.root.findByType(ActionButton).props.onPress();
+  });
+  expect(navigation.navigate).toHaveBeenCalledWith('RecommendationResult', {
+    request: expect.objectContaining({ travelMinutes: 0, latitude: 37.5, longitude: 127 }),
+  });
+});
+
 test('unsupported saved tastes do not block natural language preparation', async () => {
   usePersonalStore.setState({ hydrated: true, onboarded: true, preferences: {
     ...DEFAULT_PREFERENCES, purposes: ['매장 이용'], tastes: ['고소한', '디카페인'],

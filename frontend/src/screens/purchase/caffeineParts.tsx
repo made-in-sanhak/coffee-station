@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle } from 'react-native';
+import { StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { Check, ChevronLeft, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react-native';
 import { useResource } from '../../app/api';
@@ -20,7 +21,7 @@ export function monthDay(date: string) {
 }
 
 export function dayLabel(date: string) {
-  return `${monthDay(date)} (${weekdays[new Date(date + 'T00:00:00Z').getUTCDay()]})`;
+  return `${monthDay(date)} ${weekdays[new Date(date + 'T00:00:00Z').getUTCDay()]}요일`;
 }
 
 export function meridiemTime(time: string) {
@@ -206,7 +207,7 @@ export function ActionButton({ label, onPress, Icon, disabled }: {
 }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled} onPress={onPress} style={({ pressed }) => [action.button, (pressed || disabled) && action.dim]}>
+      disabled={disabled} onPress={onPress} style={[action.button, disabled && action.dim]}>
       {Icon && <Icon size={20} color={tokens.white} />}
       <Text style={action.label}>{label}</Text>
     </Pressable>

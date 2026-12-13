@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { ChevronLeft, ChevronRight, CircleAlert, Ellipsis, Keyboard, Mic, Plus, Settings } from 'lucide-react-native';
 import { caffeineDailyPath, deleteIntake, previewIntakes, saveIntakes, type CaffeineDay, type IntakeInput } from '../../api/caffeine';
 import { ApiError } from '../../api/client';
@@ -421,7 +422,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   // 21-1 오늘 카페인
   const signedIn = loggedIn || previewMode;
   return (
-    <Screen title="오늘 카페인" navigation={navigation}
+    <Screen title={signedIn ? dayLabel(viewDate) + (isToday ? ' 오늘' : '') : '카페인 기록'} navigation={navigation}
       headerRight={(
         <Pressable accessibilityRole="button" accessibilityLabel="카페인 코치 설정" hitSlop={10} style={styles.headerIcon} onPress={() => openCoach('settings')}>
           <Settings size={20} color={tokens.ink} />
@@ -444,7 +445,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
               onPress={() => setSelectedDate(shiftDate(viewDate, -1))}>
               <ChevronLeft size={20} color={tokens.muted} />
             </Pressable>
-            <Text style={styles.date}>{dayLabel(viewDate)}{isToday ? ' · 오늘' : ''}{previewMode ? ' · 시연' : ''}</Text>
+            <Text style={styles.date}>카페인 섭취량{previewMode ? ' · 시연' : ''}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="다음 날짜" accessibilityState={{ disabled: isToday }}
               disabled={isToday} hitSlop={10} onPress={() => {
                 const next = shiftDate(viewDate, 1);

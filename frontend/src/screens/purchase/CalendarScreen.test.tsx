@@ -500,10 +500,11 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     ],
   };
   let failMonthly = false;
+  let loadingMonthly = true;
   const reload = jest.fn();
   mockUseResource.mockReset().mockImplementation((path: string, _query: unknown, enabled: boolean) =>
     path === '/api/caffeine/monthly' && enabled
-      ? (failMonthly ? { data: undefined, error: '서비스 서버에 연결할 수 없습니다.', reload } : { data: monthly, error: null, reload })
+      ? loadingMonthly ? { loading: true, reload } : (failMonthly ? { data: undefined, error: '서비스 서버에 연결할 수 없습니다.', reload } : { data: monthly, error: null, reload })
       : { data: undefined, error: null, reload });
   const navigate = jest.fn();
   let tree: Renderer.ReactTestRenderer | undefined;
@@ -515,8 +516,13 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     await act(() => {
       tree = Renderer.create(<CalendarScreen navigation={{ navigate } as never} route={{} as never} />);
     });
+    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, false, 60_000);
     await act(() => pressable(props => props.accessibilityLabel === '카페인').props.onPress());
-    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, true);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, true, 60_000);
+    expect(cell(2).props.accessibilityLabel).toContain('불러오는 중');
+    expect(texts().join('')).not.toContain('0mg');
+    loadingMonthly = false;
+    await act(() => cell(2).props.onPress());
     expect(texts()).toEqual(expect.arrayContaining(['2일 기록 · 하루 평균', '210', '오후 3시', '내 기준 300mg을 넘은 날이 1일 있었어요']));
     expect(cell(2).findAllByType(Text).map(text => textOf(text.props.children))).toEqual(['2', '420']);
     // 함량을 모르는 기록만 있는 날은 숫자를 칠하지 않습니다.
@@ -524,7 +530,7 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     await act(() => cell(2).props.onPress());
     expect(texts()).toEqual(expect.arrayContaining(['2잔 · 420mg', '아메리카노', '185.8mg', '234.2mg']));
     await act(() => cell(3).props.onPress());
-    expect(texts()).toEqual(expect.arrayContaining(['1잔 · 0mg · 미확인 1건', '편의점 커피', '미확인']));
+    expect(texts()).toEqual(expect.arrayContaining(['1잔 · 함량 미확인', '편의점 커피', '미확인']));
     await act(() => pressable(props => props.accessibilityLabel === '12월 카페인 리포트 보기').props.onPress());
     expect(navigate).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'report', month: '2026-12' });
     failMonthly = true;

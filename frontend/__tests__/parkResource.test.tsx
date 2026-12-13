@@ -129,3 +129,30 @@ test.each([403, 404])('resource preserves HTTP %s for access-control handling', 
   expect(result!.errorStatus).toBe(status);
   expect(result!.error).toBe('접근할 수 없습니다.');
 });
+
+test('월별 기록은 처음 열 때 조회하고 재방문 때 재사용하며 변경 후에는 바로 갱신한다', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  clients.push(client);
+  function Month({ active, month }: { active: boolean; month: string }) {
+    useResource('/api/caffeine/monthly', { month }, active, 60_000);
+    return null;
+  }
+  const screen = (active: boolean, month = '2026-12') => (
+    <QueryClientProvider client={client}><Month active={active} month={month} /></QueryClientProvider>
+  );
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(screen(false)); });
+  trees.push(tree);
+  expect(requests).toHaveLength(0);
+  await act(async () => tree.update(screen(true)));
+  await act(async () => tree.update(screen(false)));
+  await act(async () => tree.update(screen(true)));
+  expect(requests).toHaveLength(1);
+  await act(async () => tree.update(screen(true, '2026-11')));
+  expect(requests[1]).toContain('month=2026-11');
+  await act(async () => tree.update(screen(false)));
+  await act(async () => { await client.invalidateQueries(); });
+  await act(async () => tree.update(screen(true)));
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toContain('month=2026-12');
+});

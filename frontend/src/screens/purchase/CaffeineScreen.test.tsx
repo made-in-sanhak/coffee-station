@@ -219,10 +219,19 @@ test('updates the daily query and displayed total at Korean midnight and on retu
     await act(() => { tree = Renderer.create(<CaffeineScreen {...props} />); });
     expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-11-30' }, true);
     expect(remainingText(tree!)).toBe('기준 400mg까지 10mg 남았어요');
+    expect(textOf(tree!.root)).toContain('11월 30일 월요일 오늘');
 
     await act(() => { jest.advanceTimersByTime(1000); });
     expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-12-01' }, true);
     expect(remainingText(tree!)).toBe('기준 400mg까지 400mg 남았어요');
+    expect(textOf(tree!.root)).toContain('12월 1일 화요일 오늘');
+    const pressDate = (label: string) => tree!.root.findAll(node =>
+      node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0].props.onPress();
+    await act(() => pressDate('이전 날짜'));
+    expect(textOf(tree!.root)).toContain('11월 30일 월요일');
+    expect(textOf(tree!.root)).not.toContain('월요일 오늘');
+    await act(() => pressDate('다음 날짜'));
+    expect(textOf(tree!.root)).toContain('12월 1일 화요일 오늘');
 
     jest.setSystemTime(new Date('2026-12-01T15:10:00Z'));
     await act(() => appState.mock.calls.at(-1)![1]('active'));

@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Alert, Text, TextInput } from 'react-native';
 import {
   applyInviteCodeInput,
   emptyInviteCode,
@@ -26,11 +26,12 @@ const mockVerify = jest.fn();
 const mockAccept = jest.fn();
 const mockStatus = jest.fn();
 const mockDevelopmentLogin = jest.fn();
+const mockCanUseDevelopmentOwner = jest.fn();
 jest.mock('../src/api/endpoints/developmentOwner', () => ({
   DEVELOPMENT_OWNER_CODE: 'DEVOWN',
   // 서버 세션 경로를 봅니다. 모의 점주 경로는 mockOwnerTimeDeal.test.tsx에서 봅니다.
   usesMockDevelopmentOwner: () => false,
-  canUseDevelopmentOwner: () => true,
+  canUseDevelopmentOwner: () => mockCanUseDevelopmentOwner(),
   loginDevelopmentOwner: (code: string) => mockDevelopmentLogin(code),
 }));
 jest.mock('../src/api/endpoints/ownerInvite', () => ({
@@ -77,6 +78,7 @@ beforeEach(() => {
   mockAccept.mockReset();
   mockStatus.mockReset().mockResolvedValue({ linked: false, cafe: null, menuCount: 0 });
   mockDevelopmentLogin.mockReset();
+  mockCanUseDevelopmentOwner.mockReset().mockReturnValue(true);
   useOwnerInviteStore.setState({ pendingCode: null });
 });
 
@@ -285,4 +287,35 @@ test('user and owner can start server Kakao login without a bundled key', async 
     returnTo: { name: 'OwnerInvite', params: undefined },
   });
   await act(() => tree.unmount());
+});
+
+test('the production owner login collects an invite before Kakao and carries it to verification', async () => {
+  env.useMockApi = false;
+  mockCanUseDevelopmentOwner.mockReturnValue(false);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const navigation = nav();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(<OwnerLoginScreen {...({ navigation, route: route('OwnerLogin', undefined) } as any)} />);
+    });
+    const input = () => tree.root.findByType(TextInput);
+    expect(input().props.testID).toBe('owner-invite-code');
+    await act(() => input().props.onChangeText('k7'));
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(alert).toHaveBeenCalledWith('초대 코드 확인', expect.any(String));
+    expect(navigation.navigate).not.toHaveBeenCalled();
+
+    await act(() => input().props.onChangeText(' k7-2m q8 '));
+    expect(input().props.value).toBe('K72MQ8');
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('KakaoLogin', {
+      returnTo: { name: 'OwnerInvite', params: { code: 'K72MQ8' } },
+    });
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockDevelopmentLogin).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree?.unmount());
+    alert.mockRestore();
+  }
 });

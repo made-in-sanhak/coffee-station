@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -23,10 +23,11 @@ import {
   usesMockDevelopmentOwner,
 } from '../../../api/endpoints/developmentOwner';
 import { useAuthStore } from '../../../store/authStore';
+import { INVITE_CODE_LENGTH, sanitizeInviteCode } from './inviteCode';
 
 const STEPS = [
-  { title: '카카오로 로그인', note: '지금 이 화면' },
   { title: '초대 코드 6자리', note: '팀에서 받은 코드' },
+  { title: '카카오로 로그인', note: '점주 계정 확인' },
   { title: '매장 확인', note: '맞으면 바로 연결' },
 ];
 const FEATURES = [
@@ -36,11 +37,14 @@ const FEATURES = [
 ];
 
 // 14-0-1 점주 로그인(리디자인 v2): 01 로그인과 같은 틀에 점주용 검은 바탕.
-// 카카오로 로그인한 뒤 초대 코드 화면으로 이어집니다.
 export default function OwnerLoginScreen({
   navigation,
 }: RootStackScreenProps<'OwnerLogin'>) {
   const pendingCode = useOwnerInviteStore(state => state.pendingCode);
+  const [inviteCode, setInviteCode] = useState(pendingCode ?? '');
+  useEffect(() => {
+    if (pendingCode) setInviteCode(pendingCode);
+  }, [pendingCode]);
   // 모의 모드에서는 서버 없이 바로 시작할 수 있게 코드를 미리 채웁니다.
   const [developerCode, setDeveloperCode] = useState(() =>
     usesMockDevelopmentOwner() ? DEVELOPMENT_OWNER_CODE : '');
@@ -59,19 +63,24 @@ export default function OwnerLoginScreen({
     } finally { setBusy(false); }
   };
   const startKakao = () => {
+    if (inviteCode && inviteCode.length !== INVITE_CODE_LENGTH) {
+      Alert.alert('초대 코드 확인', '영문과 숫자로 된 초대 코드 6자리를 입력해 주세요.');
+      return;
+    }
     if (env.useMockApi && !env.kakaoRestApiKey) {
       Alert.alert('카카오 로그인 연결 오류', '카카오 로그인을 시작할 수 없습니다.');
       return;
     }
+    useOwnerInviteStore.getState().takePendingCode();
     navigation.navigate('KakaoLogin', {
       returnTo: {
         name: 'OwnerInvite',
-        params: pendingCode ? { code: pendingCode } : undefined,
+        params: inviteCode ? { code: inviteCode } : undefined,
       },
     });
   };
   return (
-    // 개발용 코드 칸에 키보드가 올라와도 아래 버튼이 가려지지 않게 화면을 줄입니다.
+    // 코드 입력 중에도 아래 버튼이 가려지지 않게 화면을 줄입니다.
     <KeyboardAvoidingView style={styles.keyboard} behavior="padding">
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" />
@@ -88,7 +97,7 @@ export default function OwnerLoginScreen({
           </View>
           <Text style={styles.headline}>메뉴판 한 장으로{'\n'}우리 매장 가격을 관리해요</Text>
           <Text style={styles.subtitle}>
-            카카오로 로그인하고 초대 코드를 넣으면{'\n'}커피 주유소 팀이 확인한 매장에 연결돼요.
+            초대 코드를 입력하고 카카오로 로그인하면{'\n'}커피 주유소 팀이 확인한 매장에 연결돼요.
           </Text>
           <View style={styles.board}>
             <Text style={styles.boardTitle}>점주 연결은 이렇게 해요</Text>
@@ -123,10 +132,22 @@ export default function OwnerLoginScreen({
               accessibilityHint="사진 인증 없이 테스트 매장에 연결해요"
               value={developerCode} onChangeText={value => setDeveloperCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
               autoCapitalize="characters" autoCorrect={false} maxLength={6} secureTextEntry
-              placeholder="개발용 6자리 코드" placeholderTextColor={tokens.onDarkFaint} style={styles.devInput} />
+              placeholder="개발용 6자리 코드" placeholderTextColor={tokens.onDarkFaint} style={[styles.codeInput, styles.grow]} />
             <Button testID="owner-dev-login" label="개발용 점주로 시작" variant="soft" disabled={developerCode.length !== 6}
               loading={busy} onPress={developmentLogin} style={styles.devButton} textStyle={styles.devButtonLabel} />
           </View>}
+          <TextInput
+            testID="owner-invite-code"
+            accessibilityLabel="점주 초대 코드"
+            accessibilityHint="이미 연결된 점주는 비워 두고 로그인할 수 있어요"
+            value={inviteCode}
+            onChangeText={value => setInviteCode(sanitizeInviteCode(value).slice(0, INVITE_CODE_LENGTH))}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            placeholder="점주 초대 코드 6자리"
+            placeholderTextColor={tokens.onDarkFaint}
+            style={styles.codeInput}
+          />
           <Pressable
             testID="owner-login-kakao"
             accessibilityRole="button"
@@ -235,8 +256,7 @@ const styles = StyleSheet.create({
   featureNote: { ...text, fontSize: 13, lineHeight: 19, color: tokens.onDarkMuted },
   footer: { gap: 14, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12 },
   devRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  devInput: {
-    flex: 1,
+  codeInput: {
     height: 48,
     fontFamily: tokens.font,
     fontSize: 15,

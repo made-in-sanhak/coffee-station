@@ -417,3 +417,39 @@ test('자연어 확인 뒤 시간을 바꾸면 서명된 이전 조건을 재사
     expect(button().label).toBe('검색 조건 확인하기');
   } finally { post.mockRestore(); }
 });
+
+test('좌표 범위가 잘못되면 자연어 추천의 두 위치 필드와 이동 시간을 함께 뺀다', async () => {
+  const post = jest.spyOn(api, 'post').mockResolvedValue({
+    status: 'AWAITING_CONFIRMATION', proposalId: 'valid-proposal',
+    conditions: { maxPrice: null, purpose: null, tastes: [] },
+  });
+  jest.mocked(native.requestLocation).mockResolvedValueOnce({ latitude: 92, longitude: 127 });
+  try {
+    const { tree, input } = await render();
+    await act(() => input().props.onChangeText('커피'));
+    await act(async () => tree.root.findByType(ActionButton).props.onPress());
+    expect(post).toHaveBeenCalledWith('/api/recommendations/chat/prepare', {
+      message: '커피', selectedConditions: { maxPrice: null, purpose: null, tastes: [] },
+      location: undefined,
+    });
+  } finally { post.mockRestore(); }
+});
+
+test('위치 확인 중 조건을 바꾸면 이전 내용으로 자연어 분석을 요청하지 않는다', async () => {
+  let locate!: (point: { latitude: number; longitude: number }) => void;
+  jest.mocked(native.requestLocation).mockReturnValueOnce(new Promise(resolve => { locate = resolve; }));
+  const post = jest.spyOn(api, 'post').mockResolvedValueOnce({});
+  try {
+    const { tree, input } = await render();
+    await act(() => input().props.onChangeText('커피'));
+    let pending!: Promise<void>;
+    await act(() => { pending = tree.root.findByType(ActionButton).props.onPress(); });
+    await act(() => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '도보 5분')!.props.onPress());
+    await act(async () => {
+      locate({ latitude: 37.5, longitude: 127 });
+      await pending;
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(tree.root.findByType(ActionButton).props.loading).toBe(false);
+  } finally { post.mockRestore(); }
+});

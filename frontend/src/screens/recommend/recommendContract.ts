@@ -1,11 +1,21 @@
-import type { RecommendationRequest } from '../../app/domain';
+import type { Coordinate, RecommendationRequest } from '../../app/domain';
 
 // 상품 검색의 지원 조건입니다. 목록을 따로 내려 주는 API는 없습니다.
 export const SEARCH_PURPOSES = ['드라이브스루'];
 export const SEARCH_TASTES = ['디카페인', '우유 들어간'];
+export const validPriceLimit = (value: number | null) =>
+  value === null || (Number.isSafeInteger(value) && value >= 0);
 export const MAX_TRAVEL_MINUTES = 60;
 export const validTravelMinutes = (minutes: number) =>
   Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= MAX_TRAVEL_MINUTES;
+
+// 위치를 확인하지 못한 경우와 같이 처리해 검색과 자연어 분석에 같은 좌표만 전달한다.
+export function recommendationLocation(point?: Partial<Coordinate> | null): Coordinate | undefined {
+  const { latitude, longitude } = point ?? {};
+  if (latitude === undefined || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      longitude === undefined || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return undefined;
+  return { latitude, longitude };
+}
 
 export interface ProductConditions {
   maxPrice: number | null;
@@ -33,12 +43,13 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
   if (unknownPurpose.length || unknownTaste.length) {
     throw new Error('선택한 목적·취향은 아직 검색할 수 없습니다.');
   }
-  if (request.purposes.length > 1 || new Set(request.tastes).size !== request.tastes.length) {
+  if (!validPriceLimit(request.budget) || request.purposes.length > 1 || new Set(request.tastes).size !== request.tastes.length) {
     throw new Error('추천 조건을 확인해 주세요.');
   }
   if (request.travelMinutes !== 0 && !validTravelMinutes(request.travelMinutes)) {
     throw new Error('이동 시간은 1~60분 사이의 정수로 입력해 주세요.');
   }
+  const location = recommendationLocation(request);
   return {
     maxPrice: request.budget,
     ...(request.knownCaffeineOnly ? { knownCaffeineOnly: true } : {}),
@@ -47,8 +58,8 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
       ...(request.tastes.includes('디카페인') ? ['DECAF' as const] : []),
       ...(request.tastes.includes('우유 들어간') ? ['MILK' as const] : []),
     ],
-    ...(request.latitude === undefined || request.longitude === undefined ? {} : {
-      lat: request.latitude, lng: request.longitude,
+    ...(!location ? {} : {
+      lat: location.latitude, lng: location.longitude,
       ...(request.travelMinutes > 0 ? { travelMode: request.travelMode, travelMinutes: request.travelMinutes } : {}),
     }),
   };

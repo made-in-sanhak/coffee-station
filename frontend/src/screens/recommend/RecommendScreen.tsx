@@ -21,7 +21,7 @@ import { makeRecommendationRequest } from './recommendModel';
 import { ActionButton, ChoiceChip, RecommendationEmptyDialog, RecommendationSummary } from './RecommendationUi';
 import {
   fromProductConditions, toProductConditions, SEARCH_PURPOSES, SEARCH_TASTES,
-  validTravelMinutes, type ProductProposal,
+  recommendationLocation, validPriceLimit, validTravelMinutes, type ProductProposal,
 } from './recommendContract';
 import { TravelPicker, travelOptions, type Travel } from './TravelPicker';
 
@@ -97,7 +97,7 @@ export default function RecommendScreen({
   useEffect(() => {
     if (!personalReady || !onboarded) return;
     const savedCriteria = {
-      budget: preferences.priceMax,
+      budget: validPriceLimit(preferences.priceMax) ? preferences.priceMax : null,
       purposes: preferences.purposes.filter(value => SEARCH_PURPOSES.includes(value)).slice(0, 1),
       tastes: [...new Set([
         ...preferences.tastes.filter(value => SEARCH_TASTES.includes(value)),
@@ -181,18 +181,22 @@ export default function RecommendScreen({
 
     submitting.current = true;
     const submittedVersion = inputVersion.current;
+    const stillCurrent = () => mounted.current && inputVersion.current === submittedVersion &&
+      navigation.isFocused?.() !== false;
     setHint(null);
     setLocating(true);
 
     let location: Coordinate | undefined;
 
     try {
-      location = await (preview ? native.getLocation() : native.requestLocation());
+      location = recommendationLocation(await (preview ? native.getLocation() : native.requestLocation()));
     } catch {
       // 위치 권한이 없어도 검색 가능
     }
 
     try {
+      // 위치 권한 대기 중 화면을 떠났거나 조건이 바뀌면 이전 요청을 전송하지 않는다.
+      if (!stillCurrent()) return;
       const normalizedRequest = makeRecommendationRequest({
         ...criteria,
         budget: budget ?? null,
@@ -210,24 +214,14 @@ export default function RecommendScreen({
           ? mockPrepareRecommendation(input, previewSession)
           : await api.post<ProductProposal>('/api/recommendations/chat/prepare', input);
 
-        if (
-          mounted.current &&
-          inputVersion.current === submittedVersion &&
-          navigation.isFocused?.() !== false
-        ) {
-          setProposal(prepared);
-        }
-      } else if (
-        mounted.current &&
-        inputVersion.current === submittedVersion &&
-        navigation.isFocused?.() !== false
-      ) {
+        if (stillCurrent()) setProposal(prepared);
+      } else {
         navigation.navigate('RecommendationResult', {
           request: normalizedRequest,
         });
       }
     } catch (reason) {
-      if (mounted.current) {
+      if (stillCurrent()) {
         setHint(
           reason instanceof Error
             ? reason.message

@@ -1,6 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Alert, Text, TextInput } from 'react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   applyInviteCodeInput,
   emptyInviteCode,
@@ -16,10 +17,11 @@ import {
 } from '../src/api/mocks/ownerInvite';
 import { useOwnerInviteStore } from '../src/store/ownerInviteStore';
 import { useSessionStore } from '../src/store/sessionStore';
+import { getApiBaseUrl } from '../src/api/client';
 import OwnerInviteScreen from '../src/screens/owner/invite/OwnerInviteScreen';
 import OwnerStoreConfirmScreen from '../src/screens/owner/invite/OwnerStoreConfirmScreen';
 import OwnerLoginScreen from '../src/screens/owner/invite/OwnerLoginScreen';
-import OwnerPreviewScreen from '../src/screens/owner/OwnerPreviewScreen';
+import OwnerDemoScreen from '../src/screens/owner/OwnerDemoScreen';
 import LoginScreen from '../src/screens/auth/LoginScreen';
 import { env } from '../src/utils/env';
 
@@ -29,9 +31,6 @@ const mockStatus = jest.fn();
 const mockDevelopmentLogin = jest.fn();
 const mockCanUseDevelopmentOwner = jest.fn();
 jest.mock('../src/api/endpoints/developmentOwner', () => ({
-  DEVELOPMENT_OWNER_CODE: 'DEVOWN',
-  // 서버 세션 경로를 봅니다. 모의 점주 경로는 mockOwnerTimeDeal.test.tsx에서 봅니다.
-  usesMockDevelopmentOwner: () => false,
   canUseDevelopmentOwner: () => mockCanUseDevelopmentOwner(),
   loginDevelopmentOwner: (code: string) => mockDevelopmentLogin(code),
 }));
@@ -321,7 +320,7 @@ test('the production owner login collects an invite before Kakao and carries it 
   }
 });
 
-test('production DEVOWN confirmation shows sample owner data without logging in or verifying an invite', async () => {
+test('DEVOWN opens only the registered demonstration cafe without an authentication or invite request', async () => {
   env.useMockApi = false;
   mockCanUseDevelopmentOwner.mockReturnValue(false);
   const { useAuthStore } = require('../src/store/authStore');
@@ -329,26 +328,50 @@ test('production DEVOWN confirmation shows sample owner data without logging in 
   const navigation = nav();
   const props = { navigation, route: route('OwnerLogin', undefined) };
   let tree!: Renderer.ReactTestRenderer;
-  const fetchSpy = jest.spyOn(globalThis, 'fetch');
+  const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  let respond!: (response: Response) => void;
+  const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(
+    () => new Promise(resolve => { respond = resolve; }),
+  );
   try {
     await act(() => { tree = Renderer.create(<OwnerLoginScreen {...(props as any)} />); });
     expect(pressable(tree, 'owner-invite-confirm').props.disabled).toBe(true);
     await act(() => tree.root.findByType(TextInput).props.onChangeText('devown'));
     await act(() => pressable(tree, 'owner-invite-confirm').props.onPress());
-    expect(navigation.navigate.mock.calls).toEqual([['OwnerPreview']]);
-
-    await act(() => {
-      tree.update(<OwnerPreviewScreen {...({ navigation, route: route('OwnerPreview', undefined) } as any)} />);
-    });
-    expect(hasText(tree, '점주 센터 미리보기')).toBe(true);
-    expect(hasText(tree, '커피 주유소 체험 매장')).toBe(true);
+    expect(navigation.navigate.mock.calls).toEqual([['OwnerDemo']]);
     expect(useAuthStore.getState()).toBe(previousAuth);
     expect(fetchSpy).not.toHaveBeenCalled();
+
+    await act(() => {
+      tree.update(
+        <QueryClientProvider client={queryClient}>
+          <OwnerDemoScreen {...({ navigation, route: route('OwnerDemo', undefined) } as any)} />
+        </QueryClientProvider>,
+      );
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchSpy.mock.calls[0];
+    expect(url).toBe(`${getApiBaseUrl()}/api/cafes/990101`);
+    expect(new Headers(options?.headers).has('Authorization')).toBe(false);
+
+    await act(async () => {
+      respond(new Response(JSON.stringify({ success: true, data: {
+        id: '990101', name: 'Made_In_Sanhak', address: '행신역 앞 · 최종 발표 시연용 · 실제 매장 아님',
+        menus: [{ id: '1', cafeId: '990101', name: '시연 아메리카노', price: 3000 },
+          { id: '2', cafeId: '9003', name: '다른 매장 메뉴', price: 4000 }],
+      } })));
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    });
+    expect(hasText(tree, 'Made_In_Sanhak')).toBe(true);
+    expect(hasText(tree, '시연 아메리카노')).toBe(true);
+    expect(hasText(tree, '다른 매장 메뉴')).toBe(false);
+    expect(useAuthStore.getState()).toBe(previousAuth);
     expect(mockDevelopmentLogin).not.toHaveBeenCalled();
     expect(mockVerify).not.toHaveBeenCalled();
     expect(mockAccept).not.toHaveBeenCalled();
   } finally {
     await act(() => tree?.unmount());
+    queryClient.clear();
     fetchSpy.mockRestore();
   }
 });

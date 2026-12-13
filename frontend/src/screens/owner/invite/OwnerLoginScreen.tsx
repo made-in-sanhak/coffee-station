@@ -17,16 +17,11 @@ import { Button, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
 import { useOwnerInviteStore } from '../../../store/ownerInviteStore';
 import { env } from '../../../utils/env';
-import {
-  DEVELOPMENT_OWNER_CODE,
-  canUseDevelopmentOwner,
-  loginDevelopmentOwner,
-  usesMockDevelopmentOwner,
-} from '../../../api/endpoints/developmentOwner';
+import { canUseDevelopmentOwner, loginDevelopmentOwner } from '../../../api/endpoints/developmentOwner';
 import { useAuthStore } from '../../../store/authStore';
 import { INVITE_CODE_LENGTH, sanitizeInviteCode } from './inviteCode';
 
-const OWNER_PREVIEW_CODE = 'DEVOWN';
+const OWNER_DEMO_CODE = 'DEVOWN';
 
 const STEPS = [
   { title: '초대 코드 6자리', note: '팀에서 받은 코드' },
@@ -48,9 +43,7 @@ export default function OwnerLoginScreen({
   useEffect(() => {
     if (pendingCode) setInviteCode(pendingCode);
   }, [pendingCode]);
-  // 모의 모드에서는 서버 없이 바로 시작할 수 있게 코드를 미리 채웁니다.
-  const [developerCode, setDeveloperCode] = useState(() =>
-    usesMockDevelopmentOwner() ? DEVELOPMENT_OWNER_CODE : '');
+  const [developerCode, setDeveloperCode] = useState('');
   const [busy, setBusy] = useState(false);
   const developmentLogin = async () => {
     if (busy || developerCode.length !== 6) return;
@@ -58,9 +51,7 @@ export default function OwnerLoginScreen({
     try {
       const code = developerCode.trim().toUpperCase();
       const session = await loginDevelopmentOwner(code);
-      useAuthStore.getState().setSession(session, usesMockDevelopmentOwner()
-        ? { name: 'Owner', params: undefined }
-        : { name: 'OwnerInvite', params: { code } });
+      useAuthStore.getState().setSession(session, { name: 'OwnerInvite', params: { code } });
     } catch (error) {
       Alert.alert('개발용 점주 로그인', error instanceof Error ? error.message : '로그인하지 못했습니다.');
     } finally { setBusy(false); }
@@ -82,13 +73,14 @@ export default function OwnerLoginScreen({
       },
     });
   };
-  const confirmInviteCode = () => {
-    if (inviteCode === OWNER_PREVIEW_CODE) {
-      Keyboard.dismiss();
-      navigation.navigate('OwnerPreview');
+  const confirmInvite = () => {
+    if (inviteCode !== OWNER_DEMO_CODE) {
+      startKakao();
       return;
     }
-    startKakao();
+    Keyboard.dismiss();
+    useOwnerInviteStore.getState().takePendingCode();
+    navigation.navigate('OwnerDemo');
   };
   return (
     // 코드 입력 중에도 아래 버튼이 가려지지 않게 화면을 줄입니다.
@@ -165,7 +157,7 @@ export default function OwnerLoginScreen({
               label="확인"
               variant="soft"
               disabled={inviteCode.length !== INVITE_CODE_LENGTH || busy}
-              onPress={confirmInviteCode}
+              onPress={confirmInvite}
               style={styles.devButton}
               textStyle={styles.devButtonLabel}
             />

@@ -11,9 +11,7 @@ export type LoginReturnTarget =
   | { name: 'ReviewDetail'; params: { reviewId: string } }
   | { name: 'MeetupCreate'; params: undefined }
   | { name: 'Caffeine'; params: undefined }
-  | { name: 'MeetupDetail'; params: { meetupId: string } }
-  // 모의 모드의 개발용 점주 세션만 씁니다. (authStore 참고)
-  | { name: 'Owner'; params: undefined };
+  | { name: 'MeetupDetail'; params: { meetupId: string } };
 
 export type RootStackParamList = {
   MidtermTest: undefined;
@@ -23,7 +21,7 @@ export type RootStackParamList = {
   Login: { owner?: boolean; returnTo?: LoginReturnTarget } | undefined;
   KakaoLogin: { returnTo?: LoginReturnTarget } | undefined;
   OwnerLogin: undefined;
-  OwnerPreview: undefined;
+  OwnerDemo: undefined;
   OwnerInvite: { code?: string } | undefined;
   OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe; development?: boolean };
   OwnerVerification: undefined;

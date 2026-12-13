@@ -23,6 +23,7 @@ export type RootStackParamList = {
   Login: { owner?: boolean; returnTo?: LoginReturnTarget } | undefined;
   KakaoLogin: { returnTo?: LoginReturnTarget } | undefined;
   OwnerLogin: undefined;
+  OwnerPreview: undefined;
   OwnerInvite: { code?: string } | undefined;
   OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe; development?: boolean };
   OwnerVerification: undefined;

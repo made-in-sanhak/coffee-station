@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -24,6 +25,8 @@ import {
 } from '../../../api/endpoints/developmentOwner';
 import { useAuthStore } from '../../../store/authStore';
 import { INVITE_CODE_LENGTH, sanitizeInviteCode } from './inviteCode';
+
+const OWNER_PREVIEW_CODE = 'DEVOWN';
 
 const STEPS = [
   { title: '초대 코드 6자리', note: '팀에서 받은 코드' },
@@ -79,6 +82,14 @@ export default function OwnerLoginScreen({
       },
     });
   };
+  const confirmInviteCode = () => {
+    if (inviteCode === OWNER_PREVIEW_CODE) {
+      Keyboard.dismiss();
+      navigation.navigate('OwnerPreview');
+      return;
+    }
+    startKakao();
+  };
   return (
     // 코드 입력 중에도 아래 버튼이 가려지지 않게 화면을 줄입니다.
     <KeyboardAvoidingView style={styles.keyboard} behavior="padding">
@@ -127,7 +138,7 @@ export default function OwnerLoginScreen({
         </ScrollView>
         <View style={styles.footer}>
           {/* 로컬 개발 전용: 기능 목록을 가리지 않게 한 줄로 줄여 카카오 버튼 위에 둡니다. */}
-          {canUseDevelopmentOwner() && <View style={styles.devRow}>
+          {canUseDevelopmentOwner() && <View style={styles.codeRow}>
             <TextInput testID="owner-dev-code" accessibilityLabel="개발용 점주 코드"
               accessibilityHint="사진 인증 없이 테스트 매장에 연결해요"
               value={developerCode} onChangeText={value => setDeveloperCode(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
@@ -136,18 +147,29 @@ export default function OwnerLoginScreen({
             <Button testID="owner-dev-login" label="개발용 점주로 시작" variant="soft" disabled={developerCode.length !== 6}
               loading={busy} onPress={developmentLogin} style={styles.devButton} textStyle={styles.devButtonLabel} />
           </View>}
-          <TextInput
-            testID="owner-invite-code"
-            accessibilityLabel="점주 초대 코드"
-            accessibilityHint="이미 연결된 점주는 비워 두고 로그인할 수 있어요"
-            value={inviteCode}
-            onChangeText={value => setInviteCode(sanitizeInviteCode(value).slice(0, INVITE_CODE_LENGTH))}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            placeholder="점주 초대 코드 6자리"
-            placeholderTextColor={tokens.onDarkFaint}
-            style={styles.codeInput}
-          />
+          <View style={styles.codeRow}>
+            <TextInput
+              testID="owner-invite-code"
+              accessibilityLabel="점주 초대 코드"
+              accessibilityHint="이미 연결된 점주는 비워 두고 로그인할 수 있어요"
+              value={inviteCode}
+              onChangeText={value => setInviteCode(sanitizeInviteCode(value).slice(0, INVITE_CODE_LENGTH))}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder="점주 초대 코드 6자리"
+              placeholderTextColor={tokens.onDarkFaint}
+              style={[styles.codeInput, styles.grow]}
+            />
+            <Button
+              testID="owner-invite-confirm"
+              label="확인"
+              variant="soft"
+              disabled={inviteCode.length !== INVITE_CODE_LENGTH || busy}
+              onPress={confirmInviteCode}
+              style={styles.devButton}
+              textStyle={styles.devButtonLabel}
+            />
+          </View>
           <Pressable
             testID="owner-login-kakao"
             accessibilityRole="button"
@@ -255,7 +277,7 @@ const styles = StyleSheet.create({
   featureTitle: { ...text, fontSize: 15, lineHeight: 22, fontWeight: '700', color: tokens.white },
   featureNote: { ...text, fontSize: 13, lineHeight: 19, color: tokens.onDarkMuted },
   footer: { gap: 14, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12 },
-  devRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  codeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   codeInput: {
     height: 48,
     fontFamily: tokens.font,

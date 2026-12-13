@@ -40,7 +40,7 @@ import OrderCompleteScreen from '../screens/order/OrderCompleteScreen';
 import PaymentFailureScreen from '../screens/order/PaymentFailureScreen';
 import EventsScreen from '../screens/events/EventsScreen';
 import OwnerLoginScreen from '../screens/owner/invite/OwnerLoginScreen';
-import OwnerPreviewScreen from '../screens/owner/OwnerPreviewScreen';
+import OwnerDemoScreen from '../screens/owner/OwnerDemoScreen';
 import OwnerInviteScreen from '../screens/owner/invite/OwnerInviteScreen';
 import OwnerStoreConfirmScreen from '../screens/owner/invite/OwnerStoreConfirmScreen';
 import OwnerVerificationScreen from '../screens/owner/invite/OwnerVerificationScreen';
@@ -139,7 +139,7 @@ export default function RootNavigator() {
       <Stack.Group navigationKey={isLoggedIn ? `auth-${sessionRevision}` : 'guest'}>
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="OwnerLogin" component={OwnerLoginScreen} />
-        <Stack.Screen name="OwnerPreview" component={OwnerPreviewScreen} />
+        <Stack.Screen name="OwnerDemo" component={OwnerDemoScreen} />
         <Stack.Screen
           name="KakaoLogin"
           component={KakaoLoginScreen}

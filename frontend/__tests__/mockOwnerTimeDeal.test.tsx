@@ -27,7 +27,9 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 const transport = globalThis.fetch;
-const fetchSpy = jest.fn(async (_input?: unknown) => { throw new TypeError('network'); });
+const fetchSpy = jest.fn(async (_input?: unknown, _options?: RequestInit): Promise<Response> => {
+  throw new TypeError('network');
+});
 beforeEach(() => {
   globalThis.fetch = fetchSpy as unknown as typeof fetch;
   fetchSpy.mockClear();
@@ -49,17 +51,26 @@ function withQuery(element: React.ReactElement) {
   return <QueryClientProvider client={client}>{element}</QueryClientProvider>;
 }
 
-test('모의 모드의 개발용 점주 로그인은 DEVOWN을 채워 두고 서버 없이 점주 홈으로 보낸다', async () => {
+test('개발용 점주 코드는 모의 모드에서도 로컬 서버에서 세션을 받은 뒤 매장 연결로 이어진다', async () => {
+  const session = {
+    accessToken: 'service-access-token', refreshToken: 'service-refresh-token',
+    user: { id: 2, nickname: '개발용 점주', profileImageUrl: null },
+  };
+  fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: session })));
   const navigation = { navigate: jest.fn(), canGoBack: () => true, goBack: jest.fn(), replace: jest.fn() };
   let tree!: Renderer.ReactTestRenderer;
   await act(async () => { tree = Renderer.create(<OwnerLoginScreen navigation={navigation as any} route={{} as any} />); });
-  expect(tree.root.findByProps({ testID: 'owner-dev-code' }).findByType(TextInput).props.value ?? tree.root.findByProps({ testID: 'owner-dev-code' }).props.value).toBe('DEVOWN');
-  await act(async () => { tree.root.findByProps({ testID: 'owner-dev-login' }).props.onPress(); });
+  const input = tree.root.findAllByType(TextInput).find(node => node.props.testID === 'owner-dev-code')!;
+  expect(input.props.value).toBe('');
+  await act(() => input.props.onChangeText('devown'));
+  await act(async () => { await tree.root.findByProps({ testID: 'owner-dev-login' }).props.onPress(); });
   const state = useAuthStore.getState();
-  expect(state.accessToken).toBe('mock-owner-access-token');
-  expect(state.takeLoginReturn()).toEqual({ name: 'Owner', params: undefined });
-  expect(fetchSpy).not.toHaveBeenCalled();
-  tree.unmount();
+  expect(state.accessToken).toBe(session.accessToken);
+  expect(state.takeLoginReturn()).toEqual({ name: 'OwnerInvite', params: { code: 'DEVOWN' } });
+  expect(fetchSpy).toHaveBeenCalledWith('http://10.0.2.2:8080/auth/dev/owner', expect.objectContaining({
+    method: 'POST', body: '{"code":"DEVOWN"}',
+  }));
+  await act(() => tree.unmount());
 });
 
 test('모의 점주 세션의 점주 홈은 모의 매장으로 오류 없이 뜬다', async () => {

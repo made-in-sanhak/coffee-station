@@ -63,6 +63,16 @@ test('② 상태: 직전 메뉴로 빈칸을 채우고, 30분이 지나면 무�
   // "그거 카페인 얼마야?" → 직전 메뉴와 priceId를 이어 씁니다.
   const caffeine = fillFromState(ruleResult('그거 카페인 얼마야?'), state, '그거 카페인 얼마야?');
   assert.deepEqual(caffeine.slots, { ...slots({ menuName: '아메리카노', size: 'LARGE' }), priceId: '12' });
+  // 리뷰: 디카페인으로 바꿔 말하면 직전 일반 메뉴의 priceId를 쓰지 않고 새 조건(디카페인)으로 다시 찾습니다.
+  const decafLog = fillFromState(ruleResult('그럼 디카페인으로 한 잔 방금 마셨어'), state, '그럼 디카페인으로 한 잔 방금 마셨어');
+  assert.deepEqual([decafLog.intents, decafLog.slots.menuName, decafLog.slots.decafOnly, decafLog.slots.priceId],
+    [['LOG_INTAKE'], '아메리카노', true, undefined]);
+  // 리뷰: 기록 되묻기에 잔 수·시각을 나눠 답해도 이미 받은 값을 합칩니다.
+  const asking = validState({ ...raw, intent: 'LOG_INTAKE', pendingIntake: { menuName: '라떼', size: null, priceId: null, decafOnly: false, quantity: null, time: '13:00' } }, now);
+  const answered = fillFromState(ruleResult('두 잔'), asking, '두 잔');
+  assert.deepEqual([answered.intents, answered.slots.menuName, answered.slots.quantity, answered.slots.time], [['LOG_INTAKE'], '라떼', 2, '13:00']);
+  // 다른 질문이면 합치지 않습니다.
+  assert.deepEqual(fillFromState(ruleResult('이번 주 어땠어?'), asking, '이번 주 어땠어?').intents, ['WEEK_SUMMARY']);
   // 새로 말한 기록에는 예전 메뉴를 넣지 않습니다.
   assert.equal(fillFromState(ruleResult('방금 마신 거 기록할래'), state, '방금 마신 거 기록할래').slots.menuName, null);
   // 되묻기 칩을 그대로 보내면 칩의 priceId를 씁니다.
@@ -217,7 +227,7 @@ function stubDb({ records = [], menuRows = [] } = {}) {
     if (sql.includes('FROM caffeine_coach_messages')) {
       return [messages.filter(m => m.role === 'COACH').reverse().slice(0, 1).map(m => ({ ...m, created_at: Math.floor(Date.now() / 1000) }))];
     }
-    if (sql.includes('FROM menu_prices p JOIN cafes f')) { lookups.push(params); return [menuRows]; }
+    if (sql.includes('FROM menu_prices p JOIN cafes f')) { lookups.push({ sql, params }); return [typeof menuRows === 'function' ? menuRows(sql) : menuRows]; }
     throw new Error(sql);
   };
   const connection = { execute, query: async () => [[{ now_ms: Date.now() }]], beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release() {} };
@@ -305,5 +315,57 @@ test('증상은 Claude를 부르지 않고 고정 안내, 한도 초과(예약 �
     assert.deepEqual([other.reply, other.suggestions.length], [otherReply, 3]);
   } finally {
     llm.json = original;
+  }
+});
+
+test('리뷰: 일반 메뉴를 물은 뒤 "그럼 디카페인으로 한 잔 방금 마셨어"는 디카페인 메뉴로 다시 찾아 기록 미리보기를 만듭니다', async () => {
+  const key = env.anthropic.apiKey;
+  env.anthropic.apiKey = '';
+  try {
+    const decafRow = { price_id: '42', cafe_name: '행신 카페', menu_name: '디카페인 아메리카노', size: 'Regular', caffeine_mg: 5 };
+    const db = stubDb({ menuRows: sql => (sql.includes('m.is_decaf = 1') ? [decafRow] : [americano]) });
+    await chat(1, '아메리카노 L 마셔도 돼?', undefined, now, async () => ({ items: [] }));
+    const result = await chat(1, '그럼 디카페인으로 한 잔 방금 마셨어', undefined, now, async () => ({ items: [] }));
+    const lookup = db.lookups.at(-1);
+    assert.ok(!lookup.sql.includes('p.price_id = CAST'), '이전 priceId로 찾지 않습니다');
+    assert.ok(lookup.sql.includes('m.is_decaf = 1'));
+    assert.deepEqual(result.actions, [{ type: 'CONFIRM_INTAKE', preview: {
+      source: 'naturalLanguage', menuName: '디카페인 아메리카노', quantity: 1, consumedAt: now.toISOString(),
+      menuId: '42', size: 'Regular', caffeineMg: 5, totalCaffeineMg: 5,
+    } }]);
+  } finally {
+    env.anthropic.apiKey = key;
+  }
+});
+
+test('리뷰: 기록에 필요한 잔 수·시각을 여러 발화로 답해도 이미 받은 값을 보존해 미리보기를 완성합니다', async () => {
+  const key = env.anthropic.apiKey;
+  env.anthropic.apiKey = '';
+  const latte = { price_id: '51', cafe_name: '행신 카페', menu_name: '카페라떼', size: 'Regular', caffeine_mg: 75 };
+  const preview = quantity => [{ type: 'CONFIRM_INTAKE', preview: {
+    source: 'naturalLanguage', menuName: '카페라떼', quantity, consumedAt: '2026-12-07T04:00:00.000Z',
+    menuId: '51', size: 'Regular', caffeineMg: 75, totalCaffeineMg: 75 * quantity,
+  } }];
+  try {
+    // 시각 먼저 → 잔 수
+    stubDb({ menuRows: [latte] });
+    const first = await chat(1, '오후 1시에 라떼 마셨어', undefined, now);
+    assert.equal(first.actions[0].type, 'CLARIFY');
+    assert.match(first.actions[0].question, /몇 잔/);
+    assert.deepEqual((await chat(1, '두 잔', undefined, now)).actions, preview(2));
+    // 잔 수 먼저 → 시각
+    stubDb({ menuRows: [latte] });
+    const second = await chat(1, '라떼 두 잔 마셨어', undefined, now);
+    assert.match(second.actions[0].question, /언제/);
+    assert.deepEqual((await chat(1, '오후 1시', undefined, now)).actions, preview(2));
+    // 메뉴 먼저 묻고 → 메뉴만 답해도 앞서 받은 잔 수·시각을 씁니다.
+    stubDb({ menuRows: [latte] });
+    const third = await chat(1, '방금 한 잔 마셨어', undefined, now);
+    assert.match(third.actions[0].question, /어떤 음료/);
+    const done = await chat(1, '라떼', undefined, now);
+    assert.equal(done.actions[0].preview.quantity, 1);
+    assert.equal(done.actions[0].preview.consumedAt, now.toISOString());
+  } finally {
+    env.anthropic.apiKey = key;
   }
 });

@@ -10,7 +10,7 @@ import { applyPolicy, templateReply } from './policy';
 import { settingsStore } from './settings';
 import { buildSnapshot, type CaffeineSnapshot } from './snapshot';
 import { fillFromState, readState, type CoachState } from './state';
-import { execute, lookupMenu, type Location, type MenuCard } from './steps';
+import { consumedAtOf, execute, lookupMenu, type Location, type MenuCard } from './steps';
 import { suggestionsFor } from './suggestions';
 import { adviceText, remainingLabel } from './templates';
 import { verifyReply } from './verify';
@@ -102,6 +102,13 @@ export async function chat(userId: number, message: string, location?: Location,
       menu: lookedUp ? { name: lookedUp.name, size: sizeOf(lookedUp.size), priceId: lookedUp.priceId }
         : filled.slots.menuName ? { name: filled.slots.menuName, size: filled.slots.size, priceId: filled.slots.priceId ?? null }
         : state?.menu ?? null,
+      // 기록을 되묻는 중이면 이미 받은 값을 남겨, 다음 발화("두 잔", "오후 1시")와 합칩니다.
+      pendingIntake: outcome.clarify && filled.intents.includes('LOG_INTAKE') ? {
+        menuName: filled.slots.menuName, size: filled.slots.size, priceId: filled.slots.priceId ?? null,
+        decafOnly: filled.slots.decafOnly, quantity: filled.slots.quantity,
+        // 미래 시각처럼 받을 수 없는 시각은 남기지 않고 다시 묻습니다.
+        time: filled.slots.time && consumedAtOf(filled.slots.time, now) ? filled.slots.time : null,
+      } : null,
       suggestion: policy.suggestion,
       options: outcome.clarify?.options ?? [],
       at: now.toISOString(),

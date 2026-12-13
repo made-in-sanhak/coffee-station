@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   Linking,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, MessageCircle, Minus, Pencil, Plus, Ticket } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';

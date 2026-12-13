@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import { BadgeCheck, Check, RefreshCw } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Board, Screen, tokens } from '../../../app/ui';
@@ -71,7 +72,7 @@ export default function MenuRegisterDoneScreen({
         accessibilityRole="button"
         testID="menu-done-tip"
         onPress={toMenus}
-        style={({ pressed }) => [styles.tip, pressed && styles.pressed]}
+        style={styles.tip}
       >
         <RefreshCw size={18} color={tokens.textSecondary} strokeWidth={1.8} style={styles.tipIcon} />
         <Text style={styles.tipText}>가격이 바뀌면 메뉴 관리에서 메뉴판으로 한 번에 갱신할 수 있어요</Text>
@@ -83,7 +84,6 @@ export default function MenuRegisterDoneScreen({
 const styles = StyleSheet.create({
   content: { flexGrow: 1, gap: tokens.space.md, paddingBottom: tokens.space.wide },
   flex: { flex: 1 },
-  pressed: { opacity: 0.75 },
   footer: { flexDirection: 'row', gap: tokens.space.compact },
   hero: { alignItems: 'flex-start', marginTop: tokens.space.md },
   check: {

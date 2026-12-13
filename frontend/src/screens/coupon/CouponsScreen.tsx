@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Check, Plus, ScanLine, Sun } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import type { Coupon } from '../../app/domain';
@@ -79,7 +80,7 @@ function ScanButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       onPress={onPress}
-      style={({ pressed }) => [st.scanButton, pressed && s.pressed]}
+      style={st.scanButton}
     >
       <ScanLine size={16} color={tokens.white} />
       <Text style={st.scanLabel}>{label}</Text>

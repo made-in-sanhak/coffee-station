@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { useMockOwnerReception } from '../../api/mocks/ownerOrderReception';
 import { tokens } from '../../app/ui';
 import { isParkMockToken } from '../../integration/parkSession';

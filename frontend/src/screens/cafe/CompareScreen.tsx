@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable as NativePressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronDown, Flame, SlidersHorizontal, Snowflake } from 'lucide-react-native';
 import type { ComparisonItem } from '../../app/domain';
@@ -183,7 +184,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
         </View>
       ) : null}
       <Modal visible={chooser !== null} transparent animationType="slide" onRequestClose={closeChooser}>
-        <Pressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
+        <NativePressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
         <View style={styles.sheet} accessibilityViewIsModal>
           <View style={styles.grab} />
           <Text style={[fonts.p800, styles.sheetTitle]}>{chooser === 'menu' ? '비교 조건' : '매장별 가격 정렬'}</Text>

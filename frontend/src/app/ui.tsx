@@ -2,8 +2,10 @@ import React from 'react';
 import Svg, { Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
-  Pressable,
+  useAnimatedValue,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,6 +17,8 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Pressable, useReducedMotion } from '../components/common/Pressable';
+import { native } from './native';
 import { SafeAreaInsetsContext, SafeAreaView, type EdgeInsets } from 'react-native-safe-area-context';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
 
@@ -192,6 +196,7 @@ type Navigation = {
   navigate: (...args: any[]) => void;
   goBack: () => void;
   canGoBack?: () => boolean;
+  addListener?: (event: 'focus', listener: () => void) => () => void;
   popTo?: (...args: any[]) => void;
   getState?: () => { routes: ReadonlyArray<{ name: string }> };
 };
@@ -224,7 +229,11 @@ export function BottomTabBar({
           <Pressable
             key={tab.name}
             style={bottomNavigationStyles.tab}
-            onPress={() => onTabPress?.(tab.name)}
+            onPress={() => {
+              if (!onTabPress) return;
+              native.tabFeedback?.();
+              onTabPress(tab.name);
+            }}
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             accessibilityLabel={tab.name}
@@ -333,6 +342,42 @@ export function HeaderMain({ navigation }: { navigation: Navigation }) {
     </View>
   );
 }
+// 탭 전환 시 본문만 움직인다. 이전 탭을 다시 열 때도 네이티브 스택의 메뉴는 제자리에 둔다.
+function TabContent({ navigation, children }: {
+  navigation: Navigation;
+  children: React.ReactNode;
+}) {
+  const reduced = useReducedMotion();
+  const offset = useAnimatedValue(reduced ? 0 : 8);
+  React.useEffect(() => {
+    if (reduced) {
+      offset.setValue(0);
+      return;
+    }
+    const enter = () => {
+      offset.setValue(8);
+      Animated.timing(offset, {
+        toValue: 0,
+        duration: 170,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    };
+    enter();
+    const remove = navigation.addListener?.('focus', enter);
+    return () => {
+      remove?.();
+      offset.stopAnimation();
+    };
+  }, [navigation, offset, reduced]);
+  return (
+    <Animated.View testID="tab-content" style={[styles.flex, { transform: [{ translateY: offset }] }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
 export function Screen({
   title,
   navigation,
@@ -372,6 +417,27 @@ export function Screen({
       : white
         ? styles.whiteScreen
         : styles.screenBackground;
+  const body = (
+    <>
+      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
+        {scroll ? (
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[styles.content, contentStyle]}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[styles.flex, styles.content, contentStyle]}>
+            {children}
+          </View>
+        )}
+        {floating}
+      </View>
+      {footer}
+    </>
+  );
   return (
     <SafeAreaView
       style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
@@ -407,23 +473,7 @@ export function Screen({
           <HeaderMain navigation={navigation} />
         )
       ) : null}
-      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
-        {scroll ? (
-          <ScrollView
-            style={styles.flex}
-            contentContainerStyle={[styles.content, contentStyle]}
-            keyboardShouldPersistTaps="handled"
-          >
-            {children}
-          </ScrollView>
-        ) : (
-          <View style={[styles.flex, styles.content, contentStyle]}>
-            {children}
-          </View>
-        )}
-        {floating}
-      </View>
-      {footer}
+      {tab ? <TabContent navigation={navigation}>{body}</TabContent> : body}
       {tab ? <TabBar navigation={navigation} active={tab} /> : null}
       <SafeAreaView edges={['bottom']} style={bottomArea} />
     </SafeAreaView>
@@ -486,13 +536,13 @@ export function Button({
       }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         variant === 'outline' && styles.outline,
         variant === 'kakao' && styles.kakao,
         variant === 'quiet' && styles.quiet,
         variant === 'soft' && styles.soft,
-        (disabled || loading || pressed) && styles.dim,
+        (disabled || loading) && styles.dim,
         style,
       ]}
     >

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -8,6 +7,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../common/Pressable';
 import { ChevronUp, type LucideIcon } from 'lucide-react-native';
 import { Board, formatMoney, tokens } from '../../app/ui';
 import { storeBrand, withAlpha } from './storeBrand';

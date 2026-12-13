@@ -5,10 +5,10 @@ import {
   Linking,
   ScrollView,
   Share,
-  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
 import { api, useResource } from '../../app/api';

@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import { Check } from 'lucide-react-native';
 import { applyMenuDiff } from '../../../api/endpoints/menuBoard';
 import { Button, Chip, Field, Screen, SheetBottomInset, formatMoney, tokens } from '../../../app/ui';
@@ -255,7 +255,7 @@ export default function MenuBoardDiffScreen({
                   {item.existingOptions.map(target => (
                     <Pressable key={target.menuId} accessibilityRole="button"
                       testID={`menu-diff-existing-${index}-${target.menuId}`}
-                      onPress={() => chooseExisting(index, target)} style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}>
+                      onPress={() => chooseExisting(index, target)} style={styles.smallButton}>
                       <Text style={styles.smallButtonText}>{target.size} · {temperatureLabel(target.temperature)} · {formatMoney(target.price)}</Text>
                     </Pressable>
                   ))}
@@ -275,7 +275,7 @@ export default function MenuBoardDiffScreen({
                       accessibilityLabel={`${item.name} ${value}로 선택`}
                       testID={`menu-diff-temp-${index}-${value}`}
                       onPress={() => chooseTemperature(index, value)}
-                      style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
+                      style={styles.smallButton}
                     >
                       <Text style={styles.smallButtonText}>{value}</Text>
                     </Pressable>
@@ -291,7 +291,7 @@ export default function MenuBoardDiffScreen({
                   accessibilityLabel={`${item.name} ${isNew ? '가격·분류' : '가격'} 입력`}
                   testID={`menu-diff-fix-${index}`}
                   onPress={openDraft}
-                  style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
+                  style={styles.smallButton}
                 >
                   <Text style={styles.smallButtonText}>입력</Text>
                 </Pressable>
@@ -366,7 +366,6 @@ export default function MenuBoardDiffScreen({
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingTop: tokens.space.page, paddingBottom: tokens.space.wide, gap: tokens.space.compact },
-  pressed: { opacity: 0.75 },
   intro: { gap: 6, marginBottom: tokens.space.xs },
   card: {
     gap: tokens.space.compact,

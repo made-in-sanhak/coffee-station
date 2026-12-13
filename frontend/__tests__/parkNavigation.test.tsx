@@ -134,3 +134,17 @@ test.each(['save', 'skip'])('onboarding %s waits for storage and stays retryable
     await act(() => { form.unmount(); tree.unmount(); });
   }
 });
+
+test('하단 탭이 있는 경로만 전체 화면 전환을 끄고 상세 화면은 기존 효과를 쓴다', async () => {
+  useAuthStore.getState().setSession(fixture);
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<RootNavigator />); });
+  try {
+    for (const name of ['Home', 'Map', 'Recommend', 'Community', 'Calendar', 'Events', 'Recommendation', 'RecommendationResult']) {
+      expect(tree.root.findByProps({ name }).props.options?.animation).toBe('none');
+    }
+    expect(tree.root.findByProps({ name: 'CafeDetail' }).props.options?.animation).toBeUndefined();
+  } finally {
+    await act(() => tree.unmount());
+  }
+});

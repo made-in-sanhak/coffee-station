@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { useResource } from '../../app/api';
 import { Empty, Screen, formatMoney } from '../../app/ui';
 import type { Cafe, Deal, Event } from '../../app/domain';

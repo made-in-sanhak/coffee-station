@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable as NativePressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Minus, Plus } from 'lucide-react-native';
 import { Notice, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import type { Menu } from '../../app/domain';
@@ -72,7 +73,7 @@ export default function MenuOptionSheet({ menu, menus, cafeName, onClose, onSubm
   const canPreview = env.useMockApi && Number.isFinite(total) && total >= 0;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.scrim} accessibilityRole="button" accessibilityLabel="옵션 선택 닫기" onPress={onClose} />
+      <NativePressable style={styles.scrim} accessibilityRole="button" accessibilityLabel="옵션 선택 닫기" onPress={onClose} />
       <View style={styles.sheet} accessibilityViewIsModal>
         <View style={styles.grab} />
         <ScrollView keyboardShouldPersistTaps="handled">
@@ -97,7 +98,7 @@ export default function MenuOptionSheet({ menu, menus, cafeName, onClose, onSubm
         <Pressable accessibilityRole="button" accessibilityLabel={canPreview ? formatMoney(total) + ' · 주문서로' : '주문 준비 중'}
           accessibilityState={{ disabled: !canPreview }} disabled={!canPreview}
           onPress={() => { if (canPreview) onSubmit(option, shotCount, quantity); }}
-          style={({ pressed }) => [styles.submit, (!canPreview || pressed) && styles.dim]}>
+          style={[styles.submit, !canPreview && styles.dim]}>
           {canPreview ? (
             <Text style={[fonts.n700, styles.submitAmount]}>
               {Math.round(total).toLocaleString('ko-KR')}

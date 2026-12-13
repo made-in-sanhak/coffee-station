@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Coffee, Timer, X, Zap } from 'lucide-react-native';
 import { useResource } from '../../app/api';
 import { Button, formatMoney, tokens } from '../../app/ui';

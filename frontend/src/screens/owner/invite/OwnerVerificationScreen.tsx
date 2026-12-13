@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View,
+  Alert, KeyboardAvoidingView, StyleSheet, Text, TextInput, View,
   type StyleProp, type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import {
   Camera, Check, ChevronRight, CircleAlert, Hourglass, MessageCircle, Search, X,
 } from 'lucide-react-native';
@@ -236,19 +237,19 @@ function VerificationFlow({ navigation }: { navigation: Props['navigation'] }) {
         {approved && <>
           <Pressable accessibilityRole="button" accessibilityLabel="메뉴판 등록하러 가기"
             onPress={() => navigation.replace('OwnerMenuOnboarding', { cafe })}
-            style={({ pressed }) => [styles.primary, pressed && o.pressed]}>
+            style={styles.primary}>
             <Camera size={20} color={tokens.white} />
             <Text style={styles.primaryLabel}>메뉴판 등록하러 가기</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="점주 센터로 가기" onPress={openOwner}
-            style={({ pressed }) => [styles.textLink, pressed && o.pressed]}>
+            style={styles.textLink}>
             <Text style={styles.textLinkLabel}>점주 센터로 가기</Text>
           </Pressable>
         </>}
         {rejected && <>
           <Button label="매장 다시 골라 신청하기" onPress={reset} style={o.darkButton} />
           <Pressable accessibilityRole="button" accessibilityLabel="입점 문의하기" onPress={inquiry}
-            style={({ pressed }) => [styles.textLink, pressed && o.pressed]}>
+            style={styles.textLink}>
             <MessageCircle size={18} color={tokens.textSecondary} />
             <Text style={styles.textLinkLabel}>입점 문의하기</Text>
           </Pressable>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Linking, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Bell, Check, ChevronRight, CupSoda, Pencil, Route } from 'lucide-react-native';

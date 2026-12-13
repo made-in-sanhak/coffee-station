@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../common/Pressable';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import type { Coordinate } from '../../types/store';
 import { useKakaoSettingsStore } from '../../store/kakaoSettingsStore';

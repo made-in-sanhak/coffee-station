@@ -15,6 +15,7 @@ interface DeviceModule {
   getLocation(): Promise<Coordinate>;
   pickImage(camera: boolean): Promise<PickedImage>;
   recognizeSpeech(): Promise<string>;
+  tabFeedback?: () => void;
   setCouponBrightness?: (owner: string, enabled: boolean) => Promise<void>;
 }
 function device(): DeviceModule {
@@ -30,6 +31,11 @@ export const native = {
   randomHex: (bytes: number) => device().randomHex(bytes),
   getLocation: () => device().getLocation(),
   recognizeSpeech: () => device().recognizeSpeech(),
+  tabFeedback: () => {
+    if (Platform.OS !== 'android') return;
+    const module = NativeModules.CoffeeDevice as DeviceModule | undefined;
+    module?.tabFeedback?.();
+  },
   setCouponBrightness: async (owner: string, enabled: boolean) => {
     if (Platform.OS !== 'android') return false;
     const module = NativeModules.CoffeeDevice as DeviceModule | undefined;

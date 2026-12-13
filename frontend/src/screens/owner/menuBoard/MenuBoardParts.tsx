@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronLeft } from 'lucide-react-native';
@@ -244,11 +245,11 @@ export function ActionButton({
       accessibilityState={{ disabled: inactive, busy: !!loading }}
       disabled={inactive}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.action,
         size === 'medium' && styles.actionMedium,
         styles[tone],
-        (inactive || pressed) && styles.dim,
+        inactive && styles.dim,
         style,
       ]}
     >

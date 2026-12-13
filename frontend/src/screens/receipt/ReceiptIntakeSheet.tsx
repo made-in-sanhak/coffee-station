@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { CircleCheck, Minus, Plus } from 'lucide-react-native';
 import type { PurchaseInput } from '../../app/domain';
 import { SheetBottomInset, tokens } from '../../app/ui';
@@ -154,9 +154,9 @@ export default function ReceiptIntakeSheet({
               accessibilityState={{ disabled: blocked }}
               disabled={blocked}
               onPress={record}
-              style={({ pressed }) => [
+              style={[
                 styles.record,
-                (blocked || pressed) && styles.dim,
+                blocked && styles.dim,
               ]}
             >
               {saving || error || hasUnknown ? (

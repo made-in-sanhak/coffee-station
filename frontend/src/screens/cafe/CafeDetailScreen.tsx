@@ -5,13 +5,13 @@ import {
   BackHandler,
   Linking,
   Modal,
-  Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import {
   BadgeCheck, Car, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Heart, Info, Megaphone, Plus, Route,
   Share2, Star, Timer, TrendingDown,

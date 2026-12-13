@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Bell, ChevronLeft, MessageSquare, Timer } from 'lucide-react-native';
 import { useOwnerApi, useOwnerDemo, useOwnerResource } from './ownerDemoScope';
 import { Button, Empty, Screen, formatMoney, tokens } from '../../app/ui';

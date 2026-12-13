@@ -2,12 +2,12 @@ import React, { useRef, useState } from 'react';
 import {
   Modal,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Check, Pencil, Ticket } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { queryClient } from '../../app/queryClient';

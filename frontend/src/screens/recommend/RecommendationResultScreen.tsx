@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { CircleAlert, Info, Moon, RefreshCw, Route, Sparkles } from 'lucide-react-native';
 import { api } from '../../app/api';
 import { mockExploreRecommendation } from '../../api/mocks/explore';

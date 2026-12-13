@@ -134,7 +134,6 @@ export const rewardStyles = StyleSheet.create({
     lineHeight: 21,
     fontWeight: '700',
   },
-  pressed: { opacity: 0.65 },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',

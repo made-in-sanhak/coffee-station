@@ -5,16 +5,16 @@ import {
   Bell, Bot, Calendar, Camera, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, Coffee,
   Flashlight, Info, Mic, Moon, Send, Settings, Share2, type LucideIcon,
 } from 'lucide-react-native';
-import { Board, Notice, Screen, tokens } from '../../app/ui';
+import { Board, Button, Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { coachAlerts, coachAnswer, coachDay, coachReport } from '../../api/mocks/caffeineCoach';
 import {
   coachAdvicePath, coachMessagesPath, coachSettingsPath, sendCoachChat, updateCoachSettings,
-  type CoachAdvice, type CoachMessage, type CoachReply, type CoachSettings as CoachSettingsValue,
+  type CoachAction, type CoachAdvice, type CoachMessage, type CoachReply, type CoachSettings as CoachSettingsValue,
 } from '../../api/caffeineCoach';
 import { useResource } from '../../app/api';
 import { useExploreSession } from '../map/exploreSession';
-import { caffeineMonthlyPath, type CaffeineMonth } from '../../api/caffeine';
+import { caffeineMonthlyPath, saveIntakes, type CaffeineMonth } from '../../api/caffeine';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { env } from '../../utils/env';
 
@@ -568,6 +568,71 @@ function ReplyMenus({ reply }: { reply: CoachReply }) {
   );
 }
 
+const decafCafeChip = '근처 디카페인 카페';
+const consumedLabel = (iso: string) => {
+  const local = new Date(new Date(iso).getTime() + 9 * 3_600_000);
+  const hour = local.getUTCHours(), minute = local.getUTCMinutes();
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}`;
+};
+
+// 코치가 돌려준 확인 버튼. 기록 저장·설정 변경은 사용자가 눌렀을 때만 기존 저장 API로 합니다.
+function ReplyAction({ action, onSend, onSaved }: { action: CoachAction; onSend: (text: string) => void; onSaved: () => void }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
+  const [error, setError] = useState('');
+  // 같은 기록을 다시 눌러도 한 번만 저장되도록 저장 키를 카드마다 한 번 만듭니다.
+  const [saveKey, setSaveKey] = useState<string | null>(null);
+  if (action.type === 'CLARIFY') {
+    return (
+      <View style={s.actionChips}>
+        {action.options.map(option => <CoachChip key={option.message} label={option.label} onPress={() => onSend(option.message)} />)}
+      </View>
+    );
+  }
+  const intake = action.type === 'CONFIRM_INTAKE' ? action.preview : null;
+  const change = action.type === 'CONFIRM_SETTING' ? action.change : null;
+  async function confirm() {
+    setState('busy');
+    setError('');
+    try {
+      if (intake) {
+        const key = saveKey ?? await native.randomHex(20);
+        setSaveKey(key);
+        await saveIntakes(key, [{
+          source: intake.source, menuName: intake.menuName, quantity: intake.quantity, consumedAt: intake.consumedAt,
+          ...(intake.menuId && { menuId: intake.menuId }),
+        }]);
+      } else if (change) {
+        await updateCoachSettings({ dailyLimitMg: change.dailyLimitMg });
+      }
+      setState('done');
+      onSaved();
+    } catch (failure) {
+      setState('idle');
+      setError(errorText(failure, '저장하지 못했어요. 다시 눌러 주세요.'));
+    }
+  }
+  const title = intake
+    ? `${intake.menuName}${intake.size ? ' ' + intake.size : ''} ${intake.quantity}잔`
+    : `하루 기준 ${change?.dailyLimitMg}mg`;
+  const note = intake
+    ? `${consumedLabel(intake.consumedAt)} · ${intake.totalCaffeineMg === null ? '함량 미확인' : `카페인 ${intake.totalCaffeineMg}mg`}`
+    : '내 하루 기준을 바꿔요';
+  return (
+    <View style={s.actionCard}>
+      <View style={s.compareRow}>
+        <View style={s.grow}>
+          <Text style={s.compareName}>{title}</Text>
+          <Text style={s.compareCafe}>{note}</Text>
+        </View>
+      </View>
+      <Button label={state === 'done' ? (intake ? '기록했어요' : '바꿨어요') : intake ? '기록하기' : '기준 바꾸기'}
+        variant={state === 'done' ? 'soft' : 'primary'} disabled={state !== 'idle'} loading={state === 'busy'}
+        onPress={confirm} style={s.actionButton} />
+      {!!error && <Text style={s.compareReason}>{error}</Text>}
+    </View>
+  );
+}
+
 function LiveChat({ navigation, open }: CoachProps) {
   const advice = useResource<CoachAdvice>(coachAdvicePath);
   const history = useResource<CoachMessage[]>(coachMessagesPath);
@@ -641,8 +706,11 @@ function LiveChat({ navigation, open }: CoachProps) {
             <React.Fragment key={index}>
               <View style={s.question}><Text style={s.questionText}>{question}</Text></View>
               <View style={s.answer}>
-                <Text style={s.answerText}>{reply ? reply.reply : '답을 준비하고 있어요…'}</Text>
+                <Text style={s.answerText}>{reply ? reply.reply : '코치가 확인하고 있어요…'}</Text>
                 {reply && <ReplyMenus reply={reply} />}
+                {reply?.actions?.map((action, actionIndex) => (
+                  <ReplyAction key={actionIndex} action={action} onSend={send} onSaved={() => { advice.reload(); }} />
+                ))}
               </View>
             </React.Fragment>
           ))}
@@ -653,7 +721,14 @@ function LiveChat({ navigation, open }: CoachProps) {
                 tastes: last.recommendationConditions?.tastes.includes('DECAF') ? ['디카페인'] : [],
               })} />
             )}
-            {quickQuestions.map(question => <CoachChip key={question} label={question} onPress={() => send(question)} />)}
+            {/* 서버가 상황에 맞게 고른 질문 칩. 아직 답이 없으면 기본 질문을 보여 줍니다. */}
+            {(last?.suggestions?.length ? last.suggestions : quickQuestions)
+              .filter(question => !(question === decafCafeChip && last?.recommendationConditions))
+              .map(question => (
+                <CoachChip key={question} label={question} onPress={() => (question === decafCafeChip
+                  ? navigation.navigate('Recommend', { tastes: ['디카페인'] })
+                  : send(question))} />
+              ))}
           </View>
         </View>
       </View>
@@ -851,6 +926,9 @@ const s = StyleSheet.create({
   compareValueOver: { color: tokens.sale },
   compareArrow: { fontFamily: tokens.font, fontWeight: '700' },
   chatChips: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  actionChips: { marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  actionCard: { marginTop: 10.6, padding: 4, borderRadius: 14, borderWidth: 1, borderColor: tokens.line, backgroundColor: tokens.white },
+  actionButton: { marginHorizontal: 7, marginBottom: 7 },
   feedback: { marginTop: 14 },
   composerBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingVertical: 10, backgroundColor: tokens.bg },
   composer: { flex: 1, height: 50, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 16, backgroundColor: tokens.white },

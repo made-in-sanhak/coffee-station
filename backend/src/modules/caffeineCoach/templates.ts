@@ -6,7 +6,7 @@ import type { CaffeineSnapshot } from './snapshot';
 export const symptomReply =
   '두근거림이나 불면 같은 증상이 있다면 카페인 음료를 멈추고 의사나 약사와 상담해 주세요. 카페인 코치는 진단이나 의학적 조언을 드릴 수 없어요.';
 export const otherReply =
-  '카페인 관련 질문만 도와드려요. "지금 한 잔 더 마셔도 돼?", "이번 주 어땠어?"처럼 물어봐 주세요.';
+  '카페인 관련 질문만 도와드려요. 아래 질문을 눌러 보거나 "바닐라라떼 마셔도 돼?", "아메리카노 카페인 얼마야?"처럼 물어봐 주세요.';
 
 const unknownNote = (count: number) => (count ? ` 함량을 모르는 ${count}건은 합계에서 빠졌어요.` : '');
 
@@ -26,8 +26,7 @@ export function adviceText(s: CaffeineSnapshot): string {
 }
 
 // 코치 답변은 두 부분입니다. facts는 섭취량·기준·잔여량·메뉴 함량을 서버가 고정 문구에 넣은 문장이고,
-// tips는 서버가 정한 권고입니다. 권고마다 서버가 승인한 동의 문장이 있고, AI는 그중 번호만 고를 수 있습니다.
-// AI가 문장을 직접 쓰지 않으므로 새 수량이나 반대 권고(예: "한 잔 더 괜찮아요")가 들어갈 수 없습니다.
+// tips는 서버가 정한 권고입니다. Claude가 문장을 쓰지 못하거나 검증(⑦)에 실패하면 첫 문장으로 이은 템플릿을 씁니다.
 export const tipVariants = {
   NO_CAFFEINE: [
     '더 마신다면 카페인이 없는 음료를 골라 보세요.',
@@ -79,6 +78,9 @@ const clock = (value: string) => {
   const hour = Number(value.slice(0, 2)), minute = Number(value.slice(3, 5));
   return `${hour < 12 ? '오전' : '오후'} ${hour % 12 === 0 ? 12 : hour % 12}시${minute ? ` ${minute}분` : ''}`;
 };
+// 'HH:MM' → '오후 5시', 시(0~23) → '오후 3시'
+export const clockText = clock;
+export const hourText = (hour: number) => clock(`${String(hour).padStart(2, '0')}:00`);
 
 // 알림 제목·본문. 판단(decide)이 고른 유형과 서버 계산값으로 만듭니다(P1 발송부에서 사용).
 export function alertMessage(

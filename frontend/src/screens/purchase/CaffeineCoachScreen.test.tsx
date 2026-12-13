@@ -26,6 +26,14 @@ jest.mock('../../api/caffeineCoach', () => ({
   sendCoachChat: (...args: unknown[]) => mockSend(...args),
   updateCoachSettings: (...args: unknown[]) => mockUpdate(...args),
 }));
+const mockSaveIntakes = jest.fn();
+jest.mock('../../api/caffeine', () => ({
+  ...jest.requireActual('../../api/caffeine'),
+  saveIntakes: (...args: unknown[]) => mockSaveIntakes(...args),
+}));
+jest.mock('../../app/native', () => ({
+  native: { ...jest.requireActual('../../app/native').native, randomHex: async () => 'coach-save-key' },
+}));
 const liveSettings = {
   dailyLimitMg: 400, remainingAlert: true, lateAlert: true, lateAlertTime: '17:00', logHelper: false,
   weeklyReport: true, quietStart: '22:00', quietEnd: '08:00', maxAlertsPerDay: 3,
@@ -54,6 +62,7 @@ afterEach(() => {
   mockSend.mockReset();
   mockUpdate.mockReset();
   mockReload.mockReset();
+  mockSaveIntakes.mockReset();
 });
 
 test('리포트는 기준을 넘은 날을 세고 오늘 막대와 시연 안내를 보여 준다', () => {
@@ -254,5 +263,75 @@ test('실제 서버 모드의 설정을 불러오지 못하면 다시 불러오�
   expect(texts(tree)).toContain('설정을 불러오지 못했어요.');
   act(() => pressable(tree, '다시 불러오기').props.onPress());
   expect(mockReload).toHaveBeenCalled();
+  act(() => tree.unmount());
+});
+
+test('실제 서버 모드의 대화: 서버 질문 칩, 되묻기 칩, 기록·기준 확인 버튼, 기다리는 동안 안내', async () => {
+  mockEnv.useMockApi = false;
+  const today = { date: '2026-12-11', todayMg: 150, limitMg: 400, remainingMg: 250, overMg: 0, remainingText: '250mg', unknownCount: 0 };
+  mockResources['/api/caffeine/coach/advice'] = { ...today, advice: '오늘 150mg 마셨어요.' };
+  mockResources['/api/caffeine/coach/messages'] = [];
+  const { tree, navigation } = render('chat');
+  const empty = { recommended: [], excluded: [], notice: null };
+  const base = { model: null, today, menus: empty, recommendationConditions: null };
+
+  // 기다리는 동안 안내 문구
+  let resolve!: (value: unknown) => void;
+  mockSend.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  await act(async () => { pressable(tree, '한 잔 더 마셔도 돼?').props.onPress(); });
+  expect(texts(tree)).toContain('코치가 확인하고 있어요…');
+  await act(async () => {
+    resolve({
+      ...base, intent: 'CHECK_MENU', intents: ['CHECK_MENU'], reply: '매장이나 사이즈에 따라 카페인이 달라요.',
+      actions: [{ type: 'CLARIFY', question: '골라 주세요.', options: [
+        { label: '행신 카페 바닐라라떼 Large 마셔도 돼?', message: '행신 카페 바닐라라떼 Large 마셔도 돼?' },
+      ] }],
+      suggestions: ['지금 마시면 잠에 영향 있어?', '근처 디카페인 카페', '이번 주 어땠어?'],
+    });
+  });
+  // 고정 칩 대신 서버가 고른 칩을 보여 주고, '근처 디카페인 카페'는 추천 화면을 엽니다.
+  expect(texts(tree)).toEqual(expect.arrayContaining(['지금 마시면 잠에 영향 있어?', '이번 주 어땠어?']));
+  expect(texts(tree)).not.toContain('오늘 기록 보기');
+  act(() => pressable(tree, '근처 디카페인 카페').props.onPress());
+  expect(navigation.navigate).toHaveBeenLastCalledWith('Recommend', { tastes: ['디카페인'] });
+
+  // 되묻기 칩은 칩 문장을 그대로 질문으로 보냅니다.
+  mockSend.mockResolvedValueOnce({
+    ...base, intent: 'LOG_INTAKE', intents: ['LOG_INTAKE'], reply: '카페라떼 Regular 2잔 기록을 준비했어요.',
+    actions: [{ type: 'CONFIRM_INTAKE', preview: {
+      source: 'naturalLanguage', menuName: '카페라떼', quantity: 2, consumedAt: '2026-12-11T04:30:00.000Z',
+      menuId: '21', size: 'Regular', caffeineMg: 75, totalCaffeineMg: 150,
+    } }],
+    suggestions: [],
+  });
+  await act(async () => { pressable(tree, '행신 카페 바닐라라떼 Large 마셔도 돼?').props.onPress(); });
+  expect(mockSend).toHaveBeenLastCalledWith('행신 카페 바닐라라떼 Large 마셔도 돼?', expect.any(Object));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['카페라떼 Regular 2잔', '오후 1:30 · 카페인 150mg']));
+
+  // 기록 확인 → 기존 저장 API. 실패하면 같은 저장 키로 다시 시도합니다.
+  mockSaveIntakes.mockRejectedValueOnce(new Error('잠시 후 다시 시도해 주세요.'));
+  await act(async () => { pressable(tree, '기록하기').props.onPress(); });
+  expect(texts(tree)).toContain('잠시 후 다시 시도해 주세요.');
+  mockSaveIntakes.mockResolvedValueOnce([]);
+  await act(async () => { pressable(tree, '기록하기').props.onPress(); });
+  expect(mockSaveIntakes).toHaveBeenCalledTimes(2);
+  for (const call of mockSaveIntakes.mock.calls) {
+    expect(call).toEqual(['coach-save-key', [{
+      source: 'naturalLanguage', menuName: '카페라떼', quantity: 2, consumedAt: '2026-12-11T04:30:00.000Z', menuId: '21',
+    }]]);
+  }
+  expect(texts(tree)).toContain('기록했어요');
+
+  // 기준 변경 확인 → 기존 설정 API
+  mockSend.mockResolvedValueOnce({
+    ...base, intent: 'CHANGE_SETTING', intents: ['CHANGE_SETTING'], reply: '하루 기준을 400mg에서 300mg으로 바꿀까요?',
+    actions: [{ type: 'CONFIRM_SETTING', change: { dailyLimitMg: 300 } }], suggestions: [],
+  });
+  act(() => tree.root.findByType(TextInput).props.onChangeText('기준 300으로 바꿔줘'));
+  await act(async () => { pressable(tree, '보내기').props.onPress(); });
+  mockUpdate.mockResolvedValueOnce({ ...liveSettings, dailyLimitMg: 300 });
+  await act(async () => { pressable(tree, '기준 바꾸기').props.onPress(); });
+  expect(mockUpdate).toHaveBeenLastCalledWith({ dailyLimitMg: 300 });
+  expect(texts(tree)).toContain('바꿨어요');
   act(() => tree.unmount());
 });

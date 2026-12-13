@@ -32,7 +32,26 @@ export type CoachMenu = {
   isDemo: boolean;
 };
 
-export type CoachIntent = 'CAN_DRINK_MORE' | 'WEEK_SUMMARY' | 'TODAY_LOG' | 'SYMPTOM' | 'OTHER';
+export type CoachIntent =
+  | 'CAN_DRINK_MORE' | 'CHECK_MENU' | 'MENU_CAFFEINE' | 'LOG_INTAKE' | 'TODAY_LOG' | 'WEEK_SUMMARY'
+  | 'TIMING' | 'MY_PATTERN' | 'CHANGE_SETTING' | 'FAQ' | 'SYMPTOM' | 'OTHER';
+
+// 코치는 기록 저장·설정 변경을 직접 하지 않고 확인 버튼으로 돌려줍니다. 앱이 확인하면 기존 저장 API를 부릅니다.
+export type CoachIntakePreview = {
+  source: 'naturalLanguage';
+  menuName: string;
+  quantity: number;
+  consumedAt: string;
+  menuId?: string;
+  size?: string;
+  caffeineMg: number | null;
+  totalCaffeineMg: number | null;
+};
+
+export type CoachAction =
+  | { type: 'CONFIRM_INTAKE'; preview: CoachIntakePreview }
+  | { type: 'CONFIRM_SETTING'; change: { dailyLimitMg: 200 | 300 | 400 } }
+  | { type: 'CLARIFY'; question: string; options: Array<{ label: string; message: string }> };
 
 export type CoachReply = {
   intent: CoachIntent;
@@ -45,6 +64,10 @@ export type CoachReply = {
     notice: string | null;
   };
   recommendationConditions: { tastes: ['DECAF'] } | null;
+  // 예전 서버 응답에는 없을 수 있습니다.
+  intents?: CoachIntent[];
+  actions?: CoachAction[];
+  suggestions?: string[];
 };
 
 export type CoachMessage = {

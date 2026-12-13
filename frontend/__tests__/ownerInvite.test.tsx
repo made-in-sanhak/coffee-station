@@ -19,6 +19,7 @@ import { useSessionStore } from '../src/store/sessionStore';
 import OwnerInviteScreen from '../src/screens/owner/invite/OwnerInviteScreen';
 import OwnerStoreConfirmScreen from '../src/screens/owner/invite/OwnerStoreConfirmScreen';
 import OwnerLoginScreen from '../src/screens/owner/invite/OwnerLoginScreen';
+import OwnerPreviewScreen from '../src/screens/owner/OwnerPreviewScreen';
 import LoginScreen from '../src/screens/auth/LoginScreen';
 import { env } from '../src/utils/env';
 
@@ -308,7 +309,7 @@ test('the production owner login collects an invite before Kakao and carries it 
 
     await act(() => input().props.onChangeText(' k7-2m q8 '));
     expect(input().props.value).toBe('K72MQ8');
-    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    await act(() => pressable(tree, 'owner-invite-confirm').props.onPress());
     expect(navigation.navigate).toHaveBeenCalledWith('KakaoLogin', {
       returnTo: { name: 'OwnerInvite', params: { code: 'K72MQ8' } },
     });
@@ -317,5 +318,37 @@ test('the production owner login collects an invite before Kakao and carries it 
   } finally {
     await act(() => tree?.unmount());
     alert.mockRestore();
+  }
+});
+
+test('production DEVOWN confirmation shows sample owner data without logging in or verifying an invite', async () => {
+  env.useMockApi = false;
+  mockCanUseDevelopmentOwner.mockReturnValue(false);
+  const { useAuthStore } = require('../src/store/authStore');
+  const previousAuth = useAuthStore.getState();
+  const navigation = nav();
+  const props = { navigation, route: route('OwnerLogin', undefined) };
+  let tree!: Renderer.ReactTestRenderer;
+  const fetchSpy = jest.spyOn(globalThis, 'fetch');
+  try {
+    await act(() => { tree = Renderer.create(<OwnerLoginScreen {...(props as any)} />); });
+    expect(pressable(tree, 'owner-invite-confirm').props.disabled).toBe(true);
+    await act(() => tree.root.findByType(TextInput).props.onChangeText('devown'));
+    await act(() => pressable(tree, 'owner-invite-confirm').props.onPress());
+    expect(navigation.navigate.mock.calls).toEqual([['OwnerPreview']]);
+
+    await act(() => {
+      tree.update(<OwnerPreviewScreen {...({ navigation, route: route('OwnerPreview', undefined) } as any)} />);
+    });
+    expect(hasText(tree, '점주 센터 미리보기')).toBe(true);
+    expect(hasText(tree, '커피 주유소 체험 매장')).toBe(true);
+    expect(useAuthStore.getState()).toBe(previousAuth);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(mockDevelopmentLogin).not.toHaveBeenCalled();
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockAccept).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree?.unmount());
+    fetchSpy.mockRestore();
   }
 });

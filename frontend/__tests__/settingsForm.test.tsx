@@ -105,6 +105,21 @@ test('local development settings opens owner code entry without ending the curre
   expect(apiFetch).not.toHaveBeenCalled();
 });
 
+test('a signed-in release user can reopen the demonstration code entry without changing the session', async () => {
+  runtime.__DEV__ = false;
+  const session = {
+    accessToken: 'service-token', refreshToken: 'service-refresh',
+    user: { id: 42, nickname: '회원', profileImageUrl: null },
+  };
+  await act(() => useAuthStore.getState().setSession(session));
+  const navigate = await renderSettings();
+
+  await act(() => button('점주 체험 코드 입력').props.onPress());
+  expect(navigate).toHaveBeenCalledWith('OwnerLogin');
+  expect(useAuthStore.getState()).toMatchObject(session);
+  expect(apiFetch).not.toHaveBeenCalled();
+});
+
 test('development settings hides owner code login for a remote service', async () => {
   jest.replaceProperty(env, 'useMockApi', false);
   await renderSettings();

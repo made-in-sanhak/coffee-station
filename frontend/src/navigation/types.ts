@@ -7,6 +7,7 @@ export type ComparedMenuOption = { menu: string; size: string; temperature: 'HOT
 
 export type LoginReturnTarget =
   | { name: 'OwnerInvite'; params: { code?: string } | undefined }
+  | { name: 'OwnerDemo'; params: undefined }
   | { name: 'ReviewWrite'; params: { cafeId?: string } | undefined }
   | { name: 'ReviewDetail'; params: { reviewId: string } }
   | { name: 'MeetupCreate'; params: undefined }

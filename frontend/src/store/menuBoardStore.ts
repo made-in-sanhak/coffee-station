@@ -21,7 +21,7 @@ interface MenuBoardState {
   setDiff: (diff: MenuDiffResult) => void;
 }
 
-export const useMenuBoardStore = create<MenuBoardState>(set => ({
+export const createMenuBoardStore = () => create<MenuBoardState>(set => ({
   mode: 'register',
   cafe: null,
   images: [],
@@ -36,3 +36,5 @@ export const useMenuBoardStore = create<MenuBoardState>(set => ({
   setScanItems: scanItems => set({ scanItems }),
   setDiff: diff => set({ diff }),
 }));
+
+export const useMenuBoardStore = createMenuBoardStore();

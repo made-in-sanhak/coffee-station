@@ -7,17 +7,19 @@ import type { RootStackScreenProps } from '../../../navigation/types';
 import { ActionButton, CenterTitle, menuBoardText as mb } from './MenuBoardParts';
 import { MENU_BOARD_CATEGORIES } from './menuBoardLogic';
 import { useNoBackUntilReset } from './useNoBackUntilReset';
+import { useOwnerDemo } from '../ownerDemoScope';
 
 // 14-5 메뉴 등록 완료
 export default function MenuRegisterDoneScreen({
   navigation,
   route,
 }: RootStackScreenProps<'MenuRegisterDone'>) {
-  useNoBackUntilReset(navigation);
+  const demo = useOwnerDemo();
+  useNoBackUntilReset(navigation, !demo);
   const { count, counts, preview } = route.params;
-  const toOwner = () => navigation.reset({ index: 1, routes: [{ name: 'Map' }, { name: 'Owner' }] });
+  const toOwner = () => navigation.reset(demo ? { index: 0, routes: [{ name: 'Owner' }] } : { index: 1, routes: [{ name: 'Map' }, { name: 'Owner' }] });
   const toMenus = () =>
-    navigation.reset({ index: 2, routes: [{ name: 'Map' }, { name: 'Owner' }, { name: 'OwnerMenus' }] });
+    navigation.reset(demo ? { index: 1, routes: [{ name: 'Owner' }, { name: 'OwnerMenus' }] } : { index: 2, routes: [{ name: 'Map' }, { name: 'Owner' }, { name: 'OwnerMenus' }] });
   return (
     <Screen navigation={navigation} header={false} headerTone="dark" contentStyle={styles.content}
       footer={<View style={[mb.footer, styles.footer]}>
@@ -31,7 +33,7 @@ export default function MenuRegisterDoneScreen({
           <Check size={28} color={tokens.white} strokeWidth={3} />
         </View>
         <Text style={styles.heroTitle}>메뉴 {count}개를 등록했어요</Text>
-        <Text style={mb.pageSubtitle}>지금부터 지도와 가격 비교에 우리 매장 메뉴가 보여요</Text>
+        <Text style={mb.pageSubtitle}>{demo ? '등록한 메뉴는 이 기기의 시연 매장에 저장돼요' : '지금부터 지도와 가격 비교에 우리 매장 메뉴가 보여요'}</Text>
       </View>
       <Board style={styles.board}>
         <Text style={styles.statsTitle}>분류별 등록 메뉴</Text>

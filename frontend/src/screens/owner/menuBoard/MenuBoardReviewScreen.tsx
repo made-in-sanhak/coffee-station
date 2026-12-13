@@ -13,7 +13,7 @@ import { CircleAlert, Plus } from 'lucide-react-native';
 import { registerMenus } from '../../../api/endpoints/menuBoard';
 import { Button, Chip, Field, Screen, SheetBottomInset, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
-import { useMenuBoardStore } from '../../../store/menuBoardStore';
+import { useOwnerBoardStore, useOwnerDemo } from '../ownerDemoScope';
 import { Tag } from '../ownerUi';
 import { ActionButton, MenuToggle, menuBoardText as mb } from './MenuBoardParts';
 import {
@@ -37,9 +37,11 @@ import {
 export default function MenuBoardReviewScreen({
   navigation,
 }: RootStackScreenProps<'MenuBoardReview'>) {
-  const cafe = useMenuBoardStore(state => state.cafe);
+  const board = useOwnerBoardStore();
+  const demo = useOwnerDemo();
+  const cafe = board(state => state.cafe);
   const [items, setItems] = useState<ReviewItem[]>(() =>
-    toReviewItems(useMenuBoardStore.getState().scanItems),
+    toReviewItems(board.getState().scanItems),
   );
   const [editing, setEditing] = useState<ReviewItem | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,11 +85,11 @@ export default function MenuBoardReviewScreen({
     setError(null);
     try {
       const bulk = toBulkItems(items);
-      const result = await registerMenus(cafe.id, bulk);
+      const result = await (demo ? demo.registerMenus(cafe.id, bulk) : registerMenus(cafe.id, bulk));
       navigation.reset({
         index: 1,
         routes: [
-          { name: 'Map' },
+          { name: demo ? 'Owner' : 'Map' },
           { name: 'MenuRegisterDone', params: {
             count: result.count, counts: countByCategory(bulk),
             ...(bulk[0] ? { preview: { initial: cafe.name.charAt(0), price: bulk[0].price } } : {}),

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { native } from '../../app/native';
 import { koreanDealTime, parseDealTime } from './dealForm';
-import { api, useResource } from '../../app/api';
+import { useOwnerApi, useOwnerResource } from './ownerDemoScope';
 import { Board, Button, Empty, Field, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import type {
   Deal,
@@ -40,16 +40,17 @@ export default function OwnerMenusScreen({
   navigation,
   route,
 }: RootStackScreenProps<'OwnerMenus'>) {
-  const dashboard = useResource<OwnerDashboard>('/api/owner/dashboard', {
+  const api = useOwnerApi();
+  const dashboard = useOwnerResource<OwnerDashboard>('/api/owner/dashboard', {
     cafeId: route.params?.cafeId,
   });
   const cafeId = route.params?.cafeId ?? dashboard.data?.cafes[0]?.id;
-  const menus = useResource<Menu[]>(
+  const menus = useOwnerResource<Menu[]>(
     `/api/cafes/${encodeURIComponent(cafeId ?? '')}/menus`,
     undefined,
     !!cafeId,
   );
-  const deals = useResource<Deal[]>('/api/owner/deals', { cafeId }, !!cafeId);
+  const deals = useOwnerResource<Deal[]>('/api/owner/deals', { cafeId }, !!cafeId);
   const [search, setSearch] = useState(''),
     [categoryFilter, setCategoryFilter] = useState<MenuCategory | '전체' | '품절'>('전체'),
     [searchOpen, setSearchOpen] = useState(false),

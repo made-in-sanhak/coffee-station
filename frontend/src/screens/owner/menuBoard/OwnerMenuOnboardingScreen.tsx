@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ArrowRight, Camera, Images, Pencil } from 'lucide-react-native';
 import { Screen, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
-import { useMenuBoardStore } from '../../../store/menuBoardStore';
+import { useOwnerBoardStore, useOwnerDemo } from '../ownerDemoScope';
 import {
   ActionButton,
   CenterTitle,
@@ -25,7 +25,9 @@ export default function OwnerMenuOnboardingScreen({
   navigation,
   route,
 }: RootStackScreenProps<'OwnerMenuOnboarding'>) {
-  useNoBackUntilReset(navigation);
+  const board = useOwnerBoardStore();
+  const demo = useOwnerDemo();
+  useNoBackUntilReset(navigation, !demo);
   const { cafe } = route.params;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +38,7 @@ export default function OwnerMenuOnboardingScreen({
     try {
       const image = await pickMenuBoardImage(camera);
       if (!image) return;
-      const store = useMenuBoardStore.getState();
+      const store = board.getState();
       store.start('register', cafe);
       store.addImage(image);
       navigation.navigate('MenuBoardCapture', { mode: 'register', cafe });
@@ -47,7 +49,7 @@ export default function OwnerMenuOnboardingScreen({
     }
   };
   const manual = () => {
-    const store = useMenuBoardStore.getState();
+    const store = board.getState();
     store.start('register', cafe);
     store.setScanItems([]);
     navigation.navigate('MenuBoardReview');
@@ -55,6 +57,10 @@ export default function OwnerMenuOnboardingScreen({
   return (
     <Screen navigation={navigation} header={false} headerTone="dark" contentStyle={styles.content}
       footer={<View style={mb.footer}>
+        {demo && <ActionButton label="예시 메뉴판 사용" tone="green" onPress={() => {
+          board.getState().start('register', cafe);
+          navigation.navigate('MenuBoardCapture', { mode: 'register', cafe });
+        }} />}
         <ActionButton testID="menu-onboarding-camera" label="촬영하기" disabled={busy}
           icon={Camera} onPress={() => pick(true)} />
         <View style={styles.buttons}>

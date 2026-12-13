@@ -12,7 +12,7 @@ import {
   Store,
   User,
 } from 'lucide-react-native';
-import { api, useResource } from '../../app/api';
+import { useOwnerApi, useOwnerDemo, useOwnerResource } from './ownerDemoScope';
 import { Button, Card, Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type {
   Menu,
@@ -27,7 +27,9 @@ export default function OwnerScreen({
   navigation,
 }: RootStackScreenProps<'Owner'>) {
   const [selected, setSelected] = useState<string | undefined>();
-  const resource = useResource<OwnerDashboard>('/api/owner/dashboard', {
+  const demo = useOwnerDemo();
+  const api = useOwnerApi();
+  const resource = useOwnerResource<OwnerDashboard>('/api/owner/dashboard', {
     cafeId: selected,
   });
   const [selectOpen, setSelectOpen] = useState(false),
@@ -109,14 +111,14 @@ export default function OwnerScreen({
               <Bell size={22} color={tokens.white} />
               {!!d?.waitingOrders && <View style={styles.notificationDot} />}
             </Pressable>
-            <Pressable
+            {!demo && <Pressable
               accessibilityRole="button"
               accessibilityLabel="내 기록"
               hitSlop={8}
               onPress={() => navigation.navigate('Calendar')}
             >
               <User size={22} color={tokens.white} />
-            </Pressable>
+            </Pressable>}
           </Row>
         </Row>
         {cafe && (
@@ -135,7 +137,7 @@ export default function OwnerScreen({
                     <Txt size={17} color={tokens.white} style={[t.p800, styles.shrink, styles.storeName]}>
                       {cafe.name}
                     </Txt>
-                    {cafe.verified && <Tag tone="green">인증</Tag>}
+                    {demo ? <Tag tone="green">발표 시연용</Tag> : cafe.verified && <Tag tone="green">인증</Tag>}
                   </Row>
                   <Txt size={13} color={tokens.onDarkMuted}>
                     {checkedOn ? '정보 확인일 ' + checkedOn.replace(/-/g, '.') + ' · ' + daysAgo(checkedOn) : cafe.address}
@@ -240,8 +242,10 @@ export default function OwnerScreen({
               }
             />
           </Row>
+          {demo && <Button label="메뉴판 OCR 시연" variant="outline" onPress={() =>
+            navigation.navigate('OwnerMenuOnboarding', { cafe })} />}
           <Row style={styles.actions}>
-            <Action
+            {!demo && <Action
               icon="review"
               title="리뷰 관리"
               caption={`등록 리뷰 ${d?.reviewCount ?? 0}개`}
@@ -252,7 +256,7 @@ export default function OwnerScreen({
                   cafeName: cafe.name,
                 })
               }
-            />
+            />}
             {/* 광고 영역 신청 기능은 아직 없어, 실제로 여는 '매장 이용 통계' 창 이름을 적습니다. */}
             <Action
               icon="chart"
@@ -263,10 +267,11 @@ export default function OwnerScreen({
           </Row>
         </>
       )}
-      {(reception.enabled || !cafe) && (
+      {!demo && (reception.enabled || !cafe) && (
         <Button label="점주 인증 신청하기" variant="quiet" onPress={() => navigation.navigate('OwnerVerification')} />
       )}
-      {reception.enabled && <Button label="초대 코드 입력" variant="quiet" onPress={() => navigation.navigate('OwnerInvite')} />}
+      {!demo && reception.enabled && <Button label="초대 코드 입력" variant="quiet" onPress={() => navigation.navigate('OwnerInvite')} />}
+      {demo && <Button label="시연 종료" variant="quiet" onPress={() => navigation.getParent()?.goBack()} />}
       <Modal
         transparent
         visible={selectOpen}

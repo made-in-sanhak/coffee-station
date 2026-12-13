@@ -218,6 +218,15 @@ export default function SettingsScreen({
         />
       )}
 
+      {user && (
+        <Button
+          label="점주 체험 코드 입력"
+          variant="outline"
+          disabled={busy}
+          onPress={() => navigation.navigate('OwnerLogin')}
+        />
+      )}
+
       {__DEV__ && (
         <DevelopmentServerSettings onOwnerLogin={() => navigation.navigate('OwnerLogin')} />
       )}

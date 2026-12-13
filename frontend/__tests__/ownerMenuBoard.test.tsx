@@ -25,6 +25,8 @@ import MenuBoardProcessingScreen from '../src/screens/owner/menuBoard/MenuBoardP
 import MenuBoardReviewScreen from '../src/screens/owner/menuBoard/MenuBoardReviewScreen';
 import MenuRegisterDoneScreen from '../src/screens/owner/menuBoard/MenuRegisterDoneScreen';
 import MenuBoardDiffScreen from '../src/screens/owner/menuBoard/MenuBoardDiffScreen';
+import { OwnerDemoScope } from '../src/screens/owner/ownerDemoScope';
+import { createOwnerDemo } from '../src/screens/owner/ownerDemoData';
 
 const mockApi = {
   scanMenuBoard: jest.fn(),
@@ -65,6 +67,32 @@ const find = (tree: Renderer.ReactTestRenderer, testID: string, prop = 'onPress'
   tree.root.findAll(node => node.props.testID === testID && node.props[prop] !== undefined)[0];
 const texts = (tree: Renderer.ReactTestRenderer) =>
   tree.root.findAllByType(Text).map(node => [].concat(node.props.children).join(''));
+
+test('demo OCR opens the existing review screen without uploading a photo or replacing the live board', async () => {
+  const navigation = nav();
+  const shop = { id: '990101', name: 'Made_In_Sanhak', address: '행신역 앞', latitude: 37.61255, longitude: 126.83415 };
+  const demo = createOwnerDemo(shop, { menus: [], deals: [] });
+  const liveBoard = useMenuBoardStore.getState();
+  demo.board.getState().start('register', shop);
+  jest.useFakeTimers();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(<OwnerDemoScope.Provider value={demo}>
+        <MenuBoardProcessingScreen {...({ navigation, route: route('MenuBoardProcessing') } as any)} />
+      </OwnerDemoScope.Provider>);
+    });
+    expect(texts(tree)).toContain('메뉴판 인식 시연');
+    await act(async () => { jest.advanceTimersByTime(800); });
+    expect(navigation.replace).toHaveBeenCalledWith('MenuBoardReview');
+    expect(demo.board.getState().scanItems).toEqual(mockMenuBoardScan().items);
+    expect(useMenuBoardStore.getState()).toBe(liveBoard);
+    expect(mockApi.scanMenuBoard).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+  }
+});
 
 beforeEach(() => {
   Object.values(mockApi).forEach(fn => fn.mockReset());

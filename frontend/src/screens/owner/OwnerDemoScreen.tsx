@@ -1,15 +1,65 @@
-import React from 'react';
-import { StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, getApiBaseUrl } from '../../api/client';
 import type { Cafe } from '../../app/domain';
-import { Card, Empty, Screen, formatMoney, tokens } from '../../app/ui';
-import type { RootStackScreenProps } from '../../navigation/types';
+import { Empty, Screen } from '../../app/ui';
+import type { RootStackParamList, RootStackScreenProps } from '../../navigation/types';
 import { useConfigStore } from '../../store/configStore';
-import { Row, Tag, Txt } from './ownerUi';
+import { createOwnerDemo, DEMO_CAFE_ID, DEMO_CAFE_NAME, loadOwnerDemo } from './ownerDemoData';
+import { OwnerDemoScope } from './ownerDemoScope';
+import OwnerScreen from './OwnerScreen';
+import OwnerMenusScreen from './OwnerMenusScreen';
+import OwnerOrdersScreen from './OwnerOrdersScreen';
+import OwnerMenuOnboardingScreen from './menuBoard/OwnerMenuOnboardingScreen';
+import MenuBoardCaptureScreen from './menuBoard/MenuBoardCaptureScreen';
+import MenuBoardProcessingScreen from './menuBoard/MenuBoardProcessingScreen';
+import MenuBoardReviewScreen from './menuBoard/MenuBoardReviewScreen';
+import MenuBoardDiffScreen from './menuBoard/MenuBoardDiffScreen';
+import MenuRegisterDoneScreen from './menuBoard/MenuRegisterDoneScreen';
 
-const DEMO_CAFE_ID = '990101';
-const DEMO_CAFE_NAME = 'Made_In_Sanhak';
+const Stack = createNativeStackNavigator<RootStackParamList>();
+
+function DemoNavigator({ cafe, navigation }: { cafe: Cafe; navigation: RootStackScreenProps<'OwnerDemo'>['navigation'] }) {
+  const [scope, setScope] = useState<ReturnType<typeof createOwnerDemo>>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (scope) return;
+    let active = true;
+    void loadOwnerDemo(cafe).then(catalog => {
+      if (active) setScope(createOwnerDemo(cafe, catalog));
+    }).catch(() => {
+      if (active) setLoadFailed(true);
+    });
+    return () => { active = false; };
+  }, [cafe, attempt, scope]);
+
+  if (!scope) return (
+    <Screen navigation={navigation} title="점주 센터" headerTone="dark">
+      {loadFailed ? <Empty message="저장된 시연 정보를 불러오지 못했어요." onRetry={() => {
+        setLoadFailed(false);
+        setAttempt(value => value + 1);
+      }} /> : <Empty message="시연 매장을 준비하고 있어요." />}
+    </Screen>
+  );
+  return (
+    <OwnerDemoScope.Provider value={scope}>
+      <Stack.Navigator initialRouteName="Owner" screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="Owner" component={OwnerScreen} />
+        <Stack.Screen name="OwnerMenus" component={OwnerMenusScreen} />
+        <Stack.Screen name="OwnerOrders" component={OwnerOrdersScreen} />
+        <Stack.Screen name="OwnerMenuOnboarding" component={OwnerMenuOnboardingScreen} />
+        <Stack.Screen name="MenuBoardCapture" component={MenuBoardCaptureScreen} />
+        <Stack.Screen name="MenuBoardProcessing" component={MenuBoardProcessingScreen} />
+        <Stack.Screen name="MenuBoardReview" component={MenuBoardReviewScreen} />
+        <Stack.Screen name="MenuBoardDiff" component={MenuBoardDiffScreen} />
+        <Stack.Screen name="MenuRegisterDone" component={MenuRegisterDoneScreen} />
+      </Stack.Navigator>
+    </OwnerDemoScope.Provider>
+  );
+}
 
 export default function OwnerDemoScreen({ navigation }: RootStackScreenProps<'OwnerDemo'>) {
   const baseUrl = useConfigStore(getApiBaseUrl);
@@ -24,8 +74,7 @@ export default function OwnerDemoScreen({ navigation }: RootStackScreenProps<'Ow
       return cafe;
     },
   });
-  const cafe = cafeQuery.data;
-  const menus = cafe?.menus?.filter(menu => menu.cafeId === DEMO_CAFE_ID) ?? [];
+  if (cafeQuery.data) return <DemoNavigator key={baseUrl} cafe={cafeQuery.data} navigation={navigation} />;
 
   return (
     <Screen navigation={navigation} title="점주 센터" headerTone="dark">
@@ -33,33 +82,6 @@ export default function OwnerDemoScreen({ navigation }: RootStackScreenProps<'Ow
       {cafeQuery.isError && (
         <Empty message="시연 매장을 불러오지 못했어요." onRetry={() => { void cafeQuery.refetch(); }} />
       )}
-      {cafe && (
-        <>
-          <Card>
-            <Row>
-              <Txt size={20} bold>{cafe.name}</Txt>
-              <Tag tone="green">발표 시연용</Tag>
-            </Row>
-            <Txt color={tokens.muted}>{cafe.address}</Txt>
-            <Txt color={tokens.muted}>매장 정보와 공개 메뉴를 볼 수 있어요.</Txt>
-          </Card>
-          <Card>
-            <Txt size={16} bold>메뉴·가격</Txt>
-            {menus.length === 0 && <Txt color={tokens.muted}>등록된 메뉴가 없어요.</Txt>}
-            {menus.map(menu => (
-              <Row key={menu.id} style={styles.menu}>
-                <Txt style={styles.menuName}>{menu.name}</Txt>
-                <Txt bold>{formatMoney(menu.price)}</Txt>
-              </Row>
-            ))}
-          </Card>
-        </>
-      )}
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  menu: { justifyContent: 'space-between' },
-  menuName: { flexShrink: 1 },
-});

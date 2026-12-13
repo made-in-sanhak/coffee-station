@@ -3,7 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Camera, Images, Info, Pencil, X } from 'lucide-react-native';
 import { Screen, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
-import { useMenuBoardStore } from '../../../store/menuBoardStore';
+import { useOwnerBoardStore, useOwnerDemo } from '../ownerDemoScope';
 import {
   ActionButton,
   CameraBackdrop,
@@ -23,7 +23,9 @@ export default function MenuBoardCaptureScreen({
   route,
 }: RootStackScreenProps<'MenuBoardCapture'>) {
   const { mode, cafe } = route.params;
-  const images = useMenuBoardStore(state => state.images);
+  const board = useOwnerBoardStore();
+  const demo = useOwnerDemo();
+  const images = board(state => state.images);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const update = mode === 'update';
@@ -31,9 +33,9 @@ export default function MenuBoardCaptureScreen({
 
   // 다른 매장·모드에서 들어오면 이전 사진을 비웁니다. (안내 화면에서 고른 사진은 유지)
   useEffect(() => {
-    const store = useMenuBoardStore.getState();
+    const store = board.getState();
     if (store.mode !== mode || store.cafe?.id !== cafe.id) store.start(mode, cafe);
-  }, [mode, cafe]);
+  }, [board, mode, cafe]);
 
   const pick = async (camera: boolean) => {
     if (busy) return;
@@ -45,7 +47,7 @@ export default function MenuBoardCaptureScreen({
     setError(null);
     try {
       const image = await pickMenuBoardImage(camera);
-      if (image) useMenuBoardStore.getState().addImage(image);
+      if (image) board.getState().addImage(image);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '사진을 가져오지 못했어요.');
     } finally {
@@ -53,12 +55,12 @@ export default function MenuBoardCaptureScreen({
     }
   };
   const manual = () => {
-    useMenuBoardStore.getState().setScanItems([]);
+    board.getState().setScanItems([]);
     navigation.navigate('MenuBoardReview');
   };
   const back = () => (navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('Home'));
-  const read = images.length > 0 && (
-    <ActionButton testID="menu-board-read" label={`메뉴판 ${images.length}장 읽기`} tone="green" disabled={busy}
+  const read = (demo || images.length > 0) && (
+    <ActionButton testID="menu-board-read" label={demo ? '예시 메뉴판 읽기' : `메뉴판 ${images.length}장 읽기`} tone="green" disabled={busy}
       onPress={() => navigation.navigate('MenuBoardProcessing')} />
   );
   const thumbs = images.length > 0 && (
@@ -71,7 +73,7 @@ export default function MenuBoardCaptureScreen({
             accessibilityLabel={`메뉴판 사진 ${index + 1} 빼기`}
             testID={`menu-board-remove-${index}`}
             hitSlop={6}
-            onPress={() => useMenuBoardStore.getState().removeImage(image.uri)}
+            onPress={() => board.getState().removeImage(image.uri)}
             style={styles.thumbRemove}
           >
             <X size={12} color={tokens.white} strokeWidth={3} />

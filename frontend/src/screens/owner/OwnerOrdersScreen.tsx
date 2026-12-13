@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Bell, ChevronLeft, MessageSquare, Timer } from 'lucide-react-native';
-import { api, useResource } from '../../app/api';
-import { Empty, Screen, formatMoney, tokens } from '../../app/ui';
+import { useOwnerApi, useOwnerDemo, useOwnerResource } from './ownerDemoScope';
+import { Button, Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Order, OwnerDashboard } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { P, Row, Tag, Txt, ownerType as t } from './ownerUi';
@@ -14,10 +14,12 @@ export default function OwnerOrdersScreen({
   navigation,
   route,
 }: RootStackScreenProps<'OwnerOrders'>) {
-  const orders = useResource<Order[]>('/api/owner/orders', {
+  const demo = useOwnerDemo();
+  const api = useOwnerApi();
+  const orders = useOwnerResource<Order[]>('/api/owner/orders', {
     cafeId: route.params?.cafeId,
   });
-  const dashboard = useResource<OwnerDashboard>('/api/owner/dashboard', {
+  const dashboard = useOwnerResource<OwnerDashboard>('/api/owner/dashboard', {
     cafeId: route.params?.cafeId,
   });
   const reception = useOrderReception(route.params?.cafeId ?? dashboard.data?.selectedCafeId);
@@ -41,10 +43,10 @@ export default function OwnerOrdersScreen({
     };
   }, [navigation, reloadOrders, reloadDashboard]);
   useEffect(() => {
-    if (!focused) return;
+    if (demo || !focused) return;
     const timer = setInterval(reloadOrders, 4000);
     return () => clearInterval(timer);
-  }, [reloadOrders, focused]);
+  }, [reloadOrders, focused, demo]);
   async function transition(
     order: Order,
     action: 'accept' | 'reject' | 'ready' | 'complete',
@@ -106,6 +108,8 @@ export default function OwnerOrdersScreen({
           </View>
         </Row>
       </View>
+      {demo && <Button label="시연 주문 추가" variant="outline" disabled={!reception.accepting}
+        onPress={() => { demo.addOrder(); setTab('new'); }} />}
       <View style={styles.tabs}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsContent}>
           {[
@@ -176,7 +180,7 @@ export default function OwnerOrdersScreen({
                 </Row>
                 <Row style={styles.detail}>
                   <Txt size={15} color={tokens.muted} style={styles.detailLabel}>결제</Txt>
-                  <Txt size={15} style={[t.p600, styles.detailValue]}>{paymentLabel(o)}</Txt>
+                  <Txt size={15} style={[t.p600, styles.detailValue]}>{demo ? `시연 주문 · ${formatMoney(o.total)}` : paymentLabel(o)}</Txt>
                 </Row>
               </View>
             )}
@@ -189,7 +193,7 @@ export default function OwnerOrdersScreen({
             {fresh && (
               <Row style={styles.decide}>
                 <ActionButton
-                  label="거절 · 환불"
+                  label={demo ? '시연 주문 거절' : '거절 · 환불'}
                   tone="white"
                   size="medium"
                   loading={busy === o.id}

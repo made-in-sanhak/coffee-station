@@ -1,5 +1,6 @@
 import React from 'react';
-import { Alert, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Coffee, MapPin, MessageCircle, Receipt, Sparkles } from 'lucide-react-native';
 import { Board, BoardDigits, tokens } from '../../app/ui';
@@ -61,7 +62,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
       </ScrollView>
       <View style={s.footer}>
         <Pressable accessibilityRole="button" onPress={handleKakaoLogin}
-          style={({ pressed }) => [s.kakao, pressed && s.pressed]}>
+          style={s.kakao}>
           <MessageCircle size={22} color={tokens.kakaoInk} />
           <Text style={s.kakaoLabel}>카카오로 시작하기</Text>
         </Pressable>
@@ -70,7 +71,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
             onPress={() => navigation.navigate('OwnerLogin')} hitSlop={8}>
             <Text style={s.ownerLogin}>점주이신가요? <Text style={s.ownerLink}>점주 계정으로 로그인</Text></Text>
           </Pressable>
-          {__DEV__ && (
+          {__DEV__ && env.showDevSettings && (
             <Pressable accessibilityRole="button" accessibilityLabel="개발용 설정"
               onPress={() => navigation.navigate('Settings')} hitSlop={8}>
               <Text style={[s.ownerLogin, s.ownerLink]}>개발용 설정</Text>
@@ -110,7 +111,6 @@ const s = StyleSheet.create({
   footerLinks: { gap: space.sm },
   kakao: { minHeight: tokens.size.action, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control, backgroundColor: tokens.kakao },
   kakaoLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.34, color: tokens.kakaoInk },
-  pressed: { opacity: 0.8 },
   ownerLogin: { fontFamily: tokens.font, fontSize: 14, lineHeight: 20, letterSpacing: -0.18, color: tokens.onDarkStrong, textAlign: 'center' },
   ownerLink: { fontFamily: tokens.font, fontWeight: '700', color: tokens.white, textDecorationLine: 'underline' },
   legal: { fontFamily: tokens.font, fontSize: 11, lineHeight: 16, letterSpacing: -0.18, color: tokens.onDarkFaint, textAlign: 'center' },

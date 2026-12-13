@@ -15,6 +15,7 @@ module.exports = {
           'KAKAO_REDIRECT_URI',
           'KAKAO_MAP_JS_KEY',
           'USE_MOCK_API',
+          'SHOW_DEV_SETTINGS',
         ],
         allowUndefined: true,
         quiet: true,

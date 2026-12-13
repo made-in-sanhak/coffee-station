@@ -8,6 +8,7 @@ import { useAuthStore } from '../../store/authStore';
 import { normalizeBackendUrl, useConfigStore } from '../../store/configStore';
 import { resolveApiBaseUrl } from '../../config/buildEnvironment';
 import { useSessionStore } from '../../store/sessionStore';
+import { env } from '../../utils/env';
 import { CODE128_LICENSE } from '../coupon/barcode';
 
 function DevelopmentServerSettings({ onOwnerLogin }: { onOwnerLogin: () => void }) {
@@ -227,7 +228,7 @@ export default function SettingsScreen({
         />
       )}
 
-      {__DEV__ && (
+      {__DEV__ && env.showDevSettings && (
         <DevelopmentServerSettings onOwnerLogin={() => navigation.navigate('OwnerLogin')} />
       )}
 

@@ -48,6 +48,7 @@ const button = (label: string) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.replaceProperty(env, 'showDevSettings', true);
   jest.mocked(apiFetch).mockResolvedValue(null);
   useConfigStore.setState({ backendUrl: serverUrl, hydrated: true });
   useKakaoSettingsStore.getState().loadSettings(savedSettings);
@@ -87,6 +88,15 @@ test('release settings hides technical inputs and preserves stored configuration
   expect(navigate).toHaveBeenCalledWith('Login', undefined, { pop: true });
   expect(useKakaoSettingsStore.getState().settings).toEqual(savedSettings);
   expect(useConfigStore.getState().backendUrl).toBe(serverUrl);
+});
+
+test('기본 빌드에서는 개발 서버 입력과 개발용 메뉴를 보여 주지 않는다', async () => {
+  jest.replaceProperty(env, 'showDevSettings', false);
+  await renderSettings();
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+  expect(JSON.stringify(tree.toJSON())).not.toContain('서버 주소');
+  expect(button('개발용 점주 로그인')).toBeUndefined();
+  expect(button('카카오 계정으로 로그인')).toBeDefined();
 });
 
 test('local development settings opens owner code entry without ending the current session', async () => {
@@ -195,7 +205,10 @@ test('development settings displays validation errors and retains the applied UR
   expect(storage).not.toHaveBeenCalled();
 });
 
-test.each([true, false])('login settings shortcut in development=%s', async development => {
+test.each([[true, false], [true, true], [false, true]])(
+  '로그인 화면에 개발용 설정을 표시하는 조건 (개발 빌드 %s, 명시적 허용 %s)',
+  async (development, enabled) => {
+  jest.replaceProperty(env, 'showDevSettings', enabled);
   runtime.__DEV__ = development;
   const navigate = jest.fn();
   const props = {
@@ -209,7 +222,7 @@ test.each([true, false])('login settings shortcut in development=%s', async deve
     node => node.props.accessibilityLabel === '개발용 설정' &&
       typeof node.props.onPress === 'function',
   );
-  if (development) {
+  if (development && enabled) {
     expect(shortcuts.length).toBeGreaterThan(0);
     await act(() => shortcuts[0].props.onPress());
     expect(navigate).toHaveBeenCalledWith('Settings');

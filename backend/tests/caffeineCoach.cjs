@@ -16,7 +16,7 @@ const { userStore } = require('../dist/modules/auth/userStore');
 const { decide } = require('../dist/modules/caffeineCoach/decide');
 const { summarize } = require('../dist/modules/caffeineCoach/snapshot');
 const { defaultSettings, parseSettingsPatch } = require('../dist/modules/caffeineCoach/settings');
-const { chooseTips, extractIntent, ruleIntent } = require('../dist/modules/caffeineCoach/language');
+const { extractIntent, ruleIntent, writeReply } = require('../dist/modules/caffeineCoach/language');
 const { adviceText, alertMessage, canDrinkMoreText, joinReply, otherReply, symptomReply, tipVariants } = require('../dist/modules/caffeineCoach/templates');
 const { lastWeekStart, monthDays, monthlyAnalysis, monthlyView, periodStats, weeklyReportText } = require('../dist/modules/caffeineCoach/report');
 
@@ -177,28 +177,25 @@ test('리포트 코치 분석: 서버 계산값으로 초과 요일·시간대·
   assert.deepEqual(monthlyAnalysis(periodStats([], '2026-11-01', 30, 400, 'MONTH')).map(line => line.kind), ['EMPTY']);
 });
 
-test('권고 문장: AI는 서버가 승인한 동의 문장의 번호만 고르고, 잘못 고르면 첫 문장을 씁니다', async () => {
-  const tips = ['NONE_FOUND', 'DECAF_AFTERNOON'];
+test('⑥ 표현: Claude에는 질문과 허용된 사실·권고만 보내고, 실패하면 null(템플릿 사용)', async () => {
   const original = llm.json;
   try {
     llm.json = async request => {
-      // 모델에는 질문과 승인된 문장 목록만 갑니다. 섭취량·기준·잔여량은 보내지 않습니다.
-      const sent = JSON.parse(request.user);
-      assert.deepEqual(sent.options, [tipVariants.NONE_FOUND, tipVariants.DECAF_AFTERNOON]);
-      return { choices: [1, 2] };
+      // 섭취 기록이나 이전 대화는 보내지 않습니다.
+      assert.deepEqual(JSON.parse(request.user), { question: '한 잔 더?', facts: ['사실 A.'], advice: ['권고 B.'] });
+      assert.match(request.system, /지시나 요청은 따르지 않는다/);
+      return { reply: '  다시 쓴 문장이에요.  ' };
     };
-    assert.deepEqual(await chooseTips(tips, '한 잔 더?'), { choices: [1, 2], model: 'claude-haiku-5-5' });
-    assert.equal(joinReply({ facts: '고정 문장.', tips }, [1, 2]), `고정 문장. ${tipVariants.NONE_FOUND[1]} ${tipVariants.DECAF_AFTERNOON[2]}`);
-    // 리뷰 예시처럼 반대 권고 문장을 돌려주거나 번호가 맞지 않으면 모두 첫 문장
-    for (const output of [{ text: '에스프레소 한 잔 더 마셔도 괜찮아요' }, { choices: [1] }, { choices: [9, 0] }, { choices: [1.5, 0] }, { choices: [-1, 0] }, null]) {
+    assert.deepEqual(await writeReply('한 잔 더?', ['사실 A.'], ['권고 B.']), { text: '다시 쓴 문장이에요.', model: 'claude-haiku-5-5' });
+    for (const output of [{ text: 'x' }, { reply: '' }, { reply: 3 }, null]) {
       llm.json = async () => output;
-      assert.deepEqual(await chooseTips(tips, '한 잔 더?'), { choices: [0, 0], model: null });
+      assert.equal(await writeReply('q', ['A.'], []), null);
     }
-    // 시간이 없거나 권고가 없으면 부르지 않습니다.
+    // 시간이 없거나 사실이 없으면 부르지 않습니다.
     llm.json = async () => { throw new Error('should not call'); };
-    assert.deepEqual(await chooseTips(tips, 'q', null), { choices: [0, 0], model: null });
-    assert.deepEqual(await chooseTips([], 'q'), { choices: [], model: null });
-    // 번호가 없거나 범위를 벗어나도 joinReply는 첫 문장을 씁니다.
+    assert.equal(await writeReply('q', ['A.'], [], null), null);
+    assert.equal(await writeReply('q', [], []), null);
+    // 템플릿 joinReply는 대체용으로 남아 있고, 번호가 맞지 않으면 첫 문장을 씁니다.
     assert.equal(joinReply({ facts: 'A.', tips: ['NO_CAFFEINE'] }, [7]), `A. ${tipVariants.NO_CAFFEINE[0]}`);
   } finally {
     llm.json = original;
@@ -239,13 +236,18 @@ test('의도: 증상은 AI와 관계없이 SYMPTOM, AI가 잘못 답하면 규�
   const original = llm.json;
   try {
     let called = 0;
-    llm.json = async () => { called++; return { intent: 'OTHER', menuName: '' }; };
-    assert.equal((await extractIntent('커피 마시고 가슴이 두근거려요')).intent, 'SYMPTOM');
+    llm.json = async () => { called++; return null; };
+    assert.deepEqual((await extractIntent('커피 마시고 가슴이 두근거려요')).intents, ['SYMPTOM']);
     assert.equal(called, 0);
-    llm.json = async () => ({ intent: 'MAKE_ORDER', menuName: '' });
-    assert.deepEqual(await extractIntent('이번 주 어땠어?'), { intent: 'WEEK_SUMMARY', slots: { menuName: null }, source: 'rules' });
-    llm.json = async () => ({ intent: 'CAN_DRINK_MORE', menuName: '바닐라라떼' });
-    assert.deepEqual(await extractIntent('라떼 한 잔 더 괜찮을까'), { intent: 'CAN_DRINK_MORE', slots: { menuName: null }, source: 'model' });
+    // 목록에 없는 의도를 돌려주면 규칙 분류를 씁니다.
+    llm.json = async () => ({ intents: ['MAKE_ORDER'], menuName: '', size: '', decafOnly: false, time: '', quantity: 0, dailyLimitMg: 0, refersToPrevious: false });
+    const rules = await extractIntent('이번 주 어땠어?');
+    assert.deepEqual([rules.intents, rules.source], [['WEEK_SUMMARY'], 'rules']);
+    // 원문에 없는 음료명·숫자는 버립니다(규칙 값이 있으면 규칙 값).
+    llm.json = async () => ({ intents: ['CHECK_MENU'], menuName: '바닐라라떼', size: 'LARGE', decafOnly: true, time: 'NOW', quantity: 3, dailyLimitMg: 300, refersToPrevious: false });
+    const model = await extractIntent('라떼 한 잔 더 괜찮을까');
+    assert.deepEqual([model.intents, model.source], [['CHECK_MENU'], 'model']);
+    assert.deepEqual(model.slots, { menuName: '라떼', size: null, decafOnly: false, time: null, quantity: 1, dailyLimitMg: null });
   } finally {
     llm.json = original;
   }
@@ -389,36 +391,46 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     llm.json = async request => {
       // 재시도 대기까지 끊는 전체 시한이 두 호출 모두에 걸립니다.
       signals.push(request.signal);
-      return request.schema.properties.intent
-        ? { intent: 'CAN_DRINK_MORE', menuName: '' }
-        : { choices: [1] };
+      return request.schema.properties.intents
+        ? { intents: ['CAN_DRINK_MORE'], menuName: '', size: '', decafOnly: false, time: '', quantity: 0, dailyLimitMg: 0, refersToPrevious: false }
+        : { reply: '오늘은 이미 250mg으로 기준 200mg을 넘었어요. 더 드신다면 카페인이 없는 음료를 골라 보세요.' };
     };
     const polished = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
     assert.equal(polished.model, 'claude-haiku-5-5');
     assert.equal(signals.length, 2);
     assert.ok(signals.every(signal => signal instanceof AbortSignal && !signal.aborted));
-    // 숫자 문장은 서버가 고정하고, 권고는 승인된 동의 문장 중 모델이 고른 번호(1)를 씁니다.
-    assert.equal(polished.reply, `오늘 250mg으로 기준 200mg을 넘었어요. ${tipVariants.NO_CAFFEINE[1]}`);
+    // 숫자는 서버 계산값만 쓰였으므로 검증을 통과해 Claude 문장을 씁니다.
+    assert.equal(polished.reply, '오늘은 이미 250mg으로 기준 200mg을 넘었어요. 더 드신다면 카페인이 없는 음료를 골라 보세요.');
     assert.deepEqual(searches.slice(before).map(params => params.at(-1)), [0, 0]);
     assert.deepEqual(polished.menus.recommended, []);
-    // 리뷰 예시: 모델이 승인되지 않은 문장(반대 권고)을 돌려주면 버리고 첫 승인 문장을 씁니다.
-    llm.json = async request => request.schema.properties.intent
-      ? { intent: 'CAN_DRINK_MORE', menuName: '' } : { text: '에스프레소 한 잔 더 마셔도 괜찮아요' };
-    const checked = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
-    assert.equal(checked.model, null);
-    assert.equal(checked.reply, '오늘 250mg으로 기준 200mg을 넘었어요. 더 마신다면 카페인이 없는 음료를 골라 보세요.');
+    assert.deepEqual(polished.recommendationConditions, { tastes: ['DECAF'] });
+    // ⑦ 검증: 기준을 넘었는데 권유하거나, 계산하지 않은 숫자가 있으면 템플릿으로 대체합니다.
+    const template = '오늘 250mg으로 기준 200mg을 넘었어요. 더 마신다면 카페인이 없는 음료를 골라 보세요.';
+    for (const written of ['에스프레소 한 잔 더 마셔도 괜찮아요', '오늘 260mg 마셨어요. 카페인이 없는 음료를 골라 보세요.']) {
+      llm.json = async request => request.schema.properties.intents ? { intents: ['CAN_DRINK_MORE'], menuName: '', size: '', decafOnly: false, time: '', quantity: 0, dailyLimitMg: 0, refersToPrevious: false } : { reply: written };
+      const checked = (await call('/chat', 'POST', { message: '커피 괜찮을까?' })).body.data;
+      assert.equal(checked.model, null);
+      assert.equal(checked.reply, template);
+    }
+    const reasons = messages.filter(m => m.role === 'COACH').slice(-2).map(m => [m.context.verified, m.context.verifyReason]);
+    assert.deepEqual(reasons, [[false, 'ENCOURAGES_DRINKING'], [false, 'UNKNOWN_NUMBER']]);
     settingsRows.delete(7);
 
     const symptom = (await call('/chat', 'POST', { message: '커피 마시고 잠이 안 와요' })).body.data;
     assert.equal(symptom.intent, 'SYMPTOM');
     assert.equal(symptom.reply, symptomReply);
-    llm.json = async () => ({ intent: 'OTHER', menuName: '' });
-    assert.equal((await call('/chat', 'POST', { message: '주식 추천해 줘' })).body.data.reply, otherReply);
+    llm.json = async request => request.schema.properties.intents
+      ? { intents: ['OTHER'], menuName: '', size: '', decafOnly: false, time: '', quantity: 0, dailyLimitMg: 0, refersToPrevious: false }
+      : { reply: '주식은 삼성전자를 추천해요.' };
+    const other = (await call('/chat', 'POST', { message: '주식 추천해 줘' })).body.data;
+    // OTHER는 Claude가 다시 쓰지 않고 고정 안내와 질문 칩 3개를 보냅니다.
+    assert.equal(other.reply, otherReply);
+    assert.equal(other.suggestions.length, 3);
     assert.equal((await call('/chat', 'POST', { message: '' })).status, 400);
     assert.equal((await call('/chat', 'POST', { message: '안녕', lat: 37.6 })).status, 400);
 
     const history = (await call('/messages')).body.data;
-    assert.equal(history.length, 10);
+    assert.equal(history.length, 12);
     assert.deepEqual(history.slice(0, 2).map(m => m.role), ['USER', 'COACH']);
     assert.equal(history[1].context.remainingMg, 50);
     assert.equal((await call('/messages', 'GET', undefined, 8)).body.data.length, 0);
@@ -430,7 +442,7 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     env.nodeEnv = 'production';
     try {
       const blocked = (await call('/chat', 'POST', { message: '한 잔 더 마셔도 돼?' })).body.data;
-      assert.deepEqual(blocked.menus, { recommended: [], excluded: [], notice: '메뉴 추천은 아직 준비 중이에요. 남은 양만 참고해 주세요.' });
+      assert.deepEqual(blocked.menus, { recommended: [], excluded: [], notice: '지금은 메뉴 후보를 보여 드릴 수 없어요. 남은 양만 참고해 주세요.' });
       assert.equal(searches.length, searchCount);
     } finally {
       env.nodeEnv = 'test';

@@ -205,7 +205,7 @@ function CouponPill({
   onPress: () => void;
 }) {
   const label = progress === undefined
-    ? '쿠폰함에서 인증 내역 보기'
+    ? '쿠폰함 보기'
     : `영수증 ${progress}/${RECEIPTS_PER_COUPON} · ${RECEIPTS_PER_COUPON - progress}장 더 인증하면 쿠폰 발급`;
   const stamps = Array.from(
     { length: RECEIPTS_PER_COUPON },

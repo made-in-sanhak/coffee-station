@@ -60,6 +60,7 @@ import {
   type ReceiptRewardStatistics,
 } from './purchaseMath';
 
+const CALENDAR_FRESH_MS = 60_000;
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 const recordTabs = [
   { value: 'purchase', label: '구매', Icon: Receipt },
@@ -101,15 +102,19 @@ export default function CalendarScreen({
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());
   const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+  // 영수증에서 카페인 탭으로 바로 들어오는 경우 구매·통계·쿠폰 호출도 첫 열람까지 미룬다.
+  const loadPurchases = tab === 'purchase' && !!user && !preview;
   const resource = useResource<Purchase[]>(
     '/api/purchases',
     { month: monthKey },
-    !!user,
+    loadPurchases,
+    CALENDAR_FRESH_MS,
   );
   const statistics = useResource<PurchaseStatistics>(
     '/api/users/me/statistics',
     undefined,
-    !!user,
+    loadPurchases,
+    CALENDAR_FRESH_MS,
   );
   // 카페인 탭을 처음 열 때만 조회한다. 기록 변경은 api/caffeine에서 캐시를 즉시 무효화한다.
   const liveCaffeine = tab === 'caffeine' && !preview;
@@ -117,12 +122,13 @@ export default function CalendarScreen({
     caffeineMonthlyPath,
     { month: monthKey },
     liveCaffeine && !!user,
-    60_000,
+    CALENDAR_FRESH_MS,
   );
   const coupons = useResource<Coupon[]>(
     '/api/coupons',
     undefined,
-    !!user,
+    loadPurchases,
+    CALENDAR_FRESH_MS,
   );
   const purchases = useMemo(
     () =>
@@ -203,7 +209,7 @@ export default function CalendarScreen({
     ? mockPurchased.length
       ? 0
       : mockVerifiedProgress
-    : user
+    : user && !statistics.error
     ? receiptCouponProgress(statistics.data)
     : undefined;
   const couponSummary =

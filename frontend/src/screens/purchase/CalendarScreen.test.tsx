@@ -118,7 +118,7 @@ test('opening after a receipt save loads the purchase month and selects its Kore
         />,
       );
     });
-    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-10' }, true);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-10' }, true, 60_000);
     expect(JSON.stringify(tree.toJSON())).toContain(record.cafeName);
   } finally {
     await act(() => tree.unmount());
@@ -519,6 +519,9 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, false, 60_000);
     await act(() => pressable(props => props.accessibilityLabel === '카페인').props.onPress());
     expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, true, 60_000);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-12' }, false, 60_000);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/users/me/statistics', undefined, false, 60_000);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/coupons', undefined, false, 60_000);
     expect(cell(2).props.accessibilityLabel).toContain('불러오는 중');
     expect(texts().join('')).not.toContain('0mg');
     loadingMonthly = false;

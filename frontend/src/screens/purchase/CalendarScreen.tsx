@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
+import { apiFetch } from '../../api/client';
 import type { Coupon, Purchase } from '../../app/domain';
 import {
   tokens,
@@ -43,6 +44,7 @@ import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
+import { useAuthStore } from '../../store/authStore';
 import { rewardStyles as s } from '../receipt/RewardStyles';
 import {
   averagePerCup,
@@ -61,15 +63,19 @@ import {
 } from './purchaseMath';
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+
 const recordTabs = [
   { value: 'purchase', label: '구매', Icon: Receipt },
   { value: 'caffeine', label: '카페인', Icon: Zap },
 ] as const;
+
 // 코치 리포트(모의)는 지난달 것이라, 알림 카드도 리포트의 달과 같은 달을 말해요.
 const coachOverDays = coachReport.amounts.filter(
   value => value > coachDay.reference,
 ).length;
+
 type PurchaseStatistics = ReceiptRewardStatistics & { reviewCount?: number };
+
 const time = (value: string) => {
   const date = new Date(Date.parse(value) + 9 * 3600_000);
   return `${String(date.getUTCHours()).padStart(2, '0')}:${String(
@@ -84,44 +90,71 @@ export default function CalendarScreen({
   const today = koreanDateKey(new Date());
   const initialDate = route?.params?.purchaseDate ?? today;
   const user = useSessionStore(state => state.user);
+  const hasKakaoSession = useAuthStore(state => state.accessToken !== null);
+
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutMessage, setLogoutMessage] = useState<string | null>(null);
+
+  const mounted = useRef(true);
+  const operating = useRef(false);
+  const confirmingLogout = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const preview = useRewardPreview();
-  const [tab, setTab] = useState<'purchase' | 'caffeine'>(route?.params?.tab ?? 'purchase');
+  const [tab, setTab] = useState<'purchase' | 'caffeine'>(
+    route?.params?.tab ?? 'purchase',
+  );
+
   const mockPurchased = useMockRewards(state => state.purchased);
   const mockIntakes = useMockCaffeine(state => state.items);
   const local = usePersonalStore(state => state.purchases);
   const removePurchase = usePersonalStore(state => state.removePurchase);
   const personalError = usePersonalStore(state => state.error);
   const hydratePersonal = usePersonalStore(state => state.hydrate);
+
   const [{ year, month }, setMonth] = useState({
     year: Number(initialDate.slice(0, 4)),
     month: Number(initialDate.slice(5, 7)) - 1,
   });
+
   const [selectedKey, setSelectedKey] = useState(initialDate);
   const [error, setError] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());
+
   const resource = useResource<Purchase[]>(
     '/api/purchases',
     { month: `${year}-${String(month + 1).padStart(2, '0')}` },
     !!user,
   );
+
   const statistics = useResource<PurchaseStatistics>(
     '/api/users/me/statistics',
     undefined,
     !!user,
   );
-  // 실제 서버 모드의 카페인 보기: 한 달의 날짜별 합계·기록과 요약을 서버가 계산합니다.
+
+  // 실제 서버 모드의 카페인 보기
   const liveCaffeine = tab === 'caffeine' && !preview;
+
   const caffeineMonth = useResource<CaffeineMonth>(
     caffeineMonthlyPath,
     { month: `${year}-${String(month + 1).padStart(2, '0')}` },
     liveCaffeine && !!user,
   );
+
   const coupons = useResource<Coupon[]>(
     '/api/coupons',
     undefined,
     !!user,
   );
+
   const purchases = useMemo(
     () =>
       [
@@ -138,6 +171,7 @@ export default function CalendarScreen({
       ].filter(record => !deletedIds.includes(record.id)),
     [local, resource.data, deletedIds, user, preview, mockPurchased],
   );
+
   const stats = summarizePurchases(
     purchases.map(record => ({
       purchasedAt: record.purchasedAt,
@@ -147,19 +181,26 @@ export default function CalendarScreen({
     year,
     month,
   );
+
   const selected = recordsOnDate(purchases, selectedKey);
   const total = selected.reduce((sum, item) => sum + item.total, 0);
   const cups = selected.reduce((sum, item) => sum + item.quantity, 0);
   const perCup = averagePerCup(stats.totalAmount, stats.totalCups);
+
   const reviewCount =
     statistics.data?.reviewCount === undefined
       ? preview
         ? 7
         : null
       : statistics.data.reviewCount;
-  // 가격판 오른쪽 줄 (디자인 순서: 구매 → 한 잔 평균 → 리뷰). 숫자만 숫자판 글꼴로 크게 써요.
+
   const sideStats = [
-    { id: 'cups', label: '구매', value: String(stats.totalCups), unit: '잔' },
+    {
+      id: 'cups',
+      label: '구매',
+      value: String(stats.totalCups),
+      unit: '잔',
+    },
     {
       id: 'average',
       label: '한 잔 평균',
@@ -173,17 +214,21 @@ export default function CalendarScreen({
       unit: reviewCount === null ? '' : '개',
     },
   ];
+
   const availableCoupons = (
     preview ? mockRewardsCoupons() : user ? coupons.data ?? [] : []
   ).filter(coupon => couponStatus(coupon) === 'available').length;
+
   const couponCountLabel =
     user && (coupons.error || coupons.loading)
       ? '확인 필요'
       : `${availableCoupons}장`;
+
   const couponTitle =
     couponCountLabel === '확인 필요'
-        ? '사용 가능 쿠폰 확인 필요'
-        : `쿠폰 ${couponCountLabel} 사용 가능`;
+      ? '사용 가능 쿠폰 확인 필요'
+      : `쿠폰 ${couponCountLabel} 사용 가능`;
+
   const progress = preview
     ? mockPurchased.length
       ? 0
@@ -191,6 +236,7 @@ export default function CalendarScreen({
     : user
     ? receiptCouponProgress(statistics.data)
     : undefined;
+
   const couponSummary =
     !user && !preview
       ? '로그인하면 영수증 인증으로 쿠폰을 받아요 · 눌러서 쿠폰 보기'
@@ -199,19 +245,26 @@ export default function CalendarScreen({
       : progress === RECEIPTS_PER_COUPON - 1
       ? '영수증 한 장 더 인증하면 1장 더 받아요'
       : `영수증 ${RECEIPTS_PER_COUPON - progress}장 더 인증하면 쿠폰이 나와요`;
+
   const cells = monthCells(year, month);
+
   const weeks = Array.from({ length: cells.length / 7 }, (_, index) =>
     cells.slice(index * 7, index * 7 + 7),
   );
+
   const selectedDate = new Date(`${selectedKey}T12:00:00`);
+
   const changeMonth = (direction: number) => {
     const next = moveMonth(year, month, direction);
     setMonth(next);
     setSelectedKey(localDateKey(new Date(next.year, next.month, 1)));
   };
+
   const deleteRecord = async (record: Purchase) => {
     if (preview && record.id.startsWith('mock-')) return;
+
     setError(null);
+
     try {
       if (
         !record.id.startsWith('local-') &&
@@ -220,24 +273,30 @@ export default function CalendarScreen({
         await api.delete(`/api/purchases/${encodeURIComponent(record.id)}`);
         remoteDeleted.current.add(record.id);
       }
+
       if (!record.id.startsWith('local-')) {
         setDeletedIds(previous => [...previous, record.id]);
         resource.reload();
         statistics.reload();
         return;
       }
+
       await removePurchase(record.id);
       setDeletedIds(previous => [...previous, record.id]);
+
       if (!record.id.startsWith('local-') && user) {
         resource.reload();
         statistics.reload();
       }
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : '기록을 삭제하지 못했습니다.',
+        cause instanceof Error
+          ? cause.message
+          : '기록을 삭제하지 못했습니다.',
       );
     }
   };
+
   const openRecord = (record: Purchase) => {
     Alert.alert(
       record.cafeName,
@@ -278,7 +337,9 @@ export default function CalendarScreen({
               {
                 text: '매장 보기',
                 onPress: () =>
-                  navigation.navigate('CafeDetail', { cafeId: record.cafeId! }),
+                  navigation.navigate('CafeDetail', {
+                    cafeId: record.cafeId!,
+                  }),
               },
             ]
           : []),
@@ -294,34 +355,46 @@ export default function CalendarScreen({
       ],
     );
   };
+
   const monthData = liveCaffeine ? caffeineMonth.data : undefined;
   const showCalendar = tab === 'purchase' || preview || !!monthData;
+
   const intakes =
     preview && tab === 'caffeine'
       ? [...mockCalendarIntakes(year, month), ...mockIntakes]
       : monthData
       ? monthData.days.flatMap(day => day.items)
       : [];
+
   const dayIntakes = intakes.filter(
     item => purchaseDateKey(item.consumedAt) === selectedKey,
   );
+
   const totals = new Map<string, number>();
+
   for (const intake of intakes) {
     const key = purchaseDateKey(intake.consumedAt);
+
     if (
       !key.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`) ||
       intake.totalCaffeineMg === null
     )
       continue;
+
     totals.set(key, (totals.get(key) ?? 0) + intake.totalCaffeineMg);
   }
-  // 실제 서버 모드는 날짜 칸·요약 숫자를 서버 계산값(내 하루 기준)으로 씁니다.
+
+  // 실제 서버 모드는 날짜 칸·요약 숫자를 서버 계산값으로 씁니다.
   if (monthData) {
     totals.clear();
+
     for (const day of monthData.days)
-      if (day.unknownCount < day.items.length) totals.set(day.date, day.totalMg);
+      if (day.unknownCount < day.items.length)
+        totals.set(day.date, day.totalMg);
   }
+
   const amounts = Array.from(totals.values());
+
   const mean = monthData
     ? monthData.stats.averageMg
     : amounts.length
@@ -329,10 +402,15 @@ export default function CalendarScreen({
         amounts.reduce((sum, value) => sum + value, 0) / amounts.length,
       )
     : 0;
+
   const over = monthData
     ? monthData.stats.overLimitDays
     : amounts.filter(value => value > 400).length;
-  const recordedDays = monthData ? monthData.stats.recordedDays : amounts.length;
+
+  const recordedDays = monthData
+    ? monthData.stats.recordedDays
+    : amounts.length;
+
   const peakHour = monthData
     ? monthData.stats.peakHour === null
       ? '–'
@@ -340,18 +418,99 @@ export default function CalendarScreen({
     : amounts.length
     ? '오후 2시'
     : '–';
+
   const limitMg = monthData?.limitMg ?? 400;
+
   const selectedMg = roundMg(
     dayIntakes.reduce((sum, item) => sum + (item.totalCaffeineMg ?? 0), 0),
   );
+
   const unknown = dayIntakes.filter(
     item => item.totalCaffeineMg === null,
   ).length;
-  const intakeCups = dayIntakes.reduce((sum, item) => sum + item.quantity, 0);
+
+  const intakeCups = dayIntakes.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
+
   const selectedLabel = `${
     selectedDate.getMonth() + 1
   }월 ${selectedDate.getDate()}일 (${weekdays[selectedDate.getDay()]})`;
+
   const openCaffeine = () => navigation.navigate('Caffeine');
+
+  // 설정 화면과 동일한 로그아웃 처리
+  const logout = () => {
+    if (operating.current || confirmingLogout.current || !mounted.current)
+      return;
+
+    confirmingLogout.current = true;
+
+    Alert.alert(
+      user ? '로그아웃' : '미리보기 종료',
+      user
+        ? '카카오 서비스에서 로그아웃할까요? 기기에 저장한 개인 기록은 유지됩니다.'
+        : '미리보기를 종료할까요? 기기에 저장한 개인 기록은 유지됩니다.',
+      [
+        {
+          text: '취소',
+          style: 'cancel',
+          onPress: () => {
+            confirmingLogout.current = false;
+          },
+        },
+        {
+          text: user ? '로그아웃' : '종료',
+          onPress: async () => {
+            confirmingLogout.current = false;
+
+            if (operating.current || !mounted.current) return;
+
+            operating.current = true;
+            setLogoutBusy(true);
+            setLogoutMessage(null);
+
+            const refreshToken = useSessionStore.getState().refreshToken;
+
+            const revoke = refreshToken
+              ? apiFetch('/api/auth/logout', {
+                  method: 'POST',
+                  authentication: 'none',
+                  body: JSON.stringify({ refreshToken }),
+                }).catch(() => undefined)
+              : Promise.resolve();
+
+            try {
+              await useSessionStore.getState().logout();
+              await revoke;
+
+              if (mounted.current)
+                setLogoutMessage('로그아웃했습니다.');
+            } catch (reason) {
+              if (mounted.current) {
+                setLogoutMessage(
+                  reason instanceof Error
+                    ? reason.message
+                    : '로그아웃 상태를 저장하지 못했습니다.',
+                );
+              }
+            } finally {
+              operating.current = false;
+
+              if (mounted.current)
+                setLogoutBusy(false);
+            }
+          },
+        },
+      ],
+      {
+        onDismiss: () => {
+          confirmingLogout.current = false;
+        },
+      },
+    );
+  };
 
   return (
     <Screen
@@ -382,6 +541,7 @@ export default function CalendarScreen({
           ) : (
             <Plus size={20} color={tokens.white} />
           )}
+
           <Text style={st.fabLabel}>
             {tab === 'purchase' ? '영수증 찍기' : '마신 음료 기록'}
           </Text>
@@ -391,6 +551,7 @@ export default function CalendarScreen({
       <View style={s.content}>
         <View style={[s.between, st.header]}>
           <Text style={st.title}>구매 캘린더</Text>
+
           <View style={st.monthNav}>
             <Pressable
               accessibilityRole="button"
@@ -401,9 +562,11 @@ export default function CalendarScreen({
             >
               <ChevronLeft size={20} color={tokens.ink} />
             </Pressable>
+
             <Text style={st.month}>
               {year}.{String(month + 1).padStart(2, '0')}
             </Text>
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="다음 달"
@@ -415,9 +578,11 @@ export default function CalendarScreen({
             </Pressable>
           </View>
         </View>
+
         <View style={st.segment}>
           {recordTabs.map(({ value, label, Icon }) => {
             const active = tab === value;
+
             return (
               <Pressable
                 key={value}
@@ -428,6 +593,7 @@ export default function CalendarScreen({
                 style={[st.segmentItem, active && st.segmentActive]}
               >
                 <Icon size={16} color={active ? tokens.ink : tokens.muted} />
+
                 <Text
                   style={[st.segmentText, active && st.segmentTextActive]}
                 >
@@ -437,11 +603,13 @@ export default function CalendarScreen({
             );
           })}
         </View>
+
         {personalError && (
           <View style={s.card}>
             <Text accessibilityRole="alert" style={s.error}>
               {personalError}
             </Text>
+
             <Button
               label="개인 기록 다시 불러오기"
               variant="outline"
@@ -449,10 +617,12 @@ export default function CalendarScreen({
             />
           </View>
         )}
+
         {tab === 'purchase' ? (
           <Board style={st.board}>
             <View style={st.boardMain}>
               <Text style={st.boardLabel}>이번 달 지출</Text>
+
               <View
                 testID="calendar-summary-spend"
                 accessible
@@ -468,13 +638,16 @@ export default function CalendarScreen({
                 >
                   {Math.round(stats.totalAmount).toLocaleString('ko-KR')}
                 </Text>
+
                 <Text style={st.bigUnit}>원</Text>
               </View>
             </View>
+
             <View style={st.boardSide}>
               {sideStats.map(({ id, label, value, unit }) => (
                 <Text key={id} style={st.sideLine}>
                   {label}{' '}
+
                   <Text testID={`calendar-summary-${id}`}>
                     <Text style={st.sideNumber}>{value}</Text>
                     {unit}
@@ -489,6 +662,7 @@ export default function CalendarScreen({
               <Text style={st.boardLabel}>
                 {recordedDays}일 기록 · 하루 평균
               </Text>
+
               <View
                 accessible
                 accessibilityLabel={`하루 평균 ${mean}mg`}
@@ -498,11 +672,13 @@ export default function CalendarScreen({
                 <Text style={st.bigUnit}>mg</Text>
               </View>
             </View>
+
             <View style={st.boardSide}>
               <Text style={st.sideLine}>
                 많이 마신 시간{' '}
                 <Text style={st.sideStrong}>{peakHour}</Text>
               </Text>
+
               <Text style={st.sideLine}>
                 기준 넘긴 날{' '}
                 <Text style={[st.sideNumber, st.overNumber]}>{over}</Text>일
@@ -516,6 +692,7 @@ export default function CalendarScreen({
                 ? '로그인하면 월간 카페인 기록을 볼 수 있어요.'
                 : caffeineMonth.error ?? '월간 카페인 기록을 불러오는 중이에요.'}
             </Text>
+
             {!!user && !!caffeineMonth.error && (
               <Button
                 label="다시 불러오기"
@@ -523,6 +700,7 @@ export default function CalendarScreen({
                 variant="outline"
               />
             )}
+
             <Button
               label="오늘 카페인 보기"
               onPress={openCaffeine}
@@ -530,6 +708,7 @@ export default function CalendarScreen({
             />
           </View>
         )}
+
         {showCalendar && (
           <View style={st.calendar}>
             <View style={st.week}>
@@ -539,24 +718,31 @@ export default function CalendarScreen({
                 </View>
               ))}
             </View>
+
             {weeks.map((week, wi) => (
               <View key={wi} style={st.week}>
                 {week.map((day, di) => {
                   if (day === null)
                     return <View key={`empty-${di}`} style={st.day} />;
+
                   const key = localDateKey(new Date(year, month, day));
                   const dayRecords = recordsOnDate(purchases, key);
+
                   const spent = dayRecords.reduce(
                     (sum, item) => sum + item.total,
                     0,
                   );
+
                   const totalMg = totals.get(key);
                   const isSelected = key === selectedKey;
                   const future = key > today;
+
                   const heat =
                     totalMg === undefined ? undefined : caffeineHeat(totalMg);
+
                   const cuff = tab === 'caffeine';
                   const bought = dayRecords.length > 0;
+
                   return (
                     <Pressable
                       key={day}
@@ -590,6 +776,7 @@ export default function CalendarScreen({
                         >
                           {day}
                         </Text>
+
                         {(cuff ? totalMg !== undefined : bought) && (
                           <Text
                             style={[
@@ -609,14 +796,17 @@ export default function CalendarScreen({
             ))}
           </View>
         )}
+
         {tab === 'purchase' ? (
           <View>
             <View style={st.recordHeader}>
               <Text style={st.dayHeading}>{selectedLabel}</Text>
+
               <Text style={st.daySummary}>
                 {cups}잔 · {formatMoney(total)}
               </Text>
             </View>
+
             {selected.length === 0 ? (
               <Empty message="이날의 구매 기록이 없어요." />
             ) : (
@@ -632,22 +822,26 @@ export default function CalendarScreen({
                     style={st.recordMain}
                   >
                     <V2StoreLogo name={record.cafeName} size={40} />
+
                     <View style={s.flex}>
                       <Text numberOfLines={1} style={st.recordName}>
                         {record.cafeName}
                       </Text>
+
                       <Text numberOfLines={1} style={st.recordMeta}>
                         {time(record.purchasedAt)} · {record.menuName}
                         {record.quantity > 1 ? ` · ${record.quantity}잔` : ''}
                       </Text>
                     </View>
                   </Pressable>
+
                   <View style={st.recordEnd}>
                     {Number.isFinite(record.total) ? (
                       <View style={st.priceRow}>
                         <Text style={st.recordPrice}>
                           {Math.round(record.total).toLocaleString('ko-KR')}
                         </Text>
+
                         <Text style={st.priceUnit}>원</Text>
                       </View>
                     ) : (
@@ -655,6 +849,7 @@ export default function CalendarScreen({
                         {formatMoney(record.total)}
                       </Text>
                     )}
+
                     {record.cafeId && (
                       <Pressable
                         accessibilityRole="button"
@@ -674,6 +869,7 @@ export default function CalendarScreen({
                 </View>
               ))
             )}
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}`}
@@ -685,10 +881,12 @@ export default function CalendarScreen({
               ]}
             >
               <Ticket size={20} color={tokens.ink} />
+
               <View style={s.flex}>
                 <Text style={st.recordName}>{couponTitle}</Text>
                 <Text style={st.recordMeta}>{couponSummary}</Text>
               </View>
+
               <ChevronRight size={18} color={tokens.ink} />
             </Pressable>
           </View>
@@ -710,10 +908,12 @@ export default function CalendarScreen({
                       { backgroundColor: caffeineHeat(value).background },
                     ]}
                   />
+
                   <Text style={st.legendText}>{label}</Text>
                 </View>
               ))}
             </View>
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -734,12 +934,14 @@ export default function CalendarScreen({
               <View style={st.coachIcon}>
                 <Bot size={20} color={tokens.deal} />
               </View>
+
               <View style={s.flex}>
                 <Text style={st.coachTitle}>
                   {monthData
                     ? `${month + 1}월 카페인을 코치와 돌아봐요`
                     : `${coachReport.month} 카페인 리포트가 나왔어요`}
                 </Text>
+
                 <Text style={st.coachNote}>
                   {monthData
                     ? over
@@ -748,19 +950,23 @@ export default function CalendarScreen({
                     : `기준을 넘은 ${coachOverDays}일이 모두 월요일이었어요`}
                 </Text>
               </View>
+
               <ChevronRight size={18} color={tokens.white} />
             </Pressable>
+
             <View>
               <View style={st.recordHeader}>
                 <Text style={st.dayHeading}>
                   {selectedLabel}
                   {selectedKey === today ? ' · 오늘' : ''}
                 </Text>
+
                 <Text style={st.daySummary}>
                   {intakeCups}잔 · {selectedMg}mg
                   {unknown ? ` · 미확인 ${unknown}건` : ''}
                 </Text>
               </View>
+
               {dayIntakes.length === 0 ? (
                 <Empty message="이날의 카페인 기록이 없어요." />
               ) : (
@@ -769,10 +975,14 @@ export default function CalendarScreen({
                     key={item.id}
                     style={[st.intakeRecord, index > 0 && st.rowDivider]}
                   >
-                    <Text style={st.intakeTime}>{time(item.consumedAt)}</Text>
+                    <Text style={st.intakeTime}>
+                      {time(item.consumedAt)}
+                    </Text>
+
                     <Text numberOfLines={1} style={[st.recordName, s.flex]}>
                       {item.menuName}
                     </Text>
+
                     <Text style={st.intakeMg}>
                       {item.totalCaffeineMg === null
                         ? '미확인'
@@ -784,6 +994,7 @@ export default function CalendarScreen({
             </View>
           </>
         ) : null}
+
         {tab === 'purchase' && (
           <>
             {(error || resource.error) && (
@@ -791,12 +1002,14 @@ export default function CalendarScreen({
                 {error || resource.error}
               </Text>
             )}
+
             {resource.loading && (
               <ActivityIndicator
                 accessibilityLabel="서버 구매 기록 불러오는 중"
                 color={tokens.green}
               />
             )}
+
             {resource.error && (
               <Button
                 label="서버 기록 다시 불러오기"
@@ -804,12 +1017,37 @@ export default function CalendarScreen({
                 onPress={resource.reload}
               />
             )}
+
             <Button
               label="나의 커피 취향 수정"
-              variant="quiet"
+              variant="outline"
               onPress={() => navigation.navigate('Preferences')}
             />
           </>
+        )}
+
+        {logoutMessage ? (
+          <Text accessibilityRole="alert" style={s.error}>
+            {logoutMessage}
+          </Text>
+        ) : null}
+
+        {user || hasKakaoSession ? (
+          <Button
+            label={user ? `${user.nickname} · 로그아웃` : '미리보기 종료'}
+            variant="outline"
+            disabled={logoutBusy}
+            onPress={logout}
+          />
+        ) : (
+          <Button
+            label="카카오 계정으로 로그인"
+            variant="outline"
+            disabled={logoutBusy}
+            onPress={() =>
+              navigation.navigate('Login', undefined, { pop: true })
+            }
+          />
         )}
       </View>
     </Screen>
@@ -817,6 +1055,7 @@ export default function CalendarScreen({
 }
 
 const roundMg = (value: number) => Math.round(value * 10) / 10;
+
 function hourLabel(hour: number) {
   const shown = hour % 12 === 0 ? 12 : hour % 12;
   return `${hour < 12 ? '오전' : '오후'} ${shown}시`;
@@ -824,16 +1063,26 @@ function hourLabel(hour: number) {
 
 // 150 미만 흰색, 150부터 연한 노랑, 300부터 진한 노랑, 400을 넘으면 빨강
 function caffeineHeat(milligrams: number) {
-  if (milligrams > 400) return { background: tokens.sale, color: tokens.white };
-  if (milligrams >= 300) return { background: tokens.deal, color: tokens.text };
+  if (milligrams > 400)
+    return { background: tokens.sale, color: tokens.white };
+
+  if (milligrams >= 300)
+    return { background: tokens.deal, color: tokens.text };
+
   if (milligrams >= 150)
     return { background: tokens.dealSoft, color: tokens.amberInk };
+
   return { background: tokens.white, color: tokens.muted };
 }
 
 const st = StyleSheet.create({
-  fabClearance: { paddingTop: tokens.space.card, paddingBottom: 88 },
-  header: { minHeight: 28.6 },
+  fabClearance: {
+    paddingTop: tokens.space.card,
+    paddingBottom: 88,
+  },
+  header: {
+    minHeight: 28.6,
+  },
   title: {
     fontFamily: tokens.fontExtrabold,
     fontSize: 22,
@@ -841,7 +1090,11 @@ const st = StyleSheet.create({
     color: tokens.text,
     letterSpacing: -0.55,
   },
-  monthNav: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  monthNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   month: {
     color: tokens.text,
     fontFamily: tokens.fontNumbers,
@@ -849,7 +1102,6 @@ const st = StyleSheet.create({
     lineHeight: 20,
     includeFontPadding: false,
   },
-  // 구매/카페인 전환 (350x48, 안쪽 170x40 흰 칸)
   segment: {
     flexDirection: 'row',
     gap: 2,
@@ -866,7 +1118,9 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  segmentActive: { backgroundColor: tokens.white },
+  segmentActive: {
+    backgroundColor: tokens.white,
+  },
   segmentText: {
     fontFamily: tokens.font,
     fontWeight: '700',
@@ -875,7 +1129,9 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     color: tokens.muted,
   },
-  segmentTextActive: { color: tokens.ink },
+  segmentTextActive: {
+    color: tokens.ink,
+  },
   board: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -884,7 +1140,10 @@ const st = StyleSheet.create({
     minHeight: 101,
     paddingTop: tokens.space.card,
   },
-  boardMain: { flexShrink: 1, gap: tokens.space.xs },
+  boardMain: {
+    flexShrink: 1,
+    gap: tokens.space.xs,
+  },
   boardLabel: {
     fontFamily: tokens.fontSemibold,
     fontSize: 13,
@@ -892,7 +1151,11 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     color: tokens.onDarkMuted,
   },
-  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  bigRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
   bigAmount: {
     flexShrink: 1,
     fontFamily: tokens.fontNumbersStrong,
@@ -910,7 +1173,9 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     color: tokens.deal,
   },
-  boardSide: { alignItems: 'flex-end' },
+  boardSide: {
+    alignItems: 'flex-end',
+  },
   sideLine: {
     fontFamily: tokens.font,
     fontSize: 13,
@@ -925,8 +1190,13 @@ const st = StyleSheet.create({
     letterSpacing: 0,
     color: tokens.white,
   },
-  sideStrong: { fontWeight: '700', color: tokens.white },
-  overNumber: { color: tokens.reward.overDays },
+  sideStrong: {
+    fontWeight: '700',
+    color: tokens.white,
+  },
+  overNumber: {
+    color: tokens.reward.overDays,
+  },
   fab: {
     position: 'absolute',
     right: tokens.space.page,
@@ -952,7 +1222,9 @@ const st = StyleSheet.create({
     fontWeight: '700',
     color: tokens.white,
   },
-  pressed: { opacity: 0.8 },
+  pressed: {
+    opacity: 0.8,
+  },
   couponShortcut: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -964,8 +1236,13 @@ const st = StyleSheet.create({
     borderRadius: tokens.radius.card,
     minHeight: 68.59,
   },
-  calendar: { gap: tokens.space.xs },
-  week: { flexDirection: 'row', gap: tokens.space.xs },
+  calendar: {
+    gap: tokens.space.xs,
+  },
+  week: {
+    flexDirection: 'row',
+    gap: tokens.space.xs,
+  },
   weekday: {
     flex: 1,
     height: 25,
@@ -980,10 +1257,15 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     fontWeight: '700',
   },
-  // 안드로이드에서 overflow:'hidden' 칸의 테두리가 생겼다 사라지면 자식 글자가 모두 잘려 보이지 않습니다.
-  // 그래서 칸은 자르지 않고, 카페인 색 배경도 둥근 모서리를 가진 칸 자신에 칠합니다.
-  day: { flex: 1, height: 50, borderRadius: 12 },
-  dayFilled: { backgroundColor: tokens.white },
+  // 안드로이드에서 자식 글자가 잘리지 않도록 overflow를 지정하지 않습니다.
+  day: {
+    flex: 1,
+    height: 50,
+    borderRadius: 12,
+  },
+  dayFilled: {
+    backgroundColor: tokens.white,
+  },
   dayCell: {
     flex: 1,
     alignItems: 'center',
@@ -1005,11 +1287,22 @@ const st = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17.4,
   },
-  future: { color: tokens.textFaint },
-  selected: { backgroundColor: tokens.ink },
-  caffeineSelected: { borderColor: tokens.ink, borderWidth: 2 },
-  selectedText: { color: tokens.white },
-  selectedTotal: { color: tokens.deal },
+  future: {
+    color: tokens.textFaint,
+  },
+  selected: {
+    backgroundColor: tokens.ink,
+  },
+  caffeineSelected: {
+    borderColor: tokens.ink,
+    borderWidth: 2,
+  },
+  selectedText: {
+    color: tokens.white,
+  },
+  selectedTotal: {
+    color: tokens.deal,
+  },
   recordHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1030,7 +1323,6 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     color: tokens.muted,
   },
-  // 구매 한 줄 79.5 (로고 40 · 위아래 여백 약 20), 줄 사이 구분선
   dayRecord: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1064,8 +1356,15 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     color: tokens.muted,
   },
-  recordEnd: { alignItems: 'flex-end', gap: 8 },
-  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 3 },
+  recordEnd: {
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 3,
+  },
   recordPrice: {
     fontFamily: tokens.fontNumbers,
     fontSize: 20,
@@ -1104,7 +1403,11 @@ const st = StyleSheet.create({
     gap: tokens.space.md,
     marginTop: -tokens.space.xs,
   },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   legendText: {
     fontFamily: tokens.font,
     fontSize: 12,
@@ -1119,7 +1422,6 @@ const st = StyleSheet.create({
     borderColor: tokens.border,
     borderWidth: 1,
   },
-  // 코치 리포트 알림 (350x68.6, 가격판 초록 · 모서리 20)
   coach: {
     flexDirection: 'row',
     alignItems: 'center',

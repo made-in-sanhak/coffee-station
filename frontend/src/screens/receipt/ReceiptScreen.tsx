@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Images, Pencil, Ticket, X } from 'lucide-react-native';
-import { api } from '../../app/api';
+import { api, useResource } from '../../app/api';
+import { useSessionStore } from '../../store/sessionStore';
 import type { ReceiptDraft } from '../../app/domain';
 import { native } from '../../app/native';
 import { Screen, tokens } from '../../app/ui';
@@ -17,7 +18,11 @@ import {
   useMockRewards,
 } from '../../api/mocks/rewards';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
+import {
+  RECEIPTS_PER_COUPON,
+  receiptCouponProgress,
+  type ReceiptRewardStatistics,
+} from '../purchase/purchaseMath';
 
 import { createManualDraft } from './receiptForm';
 import { clovaReceiptDraft } from './clovaReceipt';
@@ -33,11 +38,16 @@ export default function ReceiptScreen({
   const previewReceiptSaved = useMockRewards(
     state => state.purchased.length > 0,
   );
-  // 쿠폰 진행 도장은 미리보기(모의 세션)에서만 보여요. 실제 진행도는 쿠폰함에서 확인해요.
+  const signedIn = useSessionStore(state => !!state.user);
+  const statistics = useResource<ReceiptRewardStatistics>(
+    '/api/users/me/statistics',
+    undefined,
+    signedIn && !preview,
+  );
   const progress = preview
-    ? previewReceiptSaved
-      ? 0
-      : mockVerifiedProgress
+    ? previewReceiptSaved ? 0 : mockVerifiedProgress
+    : signedIn && !statistics.error
+    ? receiptCouponProgress(statistics.data)
     : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,6 +204,9 @@ function CouponPill({
   progress?: number;
   onPress: () => void;
 }) {
+  const label = progress === undefined
+    ? '쿠폰함에서 인증 내역 보기'
+    : `영수증 ${progress}/${RECEIPTS_PER_COUPON} · ${RECEIPTS_PER_COUPON - progress}장 더 인증하면 쿠폰 발급`;
   const stamps = Array.from(
     { length: RECEIPTS_PER_COUPON },
     (_, index) => progress !== undefined && index < progress,
@@ -201,16 +214,13 @@ function CouponPill({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        progress === undefined
-          ? '영수증 한 장이면 쿠폰이 나와요'
-          : `영수증 한 장이면 쿠폰이 나와요, 도장 ${progress}/${RECEIPTS_PER_COUPON}`
-      }
+      accessibilityLabel={label}
+      accessibilityHint="쿠폰함 열기"
       onPress={onPress}
       style={st.couponStrip}
     >
       <Ticket size={16} color={tokens.white} />
-      <Text style={st.stripLabel}>영수증 한 장이면 쿠폰이 나와요</Text>
+      <Text style={st.stripLabel}>{label}</Text>
       {progress !== undefined && (
         <View style={st.stamps}>
           {stamps.map((done, index) => (
@@ -256,12 +266,15 @@ const st = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.sm,
-    height: 36,
-    borderRadius: 18,
+    minHeight: 40,
+    maxWidth: '94%',
+    paddingVertical: 6,
+    borderRadius: 20,
     paddingHorizontal: 14,
     backgroundColor: tokens.reward.onCamera,
   },
   stripLabel: {
+    flexShrink: 1,
     color: tokens.white,
     fontFamily: tokens.font,
     fontWeight: '700',

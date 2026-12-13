@@ -12,7 +12,7 @@ import { Check } from 'lucide-react-native';
 import { applyMenuDiff } from '../../../api/endpoints/menuBoard';
 import { Button, Chip, Field, Screen, SheetBottomInset, formatMoney, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
-import { useMenuBoardStore } from '../../../store/menuBoardStore';
+import { useOwnerBoardStore, useOwnerDemo } from '../ownerDemoScope';
 import type { MenuBoardCategory, MenuBoardTemperature, MenuDiffItem } from '../../../types/menuBoard';
 import { Tag } from '../ownerUi';
 import { ActionButton, menuBoardText as mb } from './MenuBoardParts';
@@ -59,8 +59,10 @@ interface MenuDraft {
 export default function MenuBoardDiffScreen({
   navigation,
 }: RootStackScreenProps<'MenuBoardDiff'>) {
-  const cafe = useMenuBoardStore(state => state.cafe);
-  const diff = useMenuBoardStore(state => state.diff);
+  const board = useOwnerBoardStore();
+  const demo = useOwnerDemo();
+  const cafe = board(state => state.cafe);
+  const diff = board(state => state.diff);
 
   // 새 메뉴 정보와 기존 메뉴의 변경 가격을 점주가 고칠 수 있도록 화면 상태로 관리합니다.
   const [changes, setChanges] = useState<MenuDiffItem[]>(() => diff?.changes ?? []);
@@ -158,7 +160,7 @@ export default function MenuBoardDiffScreen({
     setBusy(true);
     setError(null);
     try {
-      await applyMenuDiff(cafe.id, { changes: selected });
+      await (demo ? demo.applyDiff(cafe.id, { changes: selected }) : applyMenuDiff(cafe.id, { changes: selected }));
       backToMenus(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '변경 사항을 반영하지 못했어요. 다시 시도해 주세요.');

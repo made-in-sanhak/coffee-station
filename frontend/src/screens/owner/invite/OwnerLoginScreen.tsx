@@ -67,7 +67,7 @@ export default function OwnerLoginScreen({
     }
     useOwnerInviteStore.getState().takePendingCode();
     navigation.navigate('KakaoLogin', {
-      returnTo: {
+      returnTo: inviteCode === OWNER_DEMO_CODE ? { name: 'OwnerDemo', params: undefined } : {
         name: 'OwnerInvite',
         params: inviteCode ? { code: inviteCode } : undefined,
       },

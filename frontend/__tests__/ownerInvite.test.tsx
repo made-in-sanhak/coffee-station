@@ -45,6 +45,17 @@ jest.mock('../src/utils/env', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
+jest.mock('@react-navigation/native-stack', () => ({
+  createNativeStackNavigator: () => ({
+    Navigator: ({ children }: { children: React.ReactNode }) => {
+      const React = require('react');
+      const screens = React.Children.toArray(children);
+      const Home = screens[0].props.component;
+      return <Home navigation={{ navigate: jest.fn() }} route={{}} />;
+    },
+    Screen: () => null,
+  }),
+}));
 
 const cafe = { id: 'c1', name: '메가MGC커피 OO역점', address: '서울 중구 세종대로 110' };
 const nav = () => ({
@@ -341,6 +352,10 @@ test('DEVOWN opens only the registered demonstration cafe without an authenticat
     expect(navigation.navigate.mock.calls).toEqual([['OwnerDemo']]);
     expect(useAuthStore.getState()).toBe(previousAuth);
     expect(fetchSpy).not.toHaveBeenCalled();
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+      returnTo: { name: 'OwnerDemo', params: undefined },
+    });
 
     await act(() => {
       tree.update(
@@ -360,11 +375,13 @@ test('DEVOWN opens only the registered demonstration cafe without an authenticat
         menus: [{ id: '1', cafeId: '990101', name: '시연 아메리카노', price: 3000 },
           { id: '2', cafeId: '9003', name: '다른 매장 메뉴', price: 4000 }],
       } })));
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
     });
+    await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)); });
+    await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)); });
     expect(hasText(tree, 'Made_In_Sanhak')).toBe(true);
-    expect(hasText(tree, '시연 아메리카노')).toBe(true);
-    expect(hasText(tree, '다른 매장 메뉴')).toBe(false);
+    expect(hasText(tree, '메뉴·가격 수정')).toBe(true);
+    expect(hasJoinedText(tree, '메뉴 1개')).toBe(true);
+    expect(hasText(tree, '메뉴판 OCR 시연')).toBe(true);
     expect(useAuthStore.getState()).toBe(previousAuth);
     expect(mockDevelopmentLogin).not.toHaveBeenCalled();
     expect(mockVerify).not.toHaveBeenCalled();

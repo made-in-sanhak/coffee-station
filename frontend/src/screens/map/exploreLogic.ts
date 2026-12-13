@@ -164,9 +164,9 @@ export const temperatureLabel = (value: string) =>
 export function optionName(name: string, temperature?: string | null) {
   const trimmed = name.trim();
   if (temperature === 'ICE')
-    return /^(아이스|ice)(\s|$)/i.test(trimmed) ? trimmed : '아이스 ' + trimmed;
+    return /^(아이스|ice(?:\s|$))/i.test(trimmed) ? trimmed : '아이스 ' + trimmed;
   if (temperature === 'HOT')
-    return /^(핫|따뜻한|뜨거운|hot)(\s|$)/i.test(trimmed) ? trimmed : '핫 ' + trimmed;
+    return /^(핫|따뜻한|뜨거운|hot(?:\s|$))/i.test(trimmed) ? trimmed : '핫 ' + trimmed;
   return trimmed;
 }
 

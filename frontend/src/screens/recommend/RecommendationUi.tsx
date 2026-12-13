@@ -2,13 +2,13 @@ import React from 'react';
 import {
   ActivityIndicator,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Check, Search, Sparkles, X, type LucideIcon } from 'lucide-react-native';
 import type { RecommendationRequest } from '../../app/domain';
 import { Board, tokens } from '../../app/ui';
@@ -26,7 +26,7 @@ export function RecommendationSummary({ input, compact }: { input: SummaryInput;
     <Board style={compact ? styles.boardCompact : styles.board}>
       <View style={styles.row}>
         <Sparkles size={16} color={tokens.white} />
-        <Text style={styles.boardLabel}>이렇게 찾아 볼게요</Text>
+        <Text style={styles.boardLabel}>이렇게 찾아볼게요</Text>
       </View>
       <Text style={[styles.summary, compact && styles.summaryCompact]}>
         <Text style={styles.highlight}>{budget}</Text>{input.budget == null ? ' ' : '로 '}
@@ -74,11 +74,11 @@ export function ActionButton({
       accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.action,
         compact && styles.actionCompact,
         styles[variant],
-        (disabled || loading || pressed) && styles.dim,
+        (disabled || loading) && styles.dim,
         style,
       ]}
     >
@@ -101,6 +101,7 @@ export function ChoiceChip({
   onPress,
   multi,
   segment,
+  disabled,
   Icon,
   testID,
 }: {
@@ -109,6 +110,7 @@ export function ChoiceChip({
   onPress: () => void;
   multi?: boolean;
   segment?: boolean;
+  disabled?: boolean;
   Icon?: LucideIcon;
   testID?: string;
 }) {
@@ -120,10 +122,12 @@ export function ChoiceChip({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ selected: !!selected }}
+      accessibilityState={{ selected: !!selected, disabled: !!disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={[
         segment ? styles.segmentItem : styles.chip,
+        disabled && styles.dim,
         selected && (segment ? styles.segmentItemOn : multi ? styles.chipMultiOn : styles.chipOn),
       ]}
     >

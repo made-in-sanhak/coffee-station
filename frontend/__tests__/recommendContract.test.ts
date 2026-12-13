@@ -32,3 +32,7 @@ test('natural-language result labels use confirmed conditions rather than old ch
   expect(confirmed.travelMode).toBe('walk');
   expect(confirmed.travelMinutes).toBe(5);
 });
+
+test.each([1.5, -1, 61, NaN, Infinity])('잘못된 이동 시간 %s는 서버 전송 전 거절한다', travelMinutes => {
+  expect(() => toProductConditions({ ...request, travelMinutes, latitude: 37.5, longitude: 127 })).toThrow('이동 시간');
+});

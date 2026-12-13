@@ -1,5 +1,12 @@
 import type { RecommendationRequest } from '../../app/domain';
 
+// 상품 검색의 지원 조건입니다. 목록을 따로 내려 주는 API는 없습니다.
+export const SEARCH_PURPOSES = ['드라이브스루'];
+export const SEARCH_TASTES = ['디카페인', '우유 들어간'];
+export const MAX_TRAVEL_MINUTES = 60;
+export const validTravelMinutes = (minutes: number) =>
+  Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= MAX_TRAVEL_MINUTES;
+
 export interface ProductConditions {
   maxPrice: number | null;
   purpose: 'DRIVE_THRU' | null;
@@ -21,13 +28,16 @@ export interface ProductProposal {
 }
 
 export function toProductConditions(request: RecommendationRequest): ProductConditions {
-  const unknownPurpose = request.purposes.filter(value => value !== '드라이브스루');
-  const unknownTaste = request.tastes.filter(value => value !== '디카페인' && value !== '우유 들어간');
+  const unknownPurpose = request.purposes.filter(value => !SEARCH_PURPOSES.includes(value));
+  const unknownTaste = request.tastes.filter(value => !SEARCH_TASTES.includes(value));
   if (unknownPurpose.length || unknownTaste.length) {
     throw new Error('선택한 목적·취향은 아직 검색할 수 없습니다.');
   }
   if (request.purposes.length > 1 || new Set(request.tastes).size !== request.tastes.length) {
     throw new Error('추천 조건을 확인해 주세요.');
+  }
+  if (request.travelMinutes !== 0 && !validTravelMinutes(request.travelMinutes)) {
+    throw new Error('이동 시간은 1~60분 사이의 정수로 입력해 주세요.');
   }
   return {
     maxPrice: request.budget,
@@ -47,6 +57,7 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
 export function fromProductConditions(conditions: ProductConditions, query: string): RecommendationRequest {
   return {
     budget: conditions.maxPrice,
+    ...(conditions.knownCaffeineOnly ? { knownCaffeineOnly: true } : {}),
     purposes: conditions.purpose === 'DRIVE_THRU' ? ['드라이브스루'] : [],
     tastes: [
       ...(conditions.tastes.includes('DECAF') ? ['디카페인'] : []),

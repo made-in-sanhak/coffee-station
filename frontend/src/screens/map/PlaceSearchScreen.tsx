@@ -1,12 +1,11 @@
 import React, { useRef, useState } from 'react';
 import {
   Keyboard,
-  Pressable,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Search, X } from 'lucide-react-native';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { Button, Notice, Screen, tokens } from '../../app/ui';
@@ -68,9 +67,6 @@ export default function PlaceSearchScreen({
             </Pressable>
           )}
         </View>
-        <Text style={[fonts.p400, styles.guide]}>
-          역이나 동네를 검색하면 해당 장소로 지도가 이동해요.
-        </Text>
         {error ? <Notice>{error}</Notice> : null}
         <Button label="지도에서 찾기" onPress={search} style={styles.action} textStyle={styles.actionText} />
       </View>
@@ -110,13 +106,6 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.v2.pale,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  guide: {
-    marginHorizontal: 4,
-    color: tokens.v2.muted,
-    lineHeight: 19,
-    fontSize: 13,
-    letterSpacing: -0.18,
   },
   action: { marginHorizontal: 4, borderRadius: 16 },
   actionText: { letterSpacing: -0.34 },

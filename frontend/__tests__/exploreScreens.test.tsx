@@ -144,22 +144,54 @@ test('점주 센터 아래 열린 지도는 돌아온 뒤 로딩을 시작하고
   }
 });
 
-test('지도 온도를 핫으로 바꾸면 서버 검색에 아이스 접두사를 보내지 않는다', async () => {
+test('지도와 비교 조건에서 지원되는 항목만 선택할 수 있고 온도 선택기는 없다', async () => {
   let tree!: Renderer.ReactTestRenderer;
   await act(() => {
     tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />);
   });
   try {
     expect(mockResourceQuery).toHaveBeenCalledWith('/api/cafes',
-      expect.objectContaining({ menu: '아이스 아메리카노', temperature: 'ICE' }), true);
-    await act(() => byLabel(tree, '핫').props.onPress());
-    expect(mockResourceQuery).toHaveBeenLastCalledWith('/api/cafes',
-      expect.objectContaining({ menu: '아메리카노', temperature: 'HOT' }), true);
+      expect.objectContaining({ menu: '아메리카노', temperature: 'ICE' }), true);
+    expect(byLabel(tree, '핫')).toBeUndefined();
+    expect(byLabel(tree, '아이스')).toBeUndefined();
     await act(() => byLabel(tree, '조건').props.onPress());
-    await act(() => byLabel(tree, '콜드브루').props.onPress());
+    for (const label of ['바닐라라떼', '콜드브루', '영업 중', '드라이브스루']) {
+      const option = tree.root.findAll(node => node.props.accessibilityLabel === label && node.props.accessibilityRole === 'button')[0];
+      expect(option.props.accessibilityState.disabled).toBe(true);
+      expect(option.props.onPress).toBeUndefined();
+    }
+    expect(byLabel(tree, '핫')).toBeUndefined();
+    expect(byLabel(tree, '아이스')).toBeUndefined();
+    expect(byLabel(tree, '다른 메뉴')).toBeUndefined();
+    await act(() => byLabel(tree, '카페라떼').props.onPress());
     expect(mockResourceQuery).toHaveBeenLastCalledWith('/api/cafes',
-      expect.objectContaining({ menu: '콜드브루' }), false);
-    expect(JSON.stringify(tree.toJSON())).toContain('이 메뉴의 지도 가격 조회는 준비 중이에요.');
+      expect.objectContaining({ menu: '카페라떼', temperature: 'ICE' }), true);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test.each([
+  [['바닐라라떼', '카페라떼'], '카페라떼'],
+  [['콜드브루'], '아메리카노'],
+  [['아이스 아메리카노'], '아메리카노'],
+] as const)('구버전 취향 %j으로도 요청을 생략하지 않고 지원 메뉴와 온도로 조회한다', async (menus, expected) => {
+  usePersonalStore.setState({
+    preferences: { ...DEFAULT_PREFERENCES, menus: [...menus], temperatures: ['HOT'] },
+  });
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />);
+  });
+  try {
+    expect(mockResourceQuery).toHaveBeenCalledWith('/api/cafes',
+      expect.objectContaining({ menu: expected, temperature: 'HOT' }), true);
+    await act(() => byId(tree, 'menu-filter-AMERICANO').props.onPress());
+    const ui = JSON.stringify(tree.toJSON());
+    expect(ui).not.toMatch(/준비 중|콜드브루|바닐라라떼|JavaScript 키/);
+    expect(byLabel(tree, '지도 설정')).toBeUndefined();
+    expect(ui).toContain('카페라떼');
+    expect(usePersonalStore.getState().preferences.menus).toEqual(menus);
   } finally {
     await act(() => tree.unmount());
   }
@@ -391,6 +423,7 @@ test('the searched map has one location control and can retry after permission i
       ['내 위치로 지도 이동', '현재 위치 권한 안내'].includes(
         node.props.accessibilityLabel,
       ),
+    { deep: false },
   );
   expect(locationControls).toHaveLength(1);
 

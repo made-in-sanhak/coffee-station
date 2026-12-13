@@ -238,7 +238,7 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
           if (request !== searchSequence) return;
           var result = status === kakao.maps.services.Status.OK && data.length ? normalizePlace(data[0]) : null;
           if (!result) {
-            post({ type: 'searchError', message: status === kakao.maps.services.Status.ZERO_RESULT ? '검색한 장소를 찾지 못했습니다. 역이나 동네 이름을 확인해 주세요.' : '장소 검색에 실패했습니다. 인터넷 연결과 지도 설정을 확인해 주세요.' });
+            post({ type: 'searchError', message: status === kakao.maps.services.Status.ZERO_RESULT ? '검색한 장소를 찾지 못했습니다. 역이나 동네 이름을 확인해 주세요.' : '장소를 검색하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.' });
             return;
           }
           searchedPlace = result;

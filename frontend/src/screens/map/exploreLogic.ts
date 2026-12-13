@@ -134,6 +134,17 @@ export const walkLabel = (distance?: number) =>
     ? ''
     : `도보 ${Math.max(1, Math.ceil(distance / 70))}분`;
 
+// /api/cafes/options는 사이즈만 반환합니다. 지도 조회가 받는 메뉴는
+// 개인 취향과 /api/menus/compare의 전체 메뉴는 그대로 두고, 지도 가격 요청에서만 이 목록을 씁니다.
+export const MAP_MENUS = ['아메리카노', '카페라떼'] as const;
+
+export function mapMenuChoices(saved: readonly string[]) {
+  const matches = saved.map(value =>
+    MAP_MENUS.find(menu => canonicalMenu(value) === canonicalMenu(menu)),
+  );
+  return [...new Set(matches.filter(value => value !== undefined))];
+}
+
 export const MENU_CHOICES = [
   '아이스 아메리카노',
   '카페라떼',

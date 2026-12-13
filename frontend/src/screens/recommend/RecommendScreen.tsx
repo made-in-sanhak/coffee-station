@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { Car, RefreshCw, Sparkles } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
@@ -40,6 +40,9 @@ export default function RecommendScreen({
   navigation,
   route,
 }: RootStackScreenProps<'Recommend'>) {
+  const { fontScale } = useWindowDimensions();
+  const resetLabelWidth = Math.ceil(52 * Math.max(1, fontScale));
+
   const preferences = usePersonalStore(state => state.preferences);
   const previewSession = useAuthStore(state => state.sessionRevision);
   const previewToken = useAuthStore(state => state.accessToken);
@@ -106,6 +109,7 @@ export default function RecommendScreen({
       ...savedCriteria,
     }));
   }, [preferences, personalReady, onboarded]);
+
   const voiceInput = async () => {
     if (recording.current || submitting.current) return;
     recording.current = true;
@@ -138,6 +142,7 @@ export default function RecommendScreen({
       if (mounted.current) setListening(false);
     }
   };
+
   const changeList = (name: 'purposes' | 'tastes', value: string) => {
     inputVersion.current++;
     setProposal(null);
@@ -148,10 +153,12 @@ export default function RecommendScreen({
         : name === 'purposes' ? [value] : [...previous[name], value],
     }));
   };
+
   const { budget, travel, ...criteria } = request;
   const effectiveTravel = travel === null
     ? { ...defaultTravel, travelMinutes: 0 }
     : travel ?? defaultTravel;
+
   const submit = async () => {
     if (submitting.current || recording.current) return;
 
@@ -223,6 +230,7 @@ export default function RecommendScreen({
     : request.query.trim()
     ? '검색 조건 확인하기'
     : 'AI 추천 받기';
+
   const reset = () => {
     inputVersion.current++;
     setProposal(null);
@@ -256,9 +264,20 @@ export default function RecommendScreen({
       <View style={styles.top}>
         <View style={styles.headingRow}>
           <Text accessibilityRole="header" style={styles.heading}>AI 추천</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="추천 조건 초기화" onPress={reset} hitSlop={8} style={styles.reset}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="추천 조건 초기화"
+            onPress={reset}
+            hitSlop={8}
+            style={styles.reset}
+          >
             <RefreshCw size={16} color={tokens.muted} />
-            <Text style={styles.resetText}>초기화</Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.resetText, { width: resetLabelWidth }]}
+            >
+              초기화
+            </Text>
           </Pressable>
         </View>
         <RecommendationSummary input={{
@@ -266,9 +285,11 @@ export default function RecommendScreen({
           ...effectiveTravel,
         }} />
       </View>
+
       {proposal?.status === 'NEEDS_CLARIFICATION' && (
         <Notice>추가 확인이 필요합니다: {proposal.unresolved.join(', ')}</Notice>
       )}
+
       <View style={[styles.group, styles.firstGroup]}>
         <Text style={styles.label}>예산</Text>
         <View style={styles.chips}>
@@ -290,6 +311,7 @@ export default function RecommendScreen({
           ))}
         </View>
       </View>
+
       <View style={styles.group}>
         <Text style={styles.label}>방문 목적</Text>
         <View style={styles.chips}>
@@ -304,6 +326,7 @@ export default function RecommendScreen({
           ))}
         </View>
       </View>
+
       <View style={styles.group}>
         <View style={styles.headingRow}>
           <Text style={styles.label}>커피 취향</Text>
@@ -321,6 +344,7 @@ export default function RecommendScreen({
           ))}
         </View>
       </View>
+
       <View style={styles.group}>
         <Text style={styles.label}>이동 시간</Text>
         <View style={styles.segment}>
@@ -359,9 +383,11 @@ export default function RecommendScreen({
           </Text>
         )}
       </View>
+
       <View style={styles.group}>
         <View style={styles.headingRow}>
-          <Text style={styles.label}>추가 요청</Text><Text style={styles.optional}>선택</Text>
+          <Text style={styles.label}>추가 요청</Text>
+          <Text style={styles.optional}>선택</Text>
         </View>
         <View style={styles.request}>
           <TextInput
@@ -399,12 +425,15 @@ export default function RecommendScreen({
           </Pressable>
         </View>
       </View>
+
       {hint && <Notice>{hint}</Notice>}
+
       {confirmedProposal && (
         <Notice>
           {`최종 검색 조건: ${confirmedProposal.conditions.maxPrice === null ? '예산 제한 없음' : `${confirmedProposal.conditions.maxPrice}원 이하`}, ${confirmedProposal.conditions.purpose === 'DRIVE_THRU' ? '드라이브스루' : '목적 제한 없음'}, ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ') || '취향 제한 없음'}. 자연어 근거: ${Object.values(confirmedProposal.evidence).join(', ') || '없음'}`}
         </Notice>
       )}
+
       <RecommendationEmptyDialog visible={empty} onClose={() => setEmpty(false)} />
     </Screen>
   );
@@ -412,14 +441,54 @@ export default function RecommendScreen({
 
 const styles = StyleSheet.create({
   // 05: 제목 → 12 → 가격판 → 24 → 질문 묶음(라벨 → 8 → 칩)이 20씩 띄워진다. 버튼은 탭 바 위에 고정한다.
-  content: { gap: tokens.space.page, flexGrow: 1, paddingTop: 14, paddingBottom: tokens.space.card },
-  top: { gap: tokens.space.md },
-  firstGroup: { marginTop: tokens.space.xs },
-  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  heading: { fontFamily: tokens.font, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55 },
-  reset: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
-  resetText: { fontFamily: tokens.font, fontWeight: '700', color: tokens.muted, fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18 },
-  optional: { fontFamily: tokens.fontMedium, color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
+  content: {
+    gap: tokens.space.page,
+    flexGrow: 1,
+    paddingTop: 14,
+    paddingBottom: tokens.space.card,
+  },
+  top: {
+    gap: tokens.space.md,
+  },
+  firstGroup: {
+    marginTop: tokens.space.xs,
+  },
+  headingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  heading: {
+    fontFamily: tokens.font,
+    color: tokens.ink,
+    fontWeight: '800',
+    fontSize: 22,
+    lineHeight: 28.6,
+    letterSpacing: -0.55,
+  },
+  reset: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.xs,
+    flexShrink: 0,
+  },
+  resetText: {
+    fontFamily: tokens.font,
+    fontWeight: '700',
+    color: tokens.muted,
+    fontSize: 14,
+    lineHeight: 20.3,
+    letterSpacing: -0.18,
+    flexShrink: 0,
+  },
+  optional: {
+    fontFamily: tokens.fontMedium,
+    color: tokens.muted,
+    fontSize: 13,
+    lineHeight: 18.85,
+    letterSpacing: -0.18,
+  },
   request: {
     minHeight: 96,
     flexDirection: 'row',
@@ -444,7 +513,9 @@ const styles = StyleSheet.create({
     padding: 0,
     textAlignVertical: 'top',
   },
-  group: { gap: tokens.space.sm },
+  group: {
+    gap: tokens.space.sm,
+  },
   label: {
     color: tokens.textSecondary,
     fontSize: 14,
@@ -452,8 +523,26 @@ const styles = StyleSheet.create({
     lineHeight: 20.3,
     letterSpacing: -0.18,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  segment: { flexDirection: 'row', gap: 2, padding: 4, borderRadius: 14, backgroundColor: tokens.surfaceTint },
-  travelHint: { color: tokens.muted, fontSize: 12, lineHeight: 18 },
-  cta: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.bg },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  segment: {
+    flexDirection: 'row',
+    gap: 2,
+    padding: 4,
+    borderRadius: 14,
+    backgroundColor: tokens.surfaceTint,
+  },
+  travelHint: {
+    color: tokens.muted,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  cta: {
+    paddingHorizontal: tokens.space.page,
+    paddingVertical: tokens.space.md,
+    backgroundColor: tokens.bg,
+  },
 });

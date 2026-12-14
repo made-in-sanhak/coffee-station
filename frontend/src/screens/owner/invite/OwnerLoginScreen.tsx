@@ -3,7 +3,6 @@ import {
   Alert,
   Keyboard,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Camera, ChartColumn, MessageCircle, Pencil, Store } from 'lucide-react-native';
 import { Button, tokens } from '../../../app/ui';
@@ -167,7 +167,7 @@ export default function OwnerLoginScreen({
             accessibilityRole="button"
             accessibilityLabel="카카오로 시작하기"
             onPress={startKakao}
-            style={({ pressed }) => [styles.kakao, pressed && styles.pressed]}
+            style={styles.kakao}
           >
             <MessageCircle size={22} color={tokens.kakaoInk} />
             <Text style={styles.kakaoLabel}>카카오로 시작하기</Text>
@@ -293,7 +293,6 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.kakao,
   },
   kakaoLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.34, color: tokens.kakaoInk },
-  pressed: { opacity: 0.8 },
   links: { alignItems: 'center', gap: 8 },
   userLogin: { ...text, fontSize: 14, lineHeight: 20, color: tokens.onDarkStrong },
   userLoginLink: { fontWeight: '700', color: tokens.white, textDecorationLine: 'underline' },

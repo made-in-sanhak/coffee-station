@@ -2,13 +2,13 @@ import React, { useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import { CircleAlert, Plus } from 'lucide-react-native';
 import { registerMenus } from '../../../api/endpoints/menuBoard';
 import { Button, Chip, Field, Screen, SheetBottomInset, tokens } from '../../../app/ui';
@@ -197,7 +197,7 @@ export default function MenuBoardReviewScreen({
                           accessibilityLabel={`${item.name} ${value}로 선택`}
                           testID={`menu-review-temp-${index}-${value}`}
                           onPress={() => patch(item.key, { temperature: value })}
-                          style={({ pressed }) => [styles.smallButton, styles.whiteButton, pressed && styles.pressed]}
+                          style={[styles.smallButton, styles.whiteButton]}
                         >
                           <Text style={styles.smallButtonText}>{value}</Text>
                         </Pressable>
@@ -216,7 +216,7 @@ export default function MenuBoardReviewScreen({
         accessibilityLabel="메뉴 추가"
         testID="menu-review-add"
         onPress={addItem}
-        style={({ pressed }) => [styles.addCard, pressed && styles.pressed]}
+        style={styles.addCard}
       >
         <Plus size={20} color={tokens.ink} />
         <View style={styles.flex}>
@@ -228,7 +228,7 @@ export default function MenuBoardReviewScreen({
           accessibilityLabel="못 읽은 메뉴 추가"
           testID="menu-review-add-missing"
           onPress={addItem}
-          style={({ pressed }) => [styles.smallButton, styles.tintButton, pressed && styles.pressed]}
+          style={[styles.smallButton, styles.tintButton]}
         >
           <Text style={styles.smallButtonText}>추가</Text>
         </Pressable>
@@ -315,7 +315,6 @@ export default function MenuBoardReviewScreen({
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingTop: tokens.space.card, paddingBottom: tokens.space.wide, gap: tokens.space.compact },
   flex: { flex: 1 },
-  pressed: { opacity: 0.75 },
   intro: { gap: 6 },
   summary: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: tokens.space.sm, marginTop: tokens.space.xs },
   chip: {

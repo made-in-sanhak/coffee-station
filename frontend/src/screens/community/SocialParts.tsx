@@ -1,12 +1,16 @@
 import React from 'react';
 import {
+  Animated,
+  Easing,
   Image,
-  Pressable,
+  useAnimatedValue,
+  type LayoutRectangle,
   StyleSheet,
   Text as NativeText,
   View,
   type TextProps,
 } from 'react-native';
+import { Pressable, useReducedMotion } from '../../components/common/Pressable';
 import { tokens } from '../../app/ui';
 import CommunityIcon from './CommunityIcon';
 
@@ -134,17 +138,60 @@ export function CommunitySegment({
   active: 'reviews' | 'meetups';
   onChange: (tab: 'reviews' | 'meetups') => void;
 }) {
+  const reduced = useReducedMotion();
+  const progress = useAnimatedValue(active === 'reviews' ? 0 : 1);
+  const [bounds, setBounds] = React.useState<Partial<Record<typeof active, LayoutRectangle>>>({});
+  const { reviews, meetups } = bounds;
+  const measured = reviews && meetups && reviews.width > 0 && meetups.width > 0;
+  React.useEffect(() => {
+    const toValue = active === 'reviews' ? 0 : 1;
+    if (reduced || !measured) {
+      progress.setValue(toValue);
+      return;
+    }
+    const slide = Animated.timing(progress, {
+      toValue, duration: 130, easing: Easing.out(Easing.cubic),
+      useNativeDriver: true, isInteraction: false,
+    });
+    slide.start();
+    return () => slide.stop();
+  }, [active, measured, progress, reduced]);
+
   return (
     <View style={styles.segment}>
       <View pointerEvents="none" style={styles.segmentLine} />
+      {measured && (
+        <Animated.View
+          testID="community-underline"
+          pointerEvents="none"
+          style={[styles.underline, {
+            width: reviews.width,
+            transform: [
+              { translateX: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [reviews.x, meetups.x + (meetups.width - reviews.width) / 2],
+              }) },
+              { scaleX: progress.interpolate({
+                inputRange: [0, 1], outputRange: [1, meetups.width / reviews.width],
+              }) },
+            ],
+          }]}
+        />
+      )}
       {(['reviews', 'meetups'] as const).map(tab => (
         <Pressable
           key={tab}
           accessibilityRole="tab"
           accessibilityState={{ selected: active === tab }}
           accessibilityLabel={tab === 'reviews' ? '이야기' : '모임'}
+          hitSlop={{ left: 9, right: 9 }}
           onPress={() => onChange(tab)}
-          style={[styles.segmentItem, active === tab && styles.segmentActive]}
+          onLayout={({ nativeEvent: { layout } }) => setBounds(previous => {
+            const old = previous[tab];
+            return old?.x === layout.x && old.width === layout.width
+              ? previous : { ...previous, [tab]: layout };
+          })}
+          style={[styles.segmentItem, !measured && active === tab && styles.segmentActive]}
         >
           <Text
             style={[
@@ -368,6 +415,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     height: 1,
     backgroundColor: tokens.border,
+  },
+  underline: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: tokens.text,
   },
   segmentItem: {
     alignItems: 'center',

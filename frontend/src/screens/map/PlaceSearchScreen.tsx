@@ -1,12 +1,11 @@
 import React, { useRef, useState } from 'react';
 import {
   Keyboard,
-  Pressable,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Search, X } from 'lucide-react-native';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { Button, Notice, Screen, tokens } from '../../app/ui';
@@ -18,17 +17,49 @@ export default function PlaceSearchScreen({
   navigation,
 }: RootStackScreenProps<'PlaceSearch'>) {
   const input = useRef<React.ElementRef<typeof TextInput>>(null);
-  const [query, setQuery] = useState(useExploreSession.getState().placeName);
+  const [query, setQuery] = useState(() => useExploreSession.getState().pin?.name ?? useExploreSession.getState().placeName);
   const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
+  const cancelWait = useRef<(() => void) | undefined>(undefined);
+  React.useEffect(() => {
+    const leave = () => {
+      cancelWait.current?.();
+      pending.current = false;
+      Keyboard.dismiss();
+    };
+    const unsubscribe = navigation.addListener?.('beforeRemove', leave);
+    return () => {
+      unsubscribe?.();
+      cancelWait.current?.();
+    };
+  }, [navigation]);
   const search = () => {
+    if (pending.current) return;
     if (!query.trim()) {
       setError('검색할 카페·메뉴·지역을 입력해 주세요.');
       input.current?.focus();
       return;
     }
-    Keyboard.dismiss();
+    pending.current = true;
+    // 기존 지도가 있으면 키보드가 내려가는 동안 검색을 시작한다.
     useExploreSession.getState().search(query);
-    navigation.popTo('Map');
+    const showMap = () => {
+      cancelWait.current?.();
+      if (navigation.isFocused?.() !== false) navigation.popTo('Map');
+    };
+    if (Keyboard.isVisible()) {
+      // 일부 키보드는 닫힘 이벤트를 보내지 않는다. 그 경우에도 검색 화면에 갇히지 않는다.
+      const listener = Keyboard.addListener('keyboardDidHide', showMap);
+      const fallback = setTimeout(showMap, 350);
+      cancelWait.current = () => {
+        listener.remove();
+        clearTimeout(fallback);
+        cancelWait.current = undefined;
+      };
+      Keyboard.dismiss();
+    } else {
+      showMap();
+    }
   };
   return (
     <Screen
@@ -68,9 +99,6 @@ export default function PlaceSearchScreen({
             </Pressable>
           )}
         </View>
-        <Text style={[fonts.p400, styles.guide]}>
-          역이나 동네를 검색하면 해당 장소로 지도가 이동해요.
-        </Text>
         {error ? <Notice>{error}</Notice> : null}
         <Button label="지도에서 찾기" onPress={search} style={styles.action} textStyle={styles.actionText} />
       </View>
@@ -110,13 +138,6 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.v2.pale,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  guide: {
-    marginHorizontal: 4,
-    color: tokens.v2.muted,
-    lineHeight: 19,
-    fontSize: 13,
-    letterSpacing: -0.18,
   },
   action: { marginHorizontal: 4, borderRadius: 16 },
   actionText: { letterSpacing: -0.34 },

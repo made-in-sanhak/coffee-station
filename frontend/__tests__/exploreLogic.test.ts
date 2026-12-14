@@ -3,6 +3,7 @@ import {
   cafePrice,
   filterCafes,
   mergeCafeSources,
+  optionName,
   priceSummary,
 } from '../src/screens/map/exploreLogic';
 
@@ -122,4 +123,13 @@ test('DB size labels stay exact rather than treating 기본 as Regular', () => {
   value.menus![0].size='기본';
   expect(cafePrice(value,'아메리카노','Regular','ICE')).toBeNull();
   expect(cafePrice(value,'아메리카노','기본','ICE')).toBe(2000);
+});
+
+test('시연 메뉴 이름에 이미 온도가 있으면 띄어쓰기와 관계없이 한 번만 표시한다', () => {
+  expect(optionName('아이스티', 'ICE')).toBe('아이스티');
+  expect(optionName('아이스 아메리카노', 'ICE')).toBe('아이스 아메리카노');
+  expect(optionName('핫초코', 'HOT')).toBe('핫초코');
+  expect(optionName('카페라떼', 'HOT')).toBe('핫 카페라떼');
+  expect(optionName('카페라떼', 'ICE')).toBe('아이스 카페라떼');
+  expect(optionName('카페라떼', null)).toBe('카페라떼');
 });

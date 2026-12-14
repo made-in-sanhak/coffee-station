@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
+import { Pressable } from '../../components/common/Pressable';
 import { CircleAlert, Info, Moon, RefreshCw, Route, Sparkles } from 'lucide-react-native';
 import { api } from '../../app/api';
 import { mockExploreRecommendation } from '../../api/mocks/explore';
@@ -21,7 +23,6 @@ import { toProductConditions } from './recommendContract';
 import {
   ActionButton,
   RecommendationEmptyDialog,
-  RecommendationStatusHeader,
   RecommendationSummary,
 } from './RecommendationUi';
 import { distanceLabel } from '../map/exploreLogic';
@@ -102,7 +103,14 @@ function Price({ amount, lead }: { amount: number; lead?: boolean }) {
   );
 }
 
-export default function RecommendationResultScreen({ navigation, route }: RootStackScreenProps<'RecommendationResult'>) {
+export default function RecommendationResultScreen(props: RootStackScreenProps<'RecommendationResult'>) {
+  // 같은 조건의 새로고침에만 직전 결과를 남긴다. 다른 검색의 카페를 잠깐 보여주지 않는다.
+  const { request, proposalId } = props.route.params;
+  const account = useSessionStore(state => state.user?.id);
+  return <SearchResults key={JSON.stringify([account, request, proposalId])} {...props} />;
+}
+
+function SearchResults({ navigation, route }: RootStackScreenProps<'RecommendationResult'>) {
   const [result, setResult] = useState<RecommendationResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +130,6 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
     let active = true;
     setLoading(true);
     setError(null);
-    setResult(null);
     const submitted: typeof request = JSON.parse(requestKey);
     let search: Promise<RecommendationResult>;
     try {
@@ -161,11 +168,18 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
   const previousRoute = previous?.routes[previous.index - 1]?.name;
   useEffect(() => {
     if (!empty) return;
-    if (previousRoute === 'Recommend') navigation.popTo('Recommend', { emptyResult: true });
-    if (previousRoute === 'Recommendation') navigation.popTo('Recommendation', { emptyResult: true });
+    const showEmpty = () => {
+      if (previousRoute === 'Recommend') navigation.popTo('Recommend', { emptyResult: true });
+      if (previousRoute === 'Recommendation') navigation.popTo('Recommendation', { emptyResult: true });
+    };
+    // 사용자가 이미 다른 탭으로 이동했다면, 빈 응답으로 현재 화면을 가로채지 않는다.
+    if (navigation.isFocused?.() === false) return navigation.addListener?.('focus', showEmpty);
+    showEmpty();
   }, [empty, previousRoute, navigation]);
 
-  const retry = () => setAttempt(previousAttempt => previousAttempt + 1);
+  const retry = () => {
+    if (!loading) setAttempt(previousAttempt => previousAttempt + 1);
+  };
   const directions = async (item: RecommendationItem) => {
     try {
       await Linking.openURL('https://map.kakao.com/link/to/' + encodeURIComponent(item.cafe.name) +
@@ -184,50 +198,7 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
       },
     });
 
-  // 05-L(찾는 중)과 05-E(서버 오류): 고른 조건은 위에 그대로 두고 아래 버튼만 바뀐다.
-  if (loading || (!result && error)) {
-    return (
-      <Screen navigation={navigation} header={false} scroll={false} contentStyle={styles.statusContent}
-        footer={<View style={styles.footer}>
-          {loading ? <ActionButton label="취소" variant="line" onPress={() => navigation.goBack()} /> : (
-            <>
-              <ActionButton label="다시 시도" Icon={RefreshCw} onPress={retry} />
-              <ActionButton label="조건 바꾸기" variant="text" onPress={() => navigation.goBack()} />
-            </>
-          )}
-        </View>}>
-        <RecommendationStatusHeader onClose={() => navigation.goBack()} />
-        <View style={styles.statusBody}>
-          <RecommendationSummary input={summaryRequest} compact />
-          {loading ? (
-            <>
-              <View style={styles.loadingRow} accessibilityLiveRegion="polite">
-                <ActivityIndicator size={28} color={tokens.green} />
-                <Text style={styles.loadingLabel}>조건에 맞는 카페를 고르고 있어요</Text>
-              </View>
-              {[136, 116, 97].map(width => (
-                <View key={width} style={styles.skeleton} accessible={false}>
-                  <View style={styles.skeletonIcon} />
-                  <View style={styles.skeletonLines}>
-                    <View style={[styles.skeletonTitle, { width }]} />
-                    <View style={styles.skeletonSubtitle} />
-                  </View>
-                  <View style={styles.skeletonPrice} />
-                </View>
-              ))}
-            </>
-          ) : (
-            <View style={styles.errorBody} accessibilityRole="alert">
-              <View style={styles.errorIcon}><CircleAlert size={32} color={tokens.sale} /></View>
-              <Text style={styles.errorTitle}>추천을 불러오지 못했어요</Text>
-              <Text style={styles.errorText}>잠시 뒤에 다시 시도해 주세요</Text>
-              <Text style={styles.detailError}>{error}</Text>
-            </View>
-          )}
-        </View>
-      </Screen>
-    );
-  }
+  // 결과·조회 중·오류에서 머리와 하단 탭은 같은 위치에 둔다.
   const conditions = [
     ...requestLabels(request),
     ...(displayedTravelMinutes > 0 ? [(request.travelMode === 'drive' ? '차로 ' : '도보 ') + displayedTravelMinutes + '분'] : []),
@@ -236,7 +207,8 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
   return (
     <Screen title="추천 결과" navigation={navigation} tab="recommend" contentStyle={styles.content}
       headerRight={
-        <Pressable accessibilityRole="button" accessibilityLabel="추천 다시 받기" hitSlop={12} onPress={retry} style={styles.headerAction}>
+        <Pressable accessibilityRole="button" accessibilityLabel="추천 다시 받기" hitSlop={12}
+          accessibilityState={{ busy: loading, disabled: loading }} disabled={loading} onPress={retry} style={styles.headerAction}>
           <RefreshCw size={20} color={tokens.ink} />
         </Pressable>
       }>
@@ -250,7 +222,22 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
           <Text style={styles.editText}>조건 바꾸기</Text>
         </Pressable>
       </View>
-      {error && <Notice>{error}</Notice>}
+      {loading && !result && (
+        <View style={styles.waiting}>
+          <CoffeeLoading label="조건에 맞는 카페를 고르고 있어요">
+            <ActionButton label="취소" variant="line" onPress={() => navigation.goBack()} />
+          </CoffeeLoading>
+        </View>
+      )}
+      {error && (result ? <Notice>{error}</Notice> : (
+        <View style={styles.errorBody} accessibilityRole="alert">
+          <View style={styles.errorIcon}><CircleAlert size={32} color={tokens.sale} /></View>
+          <Text style={styles.errorTitle}>추천을 불러오지 못했어요</Text>
+          <Text style={styles.errorText}>잠시 뒤에 다시 시도해 주세요</Text>
+          <Text style={styles.detailError}>{error}</Text>
+          <ActionButton label="다시 시도" Icon={RefreshCw} onPress={retry} style={styles.retry} />
+        </View>
+      ))}
       {result && !!result.items.length && (
         <>
           <Text style={styles.title}>조건에 맞는 카페 {result.items.length}곳</Text>
@@ -313,11 +300,11 @@ export default function RecommendationResultScreen({ navigation, route }: RootSt
           </View>
         </>
       )}
-      {empty && (
+      {empty && previousRoute !== 'Recommend' && previousRoute !== 'Recommendation' && (
         <>
           <RecommendationSummary input={summaryRequest} compact />
           {result?.mode === 'rules' && <Notice>{recommendationHeading('rules')}</Notice>}
-          <RecommendationEmptyDialog visible={previousRoute !== 'Recommend' && previousRoute !== 'Recommendation'}
+          <RecommendationEmptyDialog visible
             onClose={() => navigation.goBack()} />
         </>
       )}
@@ -329,8 +316,8 @@ const font = { fontFamily: tokens.font };
 const styles = StyleSheet.create({
   content: { gap: tokens.space.md, paddingTop: 0, paddingBottom: tokens.space.wide },
   headerAction: { width: 24, alignItems: 'center', justifyContent: 'center' },
-  statusContent: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },
-  statusBody: { flex: 1, paddingHorizontal: tokens.space.page, gap: tokens.space.md },
+  waiting: { gap: tokens.space.md, paddingVertical: 30 },
+  retry: { alignSelf: 'stretch', marginTop: tokens.space.page },
   conditionBlock: { gap: 6 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   condition: {
@@ -357,28 +344,11 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
   },
   title: { marginTop: tokens.space.sm, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55 },
-  loadingRow: { marginTop: tokens.space.md, alignItems: 'center', flexDirection: 'row', gap: 10 },
-  loadingLabel: { color: tokens.ink, fontWeight: '800', fontSize: 17, lineHeight: 24.65, letterSpacing: -0.18 },
-  skeleton: {
-    height: 76,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: tokens.white,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  skeletonIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: tokens.surfaceTint },
-  skeletonLines: { flex: 1, gap: 8 },
-  skeletonTitle: { height: 14, borderRadius: 7, backgroundColor: tokens.surfaceTint },
-  skeletonSubtitle: { width: 87, height: 12, borderRadius: 6, backgroundColor: tokens.surfaceTint },
-  skeletonPrice: { width: 56, height: 22, borderRadius: 10, backgroundColor: tokens.surfaceTint },
   errorBody: { marginTop: 60, alignItems: 'center' },
   errorIcon: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.errorBg },
   errorTitle: { marginTop: 16, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55, textAlign: 'center' },
   errorText: { marginTop: 8, color: tokens.textSecondary, fontSize: 15, lineHeight: 22.5, letterSpacing: -0.18, textAlign: 'center' },
   detailError: { marginTop: 8, color: tokens.muted, fontSize: 13, lineHeight: 18.85, textAlign: 'center' },
-  footer: { gap: 7, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md },
   card: { padding: 16, gap: 14, borderRadius: tokens.radius.card, backgroundColor: tokens.surface },
   leadCard: {
     padding: 18,

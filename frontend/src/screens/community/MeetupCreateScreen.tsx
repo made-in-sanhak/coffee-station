@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
 import type { Cafe, Meetup } from '../../app/domain';

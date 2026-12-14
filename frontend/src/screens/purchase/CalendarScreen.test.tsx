@@ -8,6 +8,7 @@ import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { env } from '../../utils/env';
 import CalendarScreen from './CalendarScreen';
+import { useMockCaffeine } from '../../api/mocks/caffeine';
 
 const mockUseResource = jest.fn();
 jest.mock('../../app/api', () => ({
@@ -118,7 +119,7 @@ test('opening after a receipt save loads the purchase month and selects its Kore
         />,
       );
     });
-    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-10' }, true);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-10' }, true, 60_000);
     expect(JSON.stringify(tree.toJSON())).toContain(record.cafeName);
   } finally {
     await act(() => tree.unmount());
@@ -198,7 +199,7 @@ test.each(['local', 'server'])(
     expect(statValues(tree)).toEqual({
       '이번 달 지출': '4,000원',
       구매: '2잔',
-      리뷰: '—',
+      '누적 리뷰': '—',
       '한 잔 평균': '2,000원',
     });
     expect(rendered).not.toMatch(/누적 주유|방문 카페|아낀 금액/);
@@ -232,7 +233,7 @@ function statValues(tree: Renderer.ReactTestRenderer) {
   const labels = [
     ['이번 달 지출', 'spend'],
     ['구매', 'cups'],
-    ['리뷰', 'reviews'],
+    ['누적 리뷰', 'reviews'],
     ['한 잔 평균', 'average'],
   ];
   return Object.fromEntries(
@@ -294,7 +295,8 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
     const rendered = JSON.stringify(tree.toJSON());
     expect(rendered).toContain('사용 가능 쿠폰 ');
     expect(rendered).toContain('영수증 한 장 더 인증하면 1장 더 받아요');
-    expect(statValues(tree)['리뷰']).toBe('7개');
+    expect(rendered).toContain('누적 리뷰');
+    expect(statValues(tree)['누적 리뷰']).toBe('7개');
     expect(statValues(tree)['한 잔 평균']).toBe('—');
     const shortcut = tree.root.findAll(
       node =>
@@ -314,6 +316,58 @@ test('coupon shortcut and floating receipt button lead to coupons and receipt re
   } finally {
     env.useMockApi = originalMockMode;
     await act(() => tree?.unmount());
+  }
+});
+
+test('월 구매 조회 전과 실패 중에는 0원으로 단정하지 않고 재시도 후 선택 월 합계를 보여 준다', async () => {
+  jest.useFakeTimers().setSystemTime(new Date('2026-12-14T01:00:00Z'));
+  const previous = useSessionStore.getState();
+  useSessionStore.setState({
+    user: { id: 'report-user', nickname: '테스트', role: 'USER', profileImageUrl: null },
+  });
+  const retry = jest.fn();
+  let response: { loading?: boolean; error?: string; data?: Purchase[] } = { loading: true };
+  mockUseResource.mockImplementation((path: string) => path === '/api/purchases'
+    ? { ...response, reload: retry }
+    : { data: path === '/api/coupons' ? [] : { reviewCount: 5 } });
+  const navigation = { navigate: jest.fn() } as never;
+  const route = { params: { purchaseDate: '2026-11-13' } } as never;
+  const calendar = () => <CalendarScreen navigation={navigation} route={route} />;
+  let tree!: Renderer.ReactTestRenderer;
+  const text = () => JSON.stringify(tree.toJSON());
+  try {
+    await act(() => { tree = Renderer.create(calendar()); });
+    expect(text()).toContain('구매 기록을 불러오는 중');
+    expect(text()).not.toMatch(/calendar-summary-spend|이날의 구매 기록이 없어요|구매 0건/);
+
+    response = { error: '구매 조회 실패' };
+    await act(() => tree.update(calendar()));
+    expect(text()).toContain('구매 조회 실패');
+    expect(text()).not.toMatch(/calendar-summary-spend|이날의 구매 기록이 없어요|구매 0건/);
+    const buttons = tree.root.findAll(node => node.props.label === '서버 기록 다시 불러오기');
+    expect(buttons).toHaveLength(1);
+    await act(() => buttons[0].props.onPress());
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    response = { data: [] };
+    await act(() => tree.update(calendar()));
+    expect(text()).toContain('11월 지출 0원');
+    expect(text()).toContain('누적 리뷰');
+    expect(text()).toContain('이날의 구매 기록이 없어요.');
+
+    response = { error: '재조회 실패', data: [{
+      id: 'last-server-record', cafeName: '원두 카페', menuName: '카페라떼',
+      purchasedAt: '2026-11-13T00:01:00Z', quantity: 1, unitPrice: 2500,
+      total: 2500, source: 'manual', verified: false, caffeineMg: null,
+    }] };
+    await act(() => tree.update(calendar()));
+    expect(text()).toContain('원두 카페');
+    expect(text()).toContain('확인된 기록만 표시');
+    expect(text()).not.toContain('calendar-summary-spend');
+  } finally {
+    await act(() => tree?.unmount());
+    useSessionStore.setState(previous);
+    jest.useRealTimers();
   }
 });
 
@@ -351,6 +405,8 @@ test('cached server purchases from the personal store cannot leak into an anonym
     );
   });
   expect(JSON.stringify(tree.toJSON())).not.toContain('다른 계정 카페');
+  expect(JSON.stringify(tree.toJSON())).not.toContain('쿠폰 0장 사용 가능');
+  expect(JSON.stringify(tree.toJSON())).toContain('로그인하면 영수증 인증');
   expect(statValues(tree)['이번 달 지출']).toBe('0원');
   await act(() => tree.unmount());
 });
@@ -439,6 +495,16 @@ test('caffeine day cells keep their number after the selection moves to another 
       tree!.root
         .findAllByProps({ testID: `calendar-day-${day}` })
         .find(node => typeof node.props.onPress === 'function')!;
+    // 같은 날의 상세 시연과 같은 병커피 150mg, 라떼 75mg, 미확인 1건을 쓴다.
+    const sample = useMockCaffeine.getState();
+    try {
+      const current = () => cell(20).findAllByType(Text).map(text => textOf(text.props.children));
+      expect(current()).toEqual(['20', '225']);
+      await act(() => useMockCaffeine.getState().remove('sample-bottle-2026-12-20'));
+      expect(current()).toEqual(['20', '75']);
+    } finally {
+      await act(() => useMockCaffeine.setState(sample));
+    }
     // 선택 테두리가 칸마다 생겼다 사라집니다. 안드로이드는 이때 overflow:'hidden' 칸의 글자를 모두 잘라 버렸습니다.
     for (const day of [2, 3, 2, 9, 1]) {
       await act(() => cell(day).props.onPress());
@@ -500,10 +566,12 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     ],
   };
   let failMonthly = false;
+  let cached = true;
+  let loadingMonthly = true;
   const reload = jest.fn();
   mockUseResource.mockReset().mockImplementation((path: string, _query: unknown, enabled: boolean) =>
     path === '/api/caffeine/monthly' && enabled
-      ? (failMonthly ? { data: undefined, error: '서비스 서버에 연결할 수 없습니다.', reload } : { data: monthly, error: null, reload })
+      ? loadingMonthly ? { loading: true, reload } : (failMonthly ? { data: cached ? monthly : undefined, error: '서비스 서버에 연결할 수 없습니다.', reload } : { data: monthly, error: null, reload })
       : { data: undefined, error: null, reload });
   const navigate = jest.fn();
   let tree: Renderer.ReactTestRenderer | undefined;
@@ -515,8 +583,16 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     await act(() => {
       tree = Renderer.create(<CalendarScreen navigation={{ navigate } as never} route={{} as never} />);
     });
+    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, false, 60_000);
     await act(() => pressable(props => props.accessibilityLabel === '카페인').props.onPress());
-    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, true);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/caffeine/monthly', { month: '2026-12' }, true, 60_000);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/purchases', { month: '2026-12' }, false, 60_000);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/users/me/statistics', undefined, false, 60_000);
+    expect(mockUseResource).toHaveBeenCalledWith('/api/coupons', undefined, false, 60_000);
+    expect(cell(2).props.accessibilityLabel).toContain('불러오는 중');
+    expect(texts().join('')).not.toContain('0mg');
+    loadingMonthly = false;
+    await act(() => cell(2).props.onPress());
     expect(texts()).toEqual(expect.arrayContaining(['2일 기록 · 하루 평균', '210', '오후 3시', '내 기준 300mg을 넘은 날이 1일 있었어요']));
     expect(cell(2).findAllByType(Text).map(text => textOf(text.props.children))).toEqual(['2', '420']);
     // 함량을 모르는 기록만 있는 날은 숫자를 칠하지 않습니다.
@@ -524,14 +600,27 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     await act(() => cell(2).props.onPress());
     expect(texts()).toEqual(expect.arrayContaining(['2잔 · 420mg', '아메리카노', '185.8mg', '234.2mg']));
     await act(() => cell(3).props.onPress());
-    expect(texts()).toEqual(expect.arrayContaining(['1잔 · 0mg · 미확인 1건', '편의점 커피', '미확인']));
+    expect(texts()).toEqual(expect.arrayContaining(['1잔 · 함량 미확인', '편의점 커피', '미확인']));
     await act(() => pressable(props => props.accessibilityLabel === '12월 카페인 리포트 보기').props.onPress());
     expect(navigate).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'report', month: '2026-12' });
+    // 같은 달 재조회가 실패하면 이전 응답의 평균과 날짜별 수치는 최신값이 아니다.
     failMonthly = true;
+    await act(() => cell(2).props.onPress());
+    expect(texts()).toContain('서비스 서버에 연결할 수 없습니다.');
+    expect(texts()).not.toContain('210');
+    expect(texts()).not.toContain('2잔 · 420mg');
+    expect(tree!.root.findAllByProps({ testID: 'calendar-day-2' })).toHaveLength(0);
+    await act(() => pressable(props => textOf(props.children) === '다시 불러오기' || props.accessibilityLabel === '다시 불러오기').props.onPress());
+    expect(reload).toHaveBeenCalledTimes(1);
+    failMonthly = false;
+    await act(() => pressable(props => props.accessibilityLabel === '구매').props.onPress());
+    await act(() => pressable(props => props.accessibilityLabel === '카페인').props.onPress());
+    expect(texts()).toContain('210');
+    expect(texts()).not.toContain('서비스 서버에 연결할 수 없습니다.');
+    failMonthly = true;
+    cached = false;
     await act(() => pressable(props => props.testID === 'calendar-next-month').props.onPress());
     expect(texts()).toContain('서비스 서버에 연결할 수 없습니다.');
-    await act(() => pressable(props => textOf(props.children) === '다시 불러오기' || props.accessibilityLabel === '다시 불러오기').props.onPress());
-    expect(reload).toHaveBeenCalled();
   } finally {
     env.useMockApi = originalMockMode;
     jest.useRealTimers();

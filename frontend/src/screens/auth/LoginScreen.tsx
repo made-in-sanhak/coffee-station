@@ -1,5 +1,6 @@
 import React from 'react';
-import { Alert, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Coffee, MapPin, MessageCircle, Receipt, Sparkles } from 'lucide-react-native';
 import { Board, BoardDigits, tokens } from '../../app/ui';
@@ -40,7 +41,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
             <Text style={s.priceTag}>최저</Text>
           </View>
           <BoardDigits value={1800} />
-          <View style={[s.row, s.between]}>
+          <View style={[s.row, s.between, s.boardFooter]}>
             <Text style={s.boardCaption}>컴포즈커피 · 260m</Text>
             <Text style={s.boardCaption}>
               평균 <Text style={s.boardNumber}>2,720</Text>원 · 최고 <Text style={s.boardNumber}>4,700</Text>원
@@ -61,7 +62,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
       </ScrollView>
       <View style={s.footer}>
         <Pressable accessibilityRole="button" onPress={handleKakaoLogin}
-          style={({ pressed }) => [s.kakao, pressed && s.pressed]}>
+          style={s.kakao}>
           <MessageCircle size={22} color={tokens.kakaoInk} />
           <Text style={s.kakaoLabel}>카카오로 시작하기</Text>
         </Pressable>
@@ -70,14 +71,14 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
             onPress={() => navigation.navigate('OwnerLogin')} hitSlop={8}>
             <Text style={s.ownerLogin}>점주이신가요? <Text style={s.ownerLink}>점주 계정으로 로그인</Text></Text>
           </Pressable>
-          {__DEV__ && (
+          {__DEV__ && env.showDevSettings && (
             <Pressable accessibilityRole="button" accessibilityLabel="개발용 설정"
               onPress={() => navigation.navigate('Settings')} hitSlop={8}>
               <Text style={[s.ownerLogin, s.ownerLink]}>개발용 설정</Text>
             </Pressable>
           )}
           <Text style={s.legal}>
-            시작하면 서비스 이용약관, 개인정보 처리방침, 위치기반서비스 이용약관에 동의하게 돼요
+            {'시작하면 서비스 이용약관, 개인정보 처리방침,\n위치기반서비스 이용약관에 동의하게 돼요'}
           </Text>
         </View>
       </View>
@@ -96,6 +97,7 @@ const s = StyleSheet.create({
   headline: { fontFamily: tokens.fontExtrabold, color: tokens.white, fontSize: 32, lineHeight: 41, letterSpacing: -0.96, marginTop: 28 },
   subtitle: { fontFamily: tokens.font, color: tokens.onDarkBody, fontSize: 15, lineHeight: 23, letterSpacing: -0.18, marginTop: space.compact },
   priceBoard: { marginTop: space.wide, backgroundColor: tokens.boardDark },
+  boardFooter: { flexWrap: 'wrap', rowGap: 0 },
   boardHead: { marginBottom: 2 },
   boardCaption: { fontFamily: tokens.font, color: tokens.onDarkMuted, fontSize: 13, lineHeight: 19, letterSpacing: -0.18, flexShrink: 1 },
   boardTitle: { fontFamily: tokens.fontSemibold },
@@ -110,7 +112,6 @@ const s = StyleSheet.create({
   footerLinks: { gap: space.sm },
   kakao: { minHeight: tokens.size.action, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control, backgroundColor: tokens.kakao },
   kakaoLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.34, color: tokens.kakaoInk },
-  pressed: { opacity: 0.8 },
   ownerLogin: { fontFamily: tokens.font, fontSize: 14, lineHeight: 20, letterSpacing: -0.18, color: tokens.onDarkStrong, textAlign: 'center' },
   ownerLink: { fontFamily: tokens.font, fontWeight: '700', color: tokens.white, textDecorationLine: 'underline' },
   legal: { fontFamily: tokens.font, fontSize: 11, lineHeight: 16, letterSpacing: -0.18, color: tokens.onDarkFaint, textAlign: 'center' },

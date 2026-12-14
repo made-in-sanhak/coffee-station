@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
-import { mockRewardsCoupons, mockVerifiedProgress } from '../../api/mocks/rewards';
+import { mockRewardsCoupons } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
 import type { Cafe, Coupon } from '../../app/domain';
 import { Board, BoardDigits, Screen, V2StoreLogo, formatMoney, tokens } from '../../app/ui';
@@ -11,7 +12,9 @@ import { useSessionStore } from '../../store/sessionStore';
 import TimeDealPromotion from '../events/TimeDealPromotion';
 import { distanceLabel, homePriceBoard } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
-import { couponStatus, RECEIPT_COUPON_VALUE, receiptCouponProgress, type ReceiptRewardStatistics } from '../purchase/purchaseMath';
+import { couponStatus, RECEIPT_COUPON_VALUE, RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
+import { useCouponClock } from '../coupon/useCouponClock';
+import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 
 const { space, radius } = tokens;
@@ -26,19 +29,23 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const catalog = useResource<Cafe[]>('/api/cafes', {
     ...center, radius: 1000, menu: MENU, temperature: 'ICE', sort: 'price',
   });
-  const statistics = useResource<ReceiptRewardStatistics>('/api/users/me/statistics', undefined, isServiceUser);
-  const comparable = homePriceBoard(catalog.data ?? [], MENU);
+  const { progress } = useReceiptStatistics({ enabled: isServiceUser, preview });
+  const comparable = homePriceBoard(catalog.error || catalog.loading ? [] : catalog.data ?? [], MENU);
   const best = comparable[0];
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
   const liveCoupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser && !preview);
-  const couponList = preview ? mockRewardsCoupons() : liveCoupons.data;
-  const available = couponList?.filter(coupon => couponStatus(coupon) === 'available').length;
+  const couponList = preview
+    ? mockRewardsCoupons()
+    : isServiceUser && !liveCoupons.error && !liveCoupons.loading
+    ? liveCoupons.data
+    : undefined;
+  const couponTime = useCouponClock(couponList);
+  const available = couponList?.filter(coupon => couponStatus(coupon, couponTime) === 'available').length;
   const receiptCouponValue = preview
     ? couponList?.find(coupon => coupon.id === 'mock-coupon-receipt' && coupon.type === 'FIXED')?.value
     : isServiceUser ? RECEIPT_COUPON_VALUE : undefined;
-  const progress = preview ? mockVerifiedProgress : receiptCouponProgress(statistics.data);
   const showMap = () => navigation.navigate('Map');
   const search = () => navigation.navigate('PlaceSearch');
   const showCoupons = () => navigation.navigate('Coupons');
@@ -110,6 +117,12 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
               ))}
             </View>
           </>
+        ) : catalog.error ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="주변 가격 다시 불러오기"
+            onPress={catalog.reload} style={s.priceRetry}>
+            <Text accessibilityLiveRegion="polite" style={s.priceError}>주변 가격을 불러오지 못했어요</Text>
+            <Text style={s.boardLink}>다시 불러오기</Text>
+          </Pressable>
         ) : (
           <Text accessibilityLiveRegion="polite" style={s.boardEmpty}>
             {catalog.loading ? '주변 가격을 불러오고 있어요' : '주변에 비교할 가격이 아직 없어요'}
@@ -126,9 +139,9 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
       </View>
       <Pressable accessibilityRole="button" onPress={receipt} style={s.stamps}>
         <View style={s.grow}>
-          <Text style={s.stampTitle}>{progress === 2 ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
+          <Text style={s.stampTitle}>{progress === RECEIPTS_PER_COUPON - 1 ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
           <Text style={s.stampCaption}>
-            {progress == null ? '영수증 찍기' : `벌써 ${progress}장 모았어요`}
+            {progress == null ? '영수증 찍기' : progress === 0 ? `${RECEIPTS_PER_COUPON}장 인증하면 쿠폰 발급` : `벌써 ${progress}장 모았어요`}
             {progress != null && receiptCouponValue ? ` · ${formatMoney(receiptCouponValue)} 할인` : ''}
           </Text>
         </View>
@@ -197,6 +210,8 @@ const s = StyleSheet.create({
   boardMeta: { fontFamily: tokens.fontSemibold, color: tokens.onDarkMuted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, flexShrink: 1 },
   boardLinkRow: { flexDirection: 'row', alignItems: 'center' },
   boardLink: { fontFamily: tokens.font, fontWeight: '700', fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.deal },
+  priceRetry: { paddingVertical: space.wide, gap: space.sm },
+  priceError: { fontFamily: tokens.font, color: tokens.white, fontSize: 16 },
   boardEmpty: { marginVertical: space.wide, fontFamily: tokens.font, color: tokens.white, fontSize: 16 },
   bestRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   best: { flex: 1, alignItems: 'flex-end', marginLeft: space.sm },

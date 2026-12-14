@@ -2,6 +2,7 @@ import {
   KAKAO_MAP_JS_KEY,
   KAKAO_REDIRECT_URI,
   KAKAO_REST_API_KEY,
+  SHOW_DEV_SETTINGS,
   USE_MOCK_API,
 } from '@env';
 
@@ -11,7 +12,7 @@ export const env = {
   kakaoRedirectUri:
     KAKAO_REDIRECT_URI || 'http://localhost:8080/auth/kakao/callback',
   kakaoMapJsKey: KAKAO_MAP_JS_KEY ?? '',
-  // 백엔드 API 가 나오기 전까지는 가짜 데이터로 동작합니다.
-  // 실제 서버에 붙일 때 .env 에 USE_MOCK_API=false 를 넣으세요.
+  // 서버 주소를 직접 바꿔야 하는 로컬 개발 빌드에서만 명시적으로 켭니다.
+  showDevSettings: __DEV__ && SHOW_DEV_SETTINGS === 'true',
   useMockApi: __DEV__ && USE_MOCK_API !== 'false',
 };

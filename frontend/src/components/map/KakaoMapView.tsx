@@ -1,20 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../common/Pressable';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import type { Coordinate } from '../../types/store';
 import { useKakaoSettingsStore } from '../../store/kakaoSettingsStore';
 import { colors } from '../../utils/theme';
-import { tokens } from '../../app/ui';
 import { buildKakaoMapHtml } from './kakaoMapHtml';
 import { KAKAO_MAP_BASE_URL, KAKAO_MAP_LOAD_TIMEOUT_MS } from './mapConfig';
-import ExploreIcon from './ExploreIcon';
-import type { MapCommand } from '../../screens/map/exploreSession';
+import type { MapCommand, MapPin } from '../../screens/map/exploreSession';
 
 export interface MapMarker extends Coordinate {
   id: number | string;
@@ -73,17 +72,17 @@ function readPlace(value: unknown): KakaoPlace | null {
 type MapFailure = 'sdk-load' | 'sdk-timeout' | 'map-create' | 'network';
 
 const failureMessages: Record<MapFailure, string> = {
-  'sdk-load': '지도 서비스에 연결하지 못했습니다. 다시 시도해 주세요.',
-  'sdk-timeout':
-    '지도 응답 시간이 초과되었습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.',
-  'map-create': '지도를 표시하는 중 오류가 발생했습니다. 다시 시도해 주세요.',
-  network:
-    '지도 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.',
+  'sdk-load': '지도 서비스에 연결하지 못했습니다',
+  'sdk-timeout': '지도 응답 시간이 초과되었습니다',
+  'map-create': '지도를 표시하지 못했습니다',
+  network: '인터넷 연결을 확인해 주세요',
 };
 
 interface Props {
   initialCenter: Coordinate;
   focused?: boolean;
+  showListHint?: boolean;
+  noticeInsets?: { top: number; bottom: number };
   markers: MapMarker[];
   selectedId: number | string | null;
   onMarkerPress: (id: number | string) => void;
@@ -91,10 +90,11 @@ interface Props {
   // 지도 이동·확대가 끝났을 때의 중심 좌표
   onCenterChange: (center: Coordinate) => void;
   command?: MapCommand | null;
+  pin?: MapPin | null;
   browseNearby?: boolean;
   onPlaces?: (places: KakaoPlace[]) => void;
-  onSearchResult?: (place: KakaoPlace) => void;
-  onSearchError?: (message: string) => void;
+  onSearchResult?: (place: KakaoPlace, commandId: number) => void;
+  onSearchError?: (message: string, commandId: number) => void;
   onPlacesError?: (message: string) => void;
 }
 
@@ -114,6 +114,8 @@ export default function KakaoMapView(props: Props) {
 function MapDocument({
   initialCenter,
   focused = true,
+  noticeInsets,
+  showListHint = false,
   markers,
   selectedId,
   onMarkerPress,
@@ -122,6 +124,7 @@ function MapDocument({
   appKey,
   onRetry,
   command,
+  pin,
   browseNearby,
   onPlaces,
   onSearchResult,
@@ -133,18 +136,11 @@ function MapDocument({
     'loading',
   );
   const statusRef = useRef(status);
+  const [started, setStarted] = useState(focused);
+  useEffect(() => {
+    if (focused) setStarted(true);
+  }, [focused]);
   const [failure, setFailure] = useState<MapFailure>('sdk-load');
-  const [placePin, setPlacePin] = useState<{
-    x: number;
-    y: number;
-    name: string;
-  } | null>(null);
-  const [pinWidth, setPinWidth] = useState(80);
-  const [locationPoint, setLocationPoint] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-
   const fail = (reason: MapFailure) => {
     if (statusRef.current === 'error') return;
     statusRef.current = 'error';
@@ -175,13 +171,14 @@ function MapDocument({
     return () => clearTimeout(timeout);
   }, [appKey, focused, status]);
 
+  const markerData = useMemo(() => JSON.stringify(markers), [markers]);
   useEffect(() => {
     if (status === 'ready') {
       webViewRef.current?.injectJavaScript(
-        `window.coffeeMap.setMarkers(${JSON.stringify(markers)}); true;`,
+        `window.coffeeMap.setMarkers(${markerData}); true;`,
       );
     }
-  }, [status, markers]);
+  }, [status, markerData]);
 
   useEffect(() => {
     if (status === 'ready') {
@@ -198,14 +195,20 @@ function MapDocument({
       );
   }, [status, browseNearby]);
 
+  // 화면 좌표를 매 프레임 주고받지 않고 지도 SDK가 위경도에 고정된 핀을 직접 이동한다.
+  useEffect(() => {
+    if (status !== 'ready') return;
+    webViewRef.current?.injectJavaScript(
+      `window.coffeeMap.setPin(${JSON.stringify(pin ?? null)}); true;`,
+    );
+  }, [status, pin]);
+
   useEffect(() => {
     if (status !== 'ready' || !command) return;
     const script =
       command.type === 'search'
-        ? `window.coffeeMap.search(${JSON.stringify(command.query)}); true;`
-        : `window.coffeeMap.setCenter(${JSON.stringify(command.coordinate)}, ${
-            command.currentLocation === true
-          }); true;`;
+        ? `window.coffeeMap.search(${JSON.stringify(command.query)}, ${command.id}); true;`
+        : `window.coffeeMap.setCenter(${JSON.stringify(command.coordinate)}); true;`;
     webViewRef.current?.injectJavaScript(script);
   }, [status, command]);
 
@@ -271,51 +274,36 @@ function MapDocument({
         break;
       case 'placeSearch': {
         const place = readPlace(message.place);
-        if (statusRef.current === 'ready' && place) onSearchResult?.(place);
+        if (statusRef.current === 'ready' && place && typeof message.commandId === 'number') {
+          onSearchResult?.(place, message.commandId);
+        }
         break;
       }
       case 'searchError':
-        if (typeof message.message === 'string')
-          onSearchError?.(message.message);
+        if (statusRef.current === 'ready' && typeof message.message === 'string' && typeof message.commandId === 'number') {
+          onSearchError?.(message.message, message.commandId);
+        }
         break;
       case 'placesError':
         if (typeof message.message === 'string')
           onPlacesError?.(message.message);
         break;
-      case 'placePin':
-        if (message.clear === true) setPlacePin(null);
-        else if (
-          typeof message.name === 'string' &&
-          typeof message.x === 'number' &&
-          typeof message.y === 'number' &&
-          Number.isFinite(message.x) &&
-          Number.isFinite(message.y)
-        )
-          setPlacePin({ x: message.x, y: message.y, name: message.name });
-        break;
-      case 'currentLocation':
-        if (
-          typeof message.x === 'number' &&
-          typeof message.y === 'number' &&
-          Number.isFinite(message.x) &&
-          Number.isFinite(message.y)
-        )
-          setLocationPoint({ x: message.x, y: message.y });
-        break;
     }
   };
 
   // 점주 센터 아래에 미리 열린 지도는 화면에 보일 때 WebView를 시작합니다.
-  if (!focused && status === 'loading') return <View style={styles.map} />;
+  if (!focused && !started) return <View style={styles.map} />;
 
   if (!appKey || status === 'error') {
     return (
-      <View style={styles.fallback} accessibilityLiveRegion="polite">
-        <Text style={styles.fallbackTitle}>지도를 불러오지 못했습니다</Text>
-        <Text style={styles.fallbackText}>
-          {appKey
-            ? failureMessages[failure]
-            : '지도 서비스가 준비되지 않았습니다. 카페 이름으로 검색할 수 있습니다.'}
+      <ScrollView
+        testID="map-fallback"
+        style={[styles.fallbackViewport, noticeInsets]}
+        contentContainerStyle={styles.fallback}
+        accessibilityLiveRegion="polite"
+      >
+        <Text style={styles.fallbackTitle}>
+          {appKey ? failureMessages[failure] : '지도를 불러오지 못했습니다'}
         </Text>
         {appKey ? (
           <Pressable
@@ -327,8 +315,10 @@ function MapDocument({
           >
             <Text style={styles.retryLabel}>다시 시도</Text>
           </Pressable>
-        ) : null}
-      </View>
+        ) : (
+          showListHint && <Text style={styles.fallbackText}>아래 매장 목록을 확인해 주세요.</Text>
+        )}
+      </ScrollView>
     );
   }
 
@@ -346,37 +336,10 @@ function MapDocument({
         mixedContentMode="never"
         overScrollMode="never"
       />
-      {status === 'ready' && locationPoint ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.currentLocation,
-            { left: locationPoint.x - 11, top: locationPoint.y - 11 },
-          ]}
-        />
-      ) : null}
-      {status === 'ready' && placePin ? (
-        <View
-          pointerEvents="none"
-          onLayout={event => setPinWidth(event.nativeEvent.layout.width)}
-          style={[
-            styles.placePin,
-            { left: placePin.x - pinWidth / 2, top: placePin.y - 37 },
-          ]}
-        >
-          <View style={styles.pinBubble}>
-            <ExploreIcon name="placePin" />
-            <Text numberOfLines={1} style={styles.pinLabel}>
-              {placePin.name}
-            </Text>
-          </View>
-          <ExploreIcon name="pinDot" />
-        </View>
-      ) : null}
       {status === 'loading' ? (
         <View
           testID="map-loading"
-          style={styles.loading}
+          style={[styles.loading, noticeInsets]}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
         >
@@ -394,14 +357,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     overflow: 'hidden',
   },
-  fallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
+  fallbackViewport: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     backgroundColor: colors.background,
   },
+  fallback: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 2,
+  },
   fallbackTitle: {
+    textAlign: 'center',
     fontSize: 16,
     fontWeight: '700',
     color: colors.text,
@@ -424,46 +396,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   retry: {
-    marginTop: 20,
     paddingHorizontal: 22,
-    paddingVertical: 12,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   retryLabel: { color: colors.primary, fontSize: 15, fontWeight: '600' },
-  // 현재 위치(02): 파란 점에 흰 테두리 3
-  currentLocation: {
-    position: 'absolute',
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 3,
-    borderColor: tokens.white,
-    backgroundColor: tokens.explore.myLocation,
-    elevation: 3,
-    shadowColor: tokens.ink,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-  },
-  placePin: {
-    position: 'absolute',
-    alignItems: 'center',
-    gap: 2,
-    maxWidth: 200,
-  },
-  pinBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: tokens.sale,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-  },
-  pinLabel: {
-    color: tokens.white,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
-    maxWidth: 150,
-  },
 });

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -9,6 +8,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import Svg, { Line, Path } from 'react-native-svg';
 import { Check, Timer, X } from 'lucide-react-native';
 import { tokens } from '../../app/ui';
@@ -139,14 +139,14 @@ export function OrderButton({
       accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         tone === 'kakao' && styles.kakao,
         tone === 'green' && styles.green,
         tone === 'ink' && styles.ink,
         tone === 'outline' && styles.outline,
         tone === 'quiet' && styles.quiet,
-        (disabled || loading || pressed) && styles.dim,
+        (disabled || loading) && styles.dim,
         style,
       ]}
     >

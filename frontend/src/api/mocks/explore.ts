@@ -72,7 +72,7 @@ export function mockExploreResponse(path: string): { data: unknown } | undefined
     const date = koreanLocalDateTime().slice(0, 10);
     const summary = summarizeCaffeineSample(date, [
       ...sampleCaffeineItems(date),
-      ...useMockCaffeine.getState().items.filter(item => item.consumedAt.startsWith(date)),
+      ...useMockCaffeine.getState().items.filter(item => koreanLocalDateTime(Date.parse(item.consumedAt)).startsWith(date)),
     ]);
     const projected = menu?.caffeineMg == null ? null : summary.knownCaffeineMg + menu.caffeineMg;
     const data: CaffeineAssessment = {

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable as NativePressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronDown, Flame, SlidersHorizontal, Snowflake } from 'lucide-react-native';
 import type { ComparisonItem } from '../../app/domain';
@@ -132,7 +133,9 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
           <View style={styles.criteria}>
             <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{temperatureLabel(temperature)}</Text></View>
             <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeChoiceLabel(size)}</Text></View>
-            <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
+            {(!result.error && !result.loading || items.length > 0 || unknown.length > 0) && (
+              <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
+            )}
           </View>
         </View>
         <Pressable testID="compare-menu" accessibilityRole="button" accessibilityLabel="조건 변경"
@@ -171,8 +174,8 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
             meta={[distanceLabel(cafe.distance), walkLabel(cafe.distance)].filter(Boolean).join(' · ')}
             accessibilityLabel={cafe.name + ' 가격 미등록 상세'} onPress={() => openCafe(cafe.id, false)} />
         ))}
-        {!items.length && !unknown.length && (
-          <Empty message={result.loading ? '메뉴 가격을 불러오는 중입니다.' : '아직 비교할 메뉴 가격이 없습니다.'} onRetry={result.reload} />
+        {!items.length && !unknown.length && !result.error && (
+          <Empty message={result.loading ? '메뉴 가격을 불러오는 중입니다.' : '아직 비교할 메뉴 가격이 없습니다.'} onRetry={result.loading ? undefined : result.reload} />
         )}
       </View>
       {result.error ? (
@@ -183,7 +186,7 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
         </View>
       ) : null}
       <Modal visible={chooser !== null} transparent animationType="slide" onRequestClose={closeChooser}>
-        <Pressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
+        <NativePressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
         <View style={styles.sheet} accessibilityViewIsModal>
           <View style={styles.grab} />
           <Text style={[fonts.p800, styles.sheetTitle]}>{chooser === 'menu' ? '비교 조건' : '매장별 가격 정렬'}</Text>

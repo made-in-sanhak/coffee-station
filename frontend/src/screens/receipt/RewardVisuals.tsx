@@ -1,5 +1,7 @@
 import { tokens } from '../../app/ui';
+import { sampleReceiptTime } from '../../api/mocks/rewards';
 import React, { useState } from 'react';
+import { ReceiptText } from 'lucide-react-native';
 import {
   Image,
   StyleSheet,
@@ -31,7 +33,7 @@ function ReceiptPaper() {
           source={require('../../assets/figma/rewards/0ded3.png')}
           style={s.paperLine}
         />
-        <Text style={s.tiny}>2026-10-13 08:42:17 POS 01</Text>
+        <Text style={s.tiny}>{sampleReceiptTime()} POS 01</Text>
         <Image
           source={require('../../assets/figma/rewards/0ded3.png')}
           style={s.paperLine}
@@ -131,7 +133,7 @@ function CameraReceiptPaper() {
         서울 중구 세종대로 110{'\n'}사업자 123-45-67890 TEL 02-123-4567
       </Text>
       <View style={[p.row, p.meta]}>
-        <Text style={p.muted}>2026-10-13 08:42:17</Text>
+        <Text style={p.muted}>{sampleReceiptTime()}</Text>
         <Text style={p.muted}>POS 01</Text>
       </View>
       <DashedLine color={tokens.reward.paperRule} style={p.rule} />
@@ -162,7 +164,14 @@ function CameraReceiptPaper() {
 }
 
 // 08 인식 결과 확인 왼쪽 위 원본 영수증(74x96).
-export function ReceiptThumbnail({ imageUri }: { imageUri?: string }) {
+export function ReceiptThumbnail({ imageUri, sample }: { imageUri?: string; sample?: boolean }) {
+  if (!imageUri && !sample) {
+    return (
+      <View style={[s.thumbnail, s.noPhoto]}>
+        <ReceiptText color={tokens.green} size={32} />
+      </View>
+    );
+  }
   return (
     <View style={s.thumbnail}>
       {imageUri ? (
@@ -381,6 +390,7 @@ const s = StyleSheet.create({
     backgroundColor: tokens.reward.camera,
     overflow: 'hidden',
   },
+  noPhoto: { backgroundColor: tokens.greenLight, alignItems: 'center', justifyContent: 'center' },
   // 234 폭 예시 영수증을 72 폭으로 줄여 왼쪽 4, 위 6 에 둡니다.
   thumbnailPaper: {
     position: 'absolute',

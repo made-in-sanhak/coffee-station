@@ -8,8 +8,8 @@ This is a new [**React Native**](https://reactnative.dev) project, bootstrapped 
 2. Android Studio의 Device Manager에서 에뮬레이터를 시작합니다.
 3. `frontend` 폴더에서 `npm start`를 실행한 뒤, 다른 터미널에서 `npm run android`를 실행합니다.
    USB 휴대폰은 분리하여 에뮬레이터만 연결된 상태로 실행합니다.
-4. 앱 설정의 서버 주소를 비워 기본값을 사용하거나 `http://10.0.2.2:8080`을 저장합니다.
-   이전 USB 테스트에서 저장한 `http://127.0.0.1:8080`은 에뮬레이터용 주소로 변경해야 합니다.
+4. 에뮬레이터 기본 서버 주소는 `http://10.0.2.2:8080`입니다.
+   이전 USB 테스트에서 `http://127.0.0.1:8080`을 저장했다면 아래 방법으로 개발용 설정을 열고 서버 주소를 비운 뒤 저장합니다.
 5. 에뮬레이터 브라우저에서 `http://10.0.2.2:8080/health`를 열어 `db: ok`를 확인합니다.
 6. 지도에서 행신역을 검색하면 해당 지역에 적재한 매장·가격 데이터를 조회할 수 있습니다.
 
@@ -23,6 +23,11 @@ This is a new [**React Native**](https://reactnative.dev) project, bootstrapped 
 `config/app-environments.json`은 앱에 공개되는 서버 주소만 저장합니다.
 DB 비밀번호나 서명 비밀번호를 넣지 마세요. 개발의 `apiBaseUrl`은 기본적으로
 `http://10.0.2.2:8080`입니다. `npm run android:dev` 또는 `npm run android`로 실행합니다.
+
+로그인과 설정 화면에서 개발용 메뉴는 기본으로 숨깁니다. 서버 주소 변경 등 개발 작업에 필요한 경우에만
+기존 Metro를 종료하고 `frontend`에서 PowerShell로 `$env:SHOW_DEV_SETTINGS='true'`를 설정한 뒤
+`npm start -- --reset-cache`를 실행합니다. 다시 숨기려면 해당 터미널에서 값을 `'false'`로 바꾸고
+같은 명령으로 Metro를 다시 시작합니다. 이 설정은 배포 앱에 적용되지 않습니다.
 
 배포 전 `production.apiBaseUrl`에 실제 HTTPS 백엔드 주소를 입력하세요.
 배포 앱은 저장된 개발 서버 주소를 무시하고 이 주소만 사용하며, HTTP와 mock API를 허용하지 않습니다.

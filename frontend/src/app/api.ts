@@ -30,13 +30,14 @@ export const api = {
     apiFetch<T>(path, { method: 'PATCH', body: JSON.stringify(body ?? {}) }),
   delete: <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' }),
 };
-export function useResource<T>(path: string, query?: Query, enabled = true) {
+export function useResource<T>(path: string, query?: Query, enabled = true, staleTime = 0) {
   const baseUrl = useConfigStore(getApiBaseUrl);
   const account = useSessionStore(state => state.user?.id ?? 'anonymous');
   const result = useQuery<T>({
     queryKey: ['coffee-api', baseUrl, account, path, query ?? {}],
     queryFn: () => api.get<T>(path, query),
     enabled: enabled && !!baseUrl,
+    staleTime,
     retry: false,
   });
   const refetch = result.refetch;

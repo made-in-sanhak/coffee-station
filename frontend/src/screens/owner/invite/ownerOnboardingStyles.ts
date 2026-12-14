@@ -87,5 +87,4 @@ export const ownerOnboardingStyles = StyleSheet.create({
   darkButton: { minHeight: 56, borderRadius: 16, backgroundColor: tokens.ink },
   whiteButton: { minHeight: 50, borderRadius: 14, backgroundColor: tokens.white, borderColor: tokens.line },
   darkLabel: { color: tokens.ink },
-  pressed: { opacity: 0.75 },
 });

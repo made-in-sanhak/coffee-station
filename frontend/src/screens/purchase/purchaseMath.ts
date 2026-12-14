@@ -80,6 +80,15 @@ export function receiptCouponProgress(statistics?: ReceiptRewardStatistics) {
     : undefined;
 }
 
+// 실서버 시각은 한국 날짜로 표시하고, 날짜만 주어진 값은 그대로 둔다.
+export function couponDateKey(value: string) {
+  return value.includes('T') ? koreanDateKey(new Date(value)) : value;
+}
+
+export function couponDaysLeft(expiresAt: string, now = new Date()) {
+  return (Date.parse(couponDateKey(expiresAt)) - Date.parse(koreanDateKey(now))) / 86400000;
+}
+
 export type CouponStatus = 'available' | 'used' | 'expired';
 export function couponStatus(
   coupon: { usedAt?: string | null; expiresAt: string; status?: string },
@@ -87,13 +96,11 @@ export function couponStatus(
 ): CouponStatus {
   if (coupon.usedAt || coupon.status?.toLowerCase() === 'used') return 'used';
   if (coupon.status?.toLowerCase() === 'expired') return 'expired';
-  if (
-    coupon.expiresAt.includes('T') &&
-    new Date(coupon.expiresAt).getTime() <= now.getTime()
-  )
-    return 'expired';
-  if (coupon.expiresAt.slice(0, 10) < localDateKey(now)) return 'expired';
-  return 'available';
+  // 시각이 있으면 UTC 날짜나 단말의 날짜와 따로 비교하지 않는다.
+  if (coupon.expiresAt.includes('T')) {
+    return Date.parse(coupon.expiresAt) > now.getTime() ? 'available' : 'expired';
+  }
+  return coupon.expiresAt < koreanDateKey(now) ? 'expired' : 'available';
 }
 
 export function purchaseSourceLabel(record: {

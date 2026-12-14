@@ -52,10 +52,13 @@ afterEach(async () => {
 });
 
 test('AI 추천을 기다리는 동안 조건을 표시하고 취소로 돌아간다', async () => {
+  jest.useFakeTimers();
   mockPost.mockReturnValue(new Promise<RecommendationResult>(() => {}));
   const navigation = await render();
   expect(JSON.stringify(tree!.toJSON())).toContain('조건에 맞는 카페를 고르고 있어요');
   expect(JSON.stringify(tree!.toJSON())).toContain('5천 원 이하');
+  expect(tree!.root.findAllByType(ActionButton).some(button => button.props.label === '취소')).toBe(false);
+  await act(() => { jest.advanceTimersByTime(180); });
   await act(() => action('취소')());
   expect(navigation.goBack).toHaveBeenCalledTimes(1);
   expect(mockPost).toHaveBeenCalledWith('/api/recommendations/search', {
@@ -119,4 +122,32 @@ test('모의 자연어 확인은 같은 미리보기 세션에서만 결과에 �
     item.matchedMenu?.isDemo && item.matchedMenu.category === '디카페인' && item.matchedMenu.price <= 5000,
   )).toBe(true);
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+test('빠른 응답에서는 로딩 장면이 하단 탭을 교체하지 않고 재조회 중에는 같은 결과를 남긴다', async () => {
+  jest.useFakeTimers();
+  const first = { mode: 'rules', items: [{
+    cafe: { id: '11', name: '첫 카페', address: '행신로 1', latitude: 37.62, longitude: 126.83 },
+    score: 0, reasons: [],
+  }] };
+  let finish!: (value: unknown) => void;
+  mockPost.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await render();
+  const content = () => JSON.stringify(tree!.toJSON());
+  const tab = () => tree!.root.findAllByProps({ testID: 'tab-content' })[0];
+  const original = tab();
+  expect(original).toBeDefined();
+  expect(content()).toContain('추천 결과');
+  expect(content()).not.toContain('이렇게 찾아볼게요');
+  await act(async () => { finish(first); });
+  expect(tab()).toBe(original);
+  expect(content()).toContain('첫 카페');
+  const refresh = () => tree!.root.findAllByProps({ accessibilityLabel: '추천 다시 받기' })[0];
+  mockPost.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await act(() => refresh().props.onPress());
+  expect(refresh().props.disabled).toBe(true);
+  expect(content()).toContain('첫 카페');
+  await act(async () => { finish(first); });
+  expect(mockPost).toHaveBeenCalledTimes(2);
+  expect(refresh().props.disabled).toBe(false);
 });

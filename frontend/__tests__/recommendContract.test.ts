@@ -32,3 +32,19 @@ test('natural-language result labels use confirmed conditions rather than old ch
   expect(confirmed.travelMode).toBe('walk');
   expect(confirmed.travelMinutes).toBe(5);
 });
+
+test.each([1.5, -1, 61, NaN, Infinity])('잘못된 이동 시간 %s는 서버 전송 전 거절한다', travelMinutes => {
+  expect(() => toProductConditions({ ...request, travelMinutes, latitude: 37.5, longitude: 127 })).toThrow('이동 시간');
+});
+
+test.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])('서버가 거절할 예산 %s원을 전송하지 않는다', budget => {
+  expect(() => toProductConditions({ ...request, budget })).toThrow('추천 조건');
+});
+
+test.each([[91, 127], [37, -181], [NaN, 127], [37, Infinity]])(
+  '위치 (%s, %s)가 유효하지 않으면 검색에서 이동 조건도 뺀다', (latitude, longitude) => {
+    expect(toProductConditions({ ...request, latitude, longitude })).toEqual({
+      maxPrice: 5000, purpose: null, tastes: [],
+    });
+  },
+);

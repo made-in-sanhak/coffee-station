@@ -75,3 +75,15 @@ test('shared Screen includes one canonical footer and keeps bottom safe area own
   const footer = tree.root.findByType(BottomTabBar);
   expect(footer.findAll(node => Array.isArray(node.props.edges))).toHaveLength(0);
 });
+
+test('현재 탭을 다시 눌러도 다음 화면이 생기지 않고 기존 추천 화면을 재사용한다', async () => {
+  const nav = {
+    ...navigation(),
+    getState: () => ({ index: 2, routes: [{ name: 'Home' }, { name: 'Recommend' }, { name: 'Community' }] }),
+  };
+  const { tree } = await renderBar('community', nav);
+  await act(() => press(tree, '휴게소'));
+  expect(nav.navigate).not.toHaveBeenCalled();
+  await act(() => press(tree, 'AI 추천'));
+  expect(nav.navigate).toHaveBeenCalledWith('Recommend', undefined, { pop: true });
+});

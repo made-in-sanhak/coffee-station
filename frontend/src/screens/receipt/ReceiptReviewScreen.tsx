@@ -2,14 +2,14 @@ import React, { useRef, useState } from 'react';
 import {
   Modal,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Check, Pencil, Ticket } from 'lucide-react-native';
-import { api, useResource } from '../../app/api';
+import { api } from '../../app/api';
 import { queryClient } from '../../app/queryClient';
 import { ApiError } from '../../api/client';
 import { saveIntakes, type IntakeInput } from '../../api/caffeine';
@@ -32,11 +32,10 @@ import {
   RECEIPT_COUPON_VALUE,
   RECEIPTS_PER_COUPON,
   purchaseDateKey,
-  receiptCouponProgress,
-  type ReceiptRewardStatistics,
 } from '../purchase/purchaseMath';
 import { ReceiptThumbnail } from './RewardVisuals';
 import ReceiptIntakeSheet from './ReceiptIntakeSheet';
+import { useReceiptStatistics } from './useReceiptStatistics';
 import { useRewardPreview } from './useRewardPreview';
 import { rewardColors as c, rewardStyles as s } from './RewardStyles';
 
@@ -70,14 +69,10 @@ export default function ReceiptReviewScreen({
   const user = useSessionStore(state => state.user);
   // 서버가 인증할 수 있다고 한 영수증(id 있음)만 도장과 쿠폰 안내를 보여 줘요.
   const verifiable = !!draft.id && !!user && !localOnly && !mockScan;
-  const statistics = useResource<ReceiptRewardStatistics>(
-    '/api/users/me/statistics',
-    undefined,
-    verifiable,
-  );
-  const stampProgress = verifiable
-    ? receiptCouponProgress(statistics.data)
-    : undefined;
+  const { progress: stampProgress } = useReceiptStatistics({
+    enabled: verifiable,
+    preview: !!mockScan,
+  });
   const addPurchases = usePersonalStore(state => state.addPurchases);
   const updateLocalPurchase = usePersonalStore(
     state => state.updateLocalPurchase,
@@ -108,6 +103,15 @@ export default function ReceiptReviewScreen({
   const needsAmountConfirmation = totalMismatch && confirmedAmount !== amount;
   // 매장명이 아니라 주소로 찾았거나(address) 이름·주소가 어긋나거나(conflict) 후보가 여러 곳(ambiguous)이면, 매장을 확인받은 뒤 저장합니다(#78).
   const needsStoreConfirmation = !!draft.storeMatch && !draft.sample && confirmedStore !== form.storeName;
+  // 서버에 보내는 구매만 매장명·메뉴명 제한을 적용한다. 인식한 원문은 사용자가 고친다.
+  const remote = !!user && !localOnly && !draft.sample;
+  const longStore = remote && form.storeName.trim().length > 100;
+  const longMenu = remote ? form.items.findIndex(item => item.name.trim().length > 100) : -1;
+  const nameError = longStore
+    ? '매장명은 100자 이내로 줄여 주세요.'
+    : longMenu >= 0
+    ? `${longMenu + 1}번째 메뉴명은 100자 이내로 줄여 주세요.`
+    : null;
   const updateItem = (key: keyof ReceiptFormItem, value: string) => {
     if (typeof editing !== 'number') return;
     const index = editing;
@@ -147,6 +151,7 @@ export default function ReceiptReviewScreen({
     if (
       (draft.sample && !mockScan) ||
       busyRef.current ||
+      (!local && nameError) ||
       needsAmountConfirmation ||
       needsStoreConfirmation
     )
@@ -274,7 +279,7 @@ export default function ReceiptReviewScreen({
   return (
     <Screen
       navigation={navigation}
-      title={localPurchaseId ? '구매 기록 수정' : '읽은 내용 확인'}
+      title={localPurchaseId ? '구매 기록 수정' : localOnly ? '직접 입력' : '읽은 내용 확인'}
       contentStyle={st.screenContent}
       footer={
         <View style={st.footer}>
@@ -283,7 +288,7 @@ export default function ReceiptReviewScreen({
           ) : (
             <>
               <Button
-                label="다시 찍기"
+                label={localOnly ? '취소' : '다시 찍기'}
                 variant="outline"
                 onPress={retake}
                 disabled={locked}
@@ -296,7 +301,8 @@ export default function ReceiptReviewScreen({
                   savedRemote.current ? '기기에 저장 다시 시도' : '저장하기'
                 }
                 disabled={
-                  saving || (!mockScan && !hydrated) || needsAmountConfirmation || needsStoreConfirmation
+                  saving || (!mockScan && !hydrated) || !!nameError ||
+                  needsAmountConfirmation || needsStoreConfirmation
                 }
                 loading={saving}
                 onPress={() => save(localOnly || !user)}
@@ -310,20 +316,27 @@ export default function ReceiptReviewScreen({
     >
       <View style={st.body}>
         <View style={st.summary}>
-          <ReceiptThumbnail imageUri={draft.imageUri} />
+          <ReceiptThumbnail imageUri={draft.imageUri} sample={draft.sample} />
           <View style={s.flex}>
             <Text style={st.heading}>
-              {draft.sample || draft.scanned || draft.id
-                ? '영수증을 읽었어요'
-                : '구매 내용을 입력해 주세요'}
+              {localPurchaseId
+                ? '구매 내용을 수정해 주세요'
+                : localOnly
+                ? '구매 내용을 입력해 주세요'
+                : '영수증을 읽었어요'}
             </Text>
             <Text style={st.summaryText}>
               {draft.sample && !mockScan
                 ? '테스트용 OCR 결과예요. 수정해 볼 수 있지만 저장되지는 않아요.'
-                : '맞는지 한 번만 확인해 주세요. 틀린 곳은 눌러서 고칠 수 있어요.'}
+                : localOnly
+                ? '메뉴를 누르면 수량과 금액을\n입력할 수 있어요.'
+                : '내용을 확인해 주세요.\n틀린 항목은 눌러서 고칠 수 있어요.'}
             </Text>
           </View>
         </View>
+        {nameError && (
+          <Text accessibilityRole="alert" style={s.error}>{nameError}</Text>
+        )}
         <View style={st.details}>
           <Pressable
             accessibilityRole="button"
@@ -333,7 +346,7 @@ export default function ReceiptReviewScreen({
             onPress={() => setEditing('store')}
             style={st.fieldRow}
           >
-            <FieldMark done={!!form.storeName} />
+            <FieldMark done={!!form.storeName && !longStore} />
             <View style={s.flex}>
               <Text style={st.label}>매장</Text>
               <Text style={st.value}>
@@ -361,7 +374,7 @@ export default function ReceiptReviewScreen({
             <Text style={st.editText}>수정</Text>
           </Pressable>
           <View style={[st.fieldRow, st.fieldDivider]}>
-            <FieldMark done={form.items.every(item => item.name)} />
+            <FieldMark done={longMenu < 0 && form.items.every(item => item.name)} />
             <View style={s.flex}>
               <Text style={st.label}>구매 메뉴</Text>
               {/* 메뉴마다 눌러서 고쳐요. '수정'은 디자인처럼 첫 줄 오른쪽에만 적어요. */}
@@ -383,7 +396,7 @@ export default function ReceiptReviewScreen({
                     {!mockScan && item.matched && !needsStoreConfirmation && (
                       <Text style={[s.muted, s.green]}>메뉴 매칭됨</Text>
                     )}
-                    {!mockScan && (!item.matched || needsStoreConfirmation) && (
+                    {!localOnly && !mockScan && (!item.matched || needsStoreConfirmation) && (
                       <Text style={s.muted}>확인 필요</Text>
                     )}
                     {!needsStoreConfirmation && item.standardMenuName &&
@@ -451,9 +464,13 @@ export default function ReceiptReviewScreen({
           <View style={st.rewardNote}>
             <Ticket size={18} color={tokens.reward.noteInk} />
             <Text style={[st.rewardText, s.flex]}>
-              저장하면 이번 달{' '}
-              <Text style={st.rewardStrong}>세 번째 인증</Text>이에요. 1,000원
-              쿠폰이 나와요.
+              {stampProgress === 0 ? (
+                '이미 저장한 예시예요. 쿠폰은 한 번만 발급돼요.'
+              ) : (
+                <>
+                  저장하면 <Text style={st.rewardStrong}>세 번째 인증</Text>이에요. 1,000원 쿠폰이 나와요.
+                </>
+              )}
             </Text>
           </View>
         )}

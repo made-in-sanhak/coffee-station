@@ -2,13 +2,13 @@ import React from 'react';
 import {
   ActivityIndicator,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { Check, Search, Sparkles, X, type LucideIcon } from 'lucide-react-native';
 import type { RecommendationRequest } from '../../app/domain';
 import { Board, tokens } from '../../app/ui';
@@ -20,20 +20,41 @@ type SummaryInput = Pick<RecommendationRequest, 'budget' | 'purposes' | 'tastes'
 export function RecommendationSummary({ input, compact }: { input: SummaryInput; compact?: boolean }) {
   const budget = input.budget == null ? '예산 제한 없이' : shortWon(input.budget) + ' 이하';
   const purpose = input.purposes[0];
-  const taste = input.tastes.join(' · ');
+  const milk = input.tastes.includes('우유 들어간');
+  const tastes = input.tastes.filter(taste => taste !== '우유 들어간').join(' · ');
   const travel = input.travelMinutes > 0 ? (input.travelMode === 'drive' ? '차로 ' : '도보 ') + input.travelMinutes + '분' : '';
+  const text = [styles.summary, compact && styles.summaryCompact];
+  const menu = [budget, milk ? '우유를 넣은' : '', tastes].filter(Boolean);
+  const hasMenu = input.budget != null || input.tastes.length > 0;
+  const menuSuffix = hasMenu ? ' 메뉴가 있는' : '';
   return (
     <Board style={compact ? styles.boardCompact : styles.board}>
       <View style={styles.row}>
         <Sparkles size={16} color={tokens.white} />
-        <Text style={styles.boardLabel}>이렇게 찾아 볼게요</Text>
+        <Text style={styles.boardLabel}>이렇게 찾아볼게요</Text>
       </View>
-      <Text style={[styles.summary, compact && styles.summaryCompact]}>
-        <Text style={styles.highlight}>{budget}</Text>{input.budget == null ? ' ' : '로 '}
-        {purpose ? <><Text style={styles.highlight}>{purpose}</Text>하기 좋고 </> : null}
-        {taste ? <><Text style={styles.highlight}>{taste}</Text> 커피가 있는, </> : null}
-        {travel ? <><Text style={styles.highlight}>{travel}</Text> 안 </> : null}카페
-      </Text>
+      {/* 좁은 화면에서도 가격, 메뉴, 이동 시간은 어절 단위로 함께 넘긴다. */}
+      <View accessible>
+        <View style={styles.phrases}>
+          {menu.map((condition, index) => (
+            <Text key={condition} style={text}>
+              <Text style={styles.highlight}>{condition}</Text>
+              {index === menu.length - 1 ? menuSuffix : null}
+            </Text>
+          ))}
+        </View>
+        <View style={styles.phrases}>
+          {!!travel && (
+            <Text style={text}>
+              <Text style={styles.highlight}>{travel}</Text> 이내의
+            </Text>
+          )}
+          <Text style={text}>
+            {purpose ? <><Text style={styles.highlight}>{purpose}</Text> </> : null}
+            {!hasMenu && !travel && !purpose ? '카페 찾기' : '카페'}
+          </Text>
+        </View>
+      </View>
     </Board>
   );
 }
@@ -48,6 +69,7 @@ export function ActionButton({
   Icon,
   compact,
   loading,
+  loadingLabel,
   disabled,
   accessibilityLabel,
   testID,
@@ -59,6 +81,7 @@ export function ActionButton({
   Icon?: LucideIcon;
   compact?: boolean;
   loading?: boolean;
+  loadingLabel?: string;
   disabled?: boolean;
   accessibilityLabel?: string;
   testID?: string;
@@ -70,26 +93,24 @@ export function ActionButton({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={loading && loadingLabel ? loadingLabel : accessibilityLabel ?? label}
+      accessibilityLiveRegion="polite"
       accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.action,
         compact && styles.actionCompact,
         styles[variant],
-        (disabled || loading || pressed) && styles.dim,
+        disabled && !loading && styles.dim,
         style,
       ]}
     >
-      {loading ? <ActivityIndicator color={color} /> : (
-        <>
-          {Icon && <Icon size={compact ? 18 : 20} color={color} />}
-          <Text style={[styles.actionLabel, (compact || variant === 'text') && styles.actionLabelCompact, { color }]}>
-            {label}
-          </Text>
-        </>
-      )}
+      {loading ? <ActivityIndicator color={color} />
+        : Icon && <Icon size={compact ? 18 : 20} color={color} />}
+      <Text style={[styles.actionLabel, (compact || variant === 'text') && styles.actionLabelCompact, { color }]}>
+        {loading && loadingLabel ? loadingLabel : label}
+      </Text>
     </Pressable>
   );
 }
@@ -101,6 +122,7 @@ export function ChoiceChip({
   onPress,
   multi,
   segment,
+  disabled,
   Icon,
   testID,
 }: {
@@ -109,6 +131,7 @@ export function ChoiceChip({
   onPress: () => void;
   multi?: boolean;
   segment?: boolean;
+  disabled?: boolean;
   Icon?: LucideIcon;
   testID?: string;
 }) {
@@ -120,10 +143,12 @@ export function ChoiceChip({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ selected: !!selected }}
+      accessibilityState={{ selected: !!selected, disabled: !!disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={[
         segment ? styles.segmentItem : styles.chip,
+        disabled && styles.dim,
         selected && (segment ? styles.segmentItemOn : multi ? styles.chipMultiOn : styles.chipOn),
       ]}
     >
@@ -172,6 +197,7 @@ const styles = StyleSheet.create({
   boardCompact: { paddingHorizontal: 16, paddingTop: 13, paddingBottom: 14, gap: 9 },
   row: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   boardLabel: { ...font, color: tokens.onDarkMuted, fontWeight: '600', fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
+  phrases: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 5 },
   summary: { ...font, color: tokens.white, fontWeight: '700', fontSize: 21, lineHeight: 32.55, letterSpacing: -0.63 },
   summaryCompact: { fontSize: 17, lineHeight: 26.35, letterSpacing: -0.51 },
   highlight: {

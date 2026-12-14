@@ -9,10 +9,14 @@ import type {
 export const mockReceiptId = 'mock-receipt-redesign';
 export const mockVerifiedProgress = 2;
 
-const isoseoul = (date: Date, time: string) => {
-  const day = new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 10);
-  return new Date(`${day}T${time}:00+09:00`).toISOString();
-};
+const seoulDay = (date: Date) =>
+  new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 10);
+const isoseoul = (date: Date, time: string) =>
+  new Date(`${seoulDay(date)}T${time}:00+09:00`).toISOString();
+
+// 촬영 예시, 썸네일과 확인 양식이 같은 결제 일시를 사용한다.
+export const sampleReceiptTime = (date = new Date()) =>
+  `${seoulDay(date)} 08:42:17`;
 
 export function mockReceiptDraft(imageUri?: string): ReceiptDraft {
   return {
@@ -20,7 +24,7 @@ export function mockReceiptDraft(imageUri?: string): ReceiptDraft {
     sample: true,
     imageUri,
     storeName: '메가MGC커피 OO역점',
-    purchasedAt: isoseoul(new Date(), '08:42'),
+    purchasedAt: new Date(sampleReceiptTime().replace(' ', 'T') + '+09:00').toISOString(),
     total: 4900,
     verified: false,
     items: [
@@ -75,7 +79,7 @@ export function mockRewardsPurchases(now = new Date()): Purchase[] {
 
 export function mockRewardsCoupons(now = Date.now()): Coupon[] {
   const expiry = (days: number) =>
-    new Date(now + days * 86400000).toISOString().slice(0, 10);
+    seoulDay(new Date(now + days * 86400000));
   const coupons: Coupon[] = [
     {
       id: 'mock-coupon-receipt',
@@ -99,59 +103,31 @@ export function mockRewardsCoupons(now = Date.now()): Coupon[] {
       code: 'DEMO-0020',
     },
   ];
-  if (useMockRewards.getState().purchased.length) {
+  const { purchased, issuedAt } = useMockRewards.getState();
+  if (purchased.length) {
     coupons.push({
       ...coupons[0],
       id: 'mock-coupon-new-receipt',
       code: '48210937552014',
-      expiresAt: expiry(30),
+      // 서버와 같이 발급일을 1일째로 센다.
+      expiresAt: seoulDay(new Date((issuedAt ?? now) + 29 * 86400000)),
     });
   }
   return coupons;
 }
 
-export type MockCalendarIntake = {
-  id: string;
-  menuName: string;
-  consumedAt: string;
-  quantity: number;
-  totalCaffeineMg: number | null;
-};
-
-export function mockCalendarIntakes(
-  year: number,
-  month: number,
-): MockCalendarIntake[] {
-  const amounts = [
-    0, 420, 180, 210, 150, 260, 0, 0, 450, 200, 160, 230, 190, 0, 0, 380, 150,
-    210, 140, 240, 0, 90, 410, 175, 150, 200, 160, 0, 225,
-  ];
-  const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
-  const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
-  return amounts.flatMap((quantity, index) => {
-    const id = `${monthKey}-${String(index + 1).padStart(2, '0')}`;
-    if (!quantity || id > today) return [];
-    return [
-      {
-        id,
-        menuName: index % 2 ? '아이스 아메리카노 L' : '카페라떼 R',
-        consumedAt: new Date(id + 'T14:00:00+09:00').toISOString(),
-        quantity: quantity > 260 ? 2 : 1,
-        totalCaffeineMg: quantity,
-      },
-    ];
-  });
-}
-
 type RewardPreviewState = {
   purchased: Purchase[];
+  issuedAt: number | null;
   saveReceipt: (items: PurchaseInput[]) => void;
 };
 
 export const useMockRewards = create<RewardPreviewState>(set => ({
   purchased: [],
+  issuedAt: null,
   saveReceipt: items =>
-    set(() => ({
+    set(previous => ({
+      issuedAt: previous.purchased.length ? previous.issuedAt : Date.now(),
       purchased: items.map((item, index) => ({
         ...item,
         total: item.quantity * item.unitPrice,

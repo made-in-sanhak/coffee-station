@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { ScrollView, View, Text, Pressable, StyleSheet, StatusBar } from 'react-native';
+import { ScrollView, View, Text, StyleSheet, StatusBar } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
+import { mapMenuChoices } from '../map/exploreLogic';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, ChevronLeft, Coffee, CupSoda, Moon } from 'lucide-react-native';
 import { Button, Chip, tokens } from '../../app/ui';
@@ -49,6 +51,8 @@ export default function PreferenceScreen({
 }: PreferenceScreenProps) {
   const [step, setStep] = useState(1);
   const [brands, setBrands] = useState(initialPreferences?.brands ?? []);
+  // 개인 취향은 여덟 가지 모두 보존하고, 지도 기본 표시만 가격 조회가 가능한 메뉴에 붙인다.
+  const mapDefault = mapMenuChoices(brands)[0];
   const [size, setSize] = useState(initialPreferences?.size ?? '');
   const [orderMethod, setOrderMethod] = useState(initialPreferences?.orderMethod ?? '');
   const [cafeType, setCafeType] = useState(initialPreferences?.cafeType ?? '');
@@ -80,13 +84,13 @@ export default function PreferenceScreen({
         {(editing || step === 1) && (
           <>
             <Text style={s.title}>{'자주 마시는 메뉴를\n골라 주세요'}</Text>
-            <Text style={s.subtitle}>{'처음 고른 메뉴 가격으로 지도를 보여 드려요.\n지도 위에서 언제든 바꿀 수 있어요.'}</Text>
+            <Text style={s.subtitle}>{'지도에서는 아메리카노와 카페라떼 중\n먼저 고른 메뉴의 가격을 보여 드려요.'}</Text>
             <View style={s.tiles}>
               {menus.map((item, index) => {
                 const active = brands.includes(item);
-                const first = brands[0] === item;
                 const Icon = index === 5 ? Moon : index === 0 || index === 2 ? CupSoda : Coffee;
-                const label = index === 6 ? '카라멜 마키아또' : item;
+                const label = index === 0 ? '아메리카노' : index === 6 ? '카라멜 마키아또' : item;
+                const first = active && mapDefault === label;
                 return (
                   <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: active, disabled: saving }}
                     accessibilityLabel={label} disabled={saving} onPress={() => setBrands(toggle(brands, item))}
@@ -130,7 +134,7 @@ export default function PreferenceScreen({
           // 01-B: '다음' 옆에 고른 개수를 작은 알약으로 붙입니다.
           <Pressable accessibilityRole="button" accessibilityLabel={`다음, ${brands.length}개 선택`}
             accessibilityState={{ disabled: saving }} disabled={saving} onPress={next}
-            style={({ pressed }) => [s.next, (pressed || saving) && s.pressed]}>
+            style={[s.next, saving && s.disabled]}>
             <Text style={s.nextLabel}>다음</Text>
             <View style={s.countPill}><Text style={s.countLabel}>{brands.length}개 선택</Text></View>
           </Pressable>
@@ -178,7 +182,7 @@ const s = StyleSheet.create({
   nextLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 17, letterSpacing: -0.34, color: tokens.white },
   countPill: { minHeight: 25, borderRadius: 12.5, paddingHorizontal: 9, justifyContent: 'center', backgroundColor: tokens.onDarkCard },
   countLabel: { fontFamily: tokens.font, fontWeight: '700', fontSize: 13, lineHeight: 19, letterSpacing: -0.34, color: tokens.white },
-  pressed: { opacity: 0.8 },
+  disabled: { opacity: 0.8 },
   footerNote: { fontFamily: tokens.font, fontSize: 13, lineHeight: 19, letterSpacing: -0.18, color: tokens.muted, textAlign: 'center' },
   error: { fontFamily: tokens.font, fontSize: 13, color: tokens.errorInk, textAlign: 'center' },
 });

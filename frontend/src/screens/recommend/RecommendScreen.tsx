@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Car, RefreshCw, Sparkles } from 'lucide-react-native';
+import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
+import { Car, Sparkles } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { api } from '../../app/api';
@@ -18,10 +19,15 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { SocialIcon, SocialText as Text } from '../community/SocialParts';
 import { makeRecommendationRequest } from './recommendModel';
 import { ActionButton, ChoiceChip, RecommendationEmptyDialog, RecommendationSummary } from './RecommendationUi';
-import {fromProductConditions, toProductConditions, type ProductProposal} from './recommendContract';
+import {
+  fromProductConditions, toProductConditions, SEARCH_PURPOSES, SEARCH_TASTES,
+  recommendationLocation, validPriceLimit, validTravelMinutes, type ProductProposal,
+} from './recommendContract';
+import { TravelPicker, travelOptions, type Travel } from './TravelPicker';
 
-const purposes = ['테이크아웃', '공부·작업', '대화', '드라이브스루'];
-const tastes = ['산미 적은', '고소한', '달달한', '디카페인', '우유 들어간'];
+// 시안의 선택지 순서는 유지하되 서버가 해석할 수 있는 항목만 활성화한다.
+const purposes = ['테이크아웃', '공부·작업', '대화', ...SEARCH_PURPOSES];
+const tastes = ['산미 적은', '고소한', '달달한', ...SEARCH_TASTES];
 
 const defaultTravel = {
   travelMode: DEFAULT_PREFERENCES.travelMode,
@@ -33,7 +39,7 @@ type RecommendationDraft = Pick<
   'purposes' | 'tastes' | 'query'
 > & {
   budget?: RecommendationRequest['budget'];
-  travel?: Pick<RecommendationRequest, 'travelMode' | 'travelMinutes'> | null;
+  travel?: Travel | null;
 };
 
 export default function RecommendScreen({
@@ -52,6 +58,8 @@ export default function RecommendScreen({
     tastes: [],
     query: '',
   });
+  // 입력 중인 빈 문자열과 제한 해제(0분)를 구분합니다.
+  const [customMinutes, setCustomMinutes] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [empty, setEmpty] = useState(false);
   useEffect(() => {
@@ -67,12 +75,17 @@ export default function RecommendScreen({
   const recording = useRef(false);
   const submitting = useRef(false);
   const inputVersion = useRef(0);
+  const submittedProposal = useRef<string | null>(null);
+  useEffect(() => navigation.addListener?.('focus', () => {
+    submittedProposal.current = null;
+  }), [navigation]);
   const appliedPreferences = useRef<string | null>(null);
   // 다른 화면이 넘긴 취향 조건. 저장된 취향이 나중에 적용돼도 지워지지 않게 따로 기억합니다.
   const requestedTastes = useRef<string[]>([]);
   useEffect(() => {
-    const asked = route?.params?.tastes;
-    if (!asked?.length) return;
+    const requested = route?.params?.tastes;
+    if (!requested?.length) return;
+    const asked = requested.filter(value => SEARCH_TASTES.includes(value));
     requestedTastes.current = [...new Set([...requestedTastes.current, ...asked])];
     setProposal(null);
     inputVersion.current++;
@@ -88,17 +101,23 @@ export default function RecommendScreen({
   useEffect(() => {
     if (!personalReady || !onboarded) return;
     const savedCriteria = {
-      budget: preferences.priceMax,
-      purposes: preferences.purposes.filter(value => value === '드라이브스루'),
+      budget: validPriceLimit(preferences.priceMax) ? preferences.priceMax : null,
+      purposes: preferences.purposes.filter(value => SEARCH_PURPOSES.includes(value)).slice(0, 1),
       tastes: [...new Set([
-        ...preferences.tastes.filter(value => value === '디카페인' || value === '우유 들어간'),
+        ...preferences.tastes.filter(value => SEARCH_TASTES.includes(value)),
         ...requestedTastes.current,
       ])],
-      travel: { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes },
+      travel: validTravelMinutes(preferences.travelMinutes)
+        ? { travelMode: preferences.travelMode, travelMinutes: preferences.travelMinutes }
+        : null,
     };
     const signature = JSON.stringify(savedCriteria);
     if (appliedPreferences.current === signature) return;
     appliedPreferences.current = signature;
+    const saved = savedCriteria.travel;
+    setCustomMinutes(saved && !travelOptions.some(option =>
+      option.travelMode === saved.travelMode && option.travelMinutes === saved.travelMinutes)
+      ? String(saved.travelMinutes) : null);
     setProposal(null);
     inputVersion.current++;
     setRequest(previous => ({
@@ -109,11 +128,13 @@ export default function RecommendScreen({
   const voiceInput = async () => {
     if (recording.current || submitting.current) return;
     recording.current = true;
+    Keyboard.dismiss();
+    const version = inputVersion.current;
     setListening(true);
     setHint(null);
     try {
       const words = await native.recognizeSpeech();
-      if (!mounted.current || navigation.isFocused?.() === false) return;
+      if (!mounted.current || version !== inputVersion.current || navigation.isFocused?.() === false) return;
       const query = words.trim().slice(0, 200);
       if (!query)
         throw new Error(
@@ -149,26 +170,40 @@ export default function RecommendScreen({
     }));
   };
   const { budget, travel, ...criteria } = request;
-  const effectiveTravel = travel === null
-    ? { ...defaultTravel, travelMinutes: 0 }
-    : travel ?? defaultTravel;
+  const invalidTime = customMinutes !== null &&
+    (!/^\d{1,2}$/.test(customMinutes) || !validTravelMinutes(Number(customMinutes)));
+  const effectiveTravel: Travel = customMinutes !== null
+    ? { travelMode: travel?.travelMode ?? 'walk', travelMinutes: invalidTime ? 0 : Number(customMinutes) }
+    : travel === null ? { ...defaultTravel, travelMinutes: 0 } : travel ?? defaultTravel;
+  const changeTravel = (next: Travel | null, custom: string | null = null) => {
+    inputVersion.current++;
+    setProposal(null);
+    setHint(null);
+    setCustomMinutes(custom);
+    setRequest(previous => ({ ...previous, travel: next }));
+  };
   const submit = async () => {
-    if (submitting.current || recording.current) return;
+    if (submitting.current || recording.current || invalidTime) return;
 
     submitting.current = true;
+    Keyboard.dismiss();
     const submittedVersion = inputVersion.current;
+    const stillCurrent = () => mounted.current && inputVersion.current === submittedVersion &&
+      navigation.isFocused?.() !== false;
     setHint(null);
     setLocating(true);
 
     let location: Coordinate | undefined;
 
     try {
-      location = await (preview ? native.getLocation() : native.requestLocation());
+      location = recommendationLocation(await (preview ? native.getLocation() : native.requestLocation()));
     } catch {
       // 위치 권한이 없어도 검색 가능
     }
 
     try {
+      // 위치 권한 대기 중 화면을 떠났거나 조건이 바뀌면 이전 요청을 전송하지 않는다.
+      if (!stillCurrent()) return;
       const normalizedRequest = makeRecommendationRequest({
         ...criteria,
         budget: budget ?? null,
@@ -186,24 +221,17 @@ export default function RecommendScreen({
           ? mockPrepareRecommendation(input, previewSession)
           : await api.post<ProductProposal>('/api/recommendations/chat/prepare', input);
 
-        if (
-          mounted.current &&
-          inputVersion.current === submittedVersion &&
-          navigation.isFocused?.() !== false
-        ) {
+        if (stillCurrent()) {
+          submittedProposal.current = null;
           setProposal(prepared);
         }
-      } else if (
-        mounted.current &&
-        inputVersion.current === submittedVersion &&
-        navigation.isFocused?.() !== false
-      ) {
+      } else {
         navigation.navigate('RecommendationResult', {
           request: normalizedRequest,
         });
       }
     } catch (reason) {
-      if (mounted.current) {
+      if (stillCurrent()) {
         setHint(
           reason instanceof Error
             ? reason.message
@@ -218,18 +246,21 @@ export default function RecommendScreen({
 
   const confirmedProposal =
     proposal?.status === 'AWAITING_CONFIRMATION' ? proposal : null;
+  const confirm = () => {
+    if (!confirmedProposal || submitting.current || recording.current ||
+      submittedProposal.current === confirmedProposal.proposalId || navigation.isFocused?.() === false) return;
+    submittedProposal.current = confirmedProposal.proposalId;
+    Keyboard.dismiss();
+    navigation.navigate('RecommendationResult', {
+      request: fromProductConditions(confirmedProposal.conditions, request.query),
+      proposalId: confirmedProposal.proposalId,
+    });
+  };
   const actionLabel = confirmedProposal
     ? '이 조건으로 카페 찾기'
     : request.query.trim()
     ? '검색 조건 확인하기'
     : 'AI 추천 받기';
-  const reset = () => {
-    inputVersion.current++;
-    setProposal(null);
-    setHint(null);
-    setRequest({ budget: undefined, purposes: [], tastes: [], query: '' });
-  };
-
   return (
     <Screen
       navigation={navigation}
@@ -238,37 +269,41 @@ export default function RecommendScreen({
       contentStyle={styles.content}
       footer={
         <View style={styles.cta}>
+          {proposal?.status === 'NEEDS_CLARIFICATION' && (
+            <Notice>추가 확인이 필요합니다: {proposal.unresolved.join(', ')}</Notice>
+          )}
+          {hint && <Notice>{hint}</Notice>}
+          {confirmedProposal && (
+            <View testID="recommend-confirmation" accessibilityLiveRegion="polite" style={styles.confirmation}>
+              <Text style={styles.confirmationText}>
+                {`최종 검색 조건 · ${confirmedProposal.conditions.maxPrice === null ? '예산 제한 없음' : `${confirmedProposal.conditions.maxPrice.toLocaleString('ko-KR')}원 이하`}`}
+                {confirmedProposal.conditions.purpose && ' · 드라이브스루'}
+                {confirmedProposal.conditions.tastes.length > 0 &&
+                ` · ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ')}`}
+                {confirmedProposal.conditions.travelMinutes
+                  ? ` · ${confirmedProposal.conditions.travelMode === 'drive' ? '차로' : '도보'} ${confirmedProposal.conditions.travelMinutes}분`
+                  : effectiveTravel.travelMinutes > 0 ? ' · 위치를 확인하지 못해 이동 시간은 제외했어요.' : ''}
+              </Text>
+            </View>
+          )}
           <ActionButton
             label={actionLabel}
             Icon={Sparkles}
-            onPress={confirmedProposal
-              ? () => navigation.navigate('RecommendationResult', {
-                  request: fromProductConditions(confirmedProposal.conditions, request.query),
-                  proposalId: confirmedProposal.proposalId,
-                })
-              : submit}
+            onPress={confirmedProposal ? confirm : submit}
+            loadingLabel={request.query.trim() ? '검색 조건을 정리하고 있어요' : '위치를 확인하고 있어요'}
             loading={locating}
-            disabled={listening}
+            disabled={listening || invalidTime}
           />
         </View>
       }
     >
       <View style={styles.top}>
-        <View style={styles.headingRow}>
-          <Text accessibilityRole="header" style={styles.heading}>AI 추천</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="추천 조건 초기화" onPress={reset} hitSlop={8} style={styles.reset}>
-            <RefreshCw size={16} color={tokens.muted} />
-            <Text style={styles.resetText}>초기화</Text>
-          </Pressable>
-        </View>
+        <Text accessibilityRole="header" style={styles.heading}>AI 추천</Text>
         <RecommendationSummary input={{
           budget: request.budget ?? null, purposes: request.purposes, tastes: request.tastes,
           ...effectiveTravel,
         }} />
       </View>
-      {proposal?.status === 'NEEDS_CLARIFICATION' && (
-        <Notice>추가 확인이 필요합니다: {proposal.unresolved.join(', ')}</Notice>
-      )}
       <View style={[styles.group, styles.firstGroup]}>
         <Text style={styles.label}>예산</Text>
         <View style={styles.chips}>
@@ -293,11 +328,12 @@ export default function RecommendScreen({
       <View style={styles.group}>
         <Text style={styles.label}>방문 목적</Text>
         <View style={styles.chips}>
-          {[...new Set([...purposes, ...request.purposes])].map(label => (
+          {purposes.map(label => (
             <ChoiceChip
               key={label}
               label={label}
               Icon={label === '드라이브스루' ? Car : undefined}
+              disabled={!SEARCH_PURPOSES.includes(label)}
               selected={request.purposes.includes(label)}
               onPress={() => changeList('purposes', label)}
             />
@@ -315,6 +351,7 @@ export default function RecommendScreen({
               key={label}
               label={label}
               multi
+              disabled={!SEARCH_TASTES.includes(label)}
               selected={request.tastes.includes(label)}
               onPress={() => changeList('tastes', label)}
             />
@@ -322,42 +359,18 @@ export default function RecommendScreen({
         </View>
       </View>
       <View style={styles.group}>
-        <Text style={styles.label}>이동 시간</Text>
-        <View style={styles.segment}>
-          {[
-            { label: '도보 5분', mode: 'walk' as const, minutes: 5 },
-            { label: '도보 10분', mode: 'walk' as const, minutes: 10 },
-            { label: '차로 10분', mode: 'drive' as const, minutes: 10 },
-          ].map(item => (
-            <ChoiceChip
-              key={item.label}
-              label={item.label}
-              segment
-              selected={
-                request.travel?.travelMode === item.mode &&
-                request.travel.travelMinutes === item.minutes
-              }
-              onPress={() => {
-                inputVersion.current++;
-                setProposal(null);
-                setRequest(previous => ({
-                  ...previous,
-                  travel: previous.travel?.travelMode === item.mode &&
-                    previous.travel.travelMinutes === item.minutes
-                    ? null
-                    : { travelMode: item.mode, travelMinutes: item.minutes },
-                }));
-              }}
-            />
-          ))}
+        <View style={styles.headingRow}>
+          <Text style={styles.label}>이동 시간</Text>
+          <Pressable accessibilityRole="button" hitSlop={10} testID="travel-custom-toggle"
+            accessibilityState={{ expanded: customMinutes !== null }}
+            onPress={() => customMinutes === null
+              ? changeTravel(travel ?? defaultTravel, String((travel ?? defaultTravel).travelMinutes))
+              : changeTravel(null)}>
+            <Text style={styles.optional}>{customMinutes === null ? '직접 입력' : '제한 해제'}</Text>
+          </Pressable>
         </View>
-        {(!request.travel || !preview) && (
-          <Text style={styles.travelHint}>
-            {request.travel === null && '이동 시간 제한 없이 찾아요.'}
-            {request.travel === undefined && `선택하지 않으면 ${defaultTravel.travelMode === 'walk' ? '도보' : '차로'} ${defaultTravel.travelMinutes}분을 기준으로 찾아요.`}
-            {!preview && `${request.travel ? '' : ' '}이동 범위는 현재 위치에서 매장까지의 직선거리로 어림해요.`}
-          </Text>
-        )}
+        <TravelPicker value={travel} custom={customMinutes} invalid={invalidTime}
+          onChange={changeTravel} />
       </View>
       <View style={styles.group}>
         <View style={styles.headingRow}>
@@ -374,7 +387,7 @@ export default function RecommendScreen({
               setHint(null);
               setRequest(previous => ({ ...previous, query }));
             }}
-            placeholder={'분위기나 필요한 시설을 적어 주세요\n예) 콘센트, 조용한 곳'}
+            placeholder="예) 5천 원 이하 디카페인 메뉴를 찾아줘"
             placeholderTextColor={tokens.v2.faint}
             multiline
             editable={!listening && !locating}
@@ -399,12 +412,6 @@ export default function RecommendScreen({
           </Pressable>
         </View>
       </View>
-      {hint && <Notice>{hint}</Notice>}
-      {confirmedProposal && (
-        <Notice>
-          {`최종 검색 조건: ${confirmedProposal.conditions.maxPrice === null ? '예산 제한 없음' : `${confirmedProposal.conditions.maxPrice}원 이하`}, ${confirmedProposal.conditions.purpose === 'DRIVE_THRU' ? '드라이브스루' : '목적 제한 없음'}, ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ') || '취향 제한 없음'}. 자연어 근거: ${Object.values(confirmedProposal.evidence).join(', ') || '없음'}`}
-        </Notice>
-      )}
       <RecommendationEmptyDialog visible={empty} onClose={() => setEmpty(false)} />
     </Screen>
   );
@@ -417,8 +424,6 @@ const styles = StyleSheet.create({
   firstGroup: { marginTop: tokens.space.xs },
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   heading: { fontFamily: tokens.font, color: tokens.ink, fontWeight: '800', fontSize: 22, lineHeight: 28.6, letterSpacing: -0.55 },
-  reset: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.xs },
-  resetText: { fontFamily: tokens.font, fontWeight: '700', color: tokens.muted, fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18 },
   optional: { fontFamily: tokens.fontMedium, color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
   request: {
     minHeight: 96,
@@ -453,7 +458,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.18,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  segment: { flexDirection: 'row', gap: 2, padding: 4, borderRadius: 14, backgroundColor: tokens.surfaceTint },
-  travelHint: { color: tokens.muted, fontSize: 12, lineHeight: 18 },
-  cta: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.bg },
+  confirmation: { paddingHorizontal: tokens.space.md, paddingVertical: 10, backgroundColor: tokens.greenLight, borderRadius: 14 },
+  confirmationText: { fontFamily: tokens.fontSemibold, fontSize: 14, lineHeight: 20, color: tokens.green },
+  cta: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.bg },
 });

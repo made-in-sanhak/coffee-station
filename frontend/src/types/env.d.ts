@@ -3,5 +3,6 @@ declare module '@env' {
   export const KAKAO_REST_API_KEY: string | undefined;
   export const KAKAO_REDIRECT_URI: string | undefined;
   export const KAKAO_MAP_JS_KEY: string | undefined;
+  export const SHOW_DEV_SETTINGS: string | undefined;
   export const USE_MOCK_API: string | undefined;
 }

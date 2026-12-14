@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Star } from 'lucide-react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
 import type { Cafe, Review } from '../../app/domain';
@@ -151,18 +153,25 @@ export default function ReviewWriteScreen({
           />
         ))}
       </View>
-      <Text style={s.title}>별점</Text>
-      <View style={styles.rating} accessibilityLabel={`별점 ${rating}점`}>
+      <View style={styles.ratingHeading}>
+        <Text style={s.title}>별점</Text>
+        <Text style={styles.ratingValue} accessibilityLiveRegion="polite">{rating}점 / 5점</Text>
+      </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="리뷰 별점" style={styles.rating}>
         {[1, 2, 3, 4, 5].map(value => (
           <Pressable
             key={value}
             accessibilityRole="radio"
             accessibilityLabel={`별점 ${value}점`}
-            accessibilityState={{ selected: rating === value }}
+            accessibilityState={{ selected: rating === value, checked: rating === value, disabled: saving }}
             onPress={() => setRating(value)}
-            style={styles.star}
+            disabled={saving}
+            style={[styles.star, rating >= value && styles.filledStar]}
           >
-            <SocialIcon name={rating >= value ? 'star' : 'starEmpty'} />
+            <Star size={29} strokeWidth={1.8}
+              color={rating >= value ? tokens.amberInk : tokens.textSecondary}
+              fill={rating >= value ? tokens.deal : tokens.white}
+            />
           </Pressable>
         ))}
       </View>
@@ -210,15 +219,20 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: tokens.border,
   },
-  rating: { flexDirection: 'row', gap: 2 },
+  ratingHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  ratingValue: { color: tokens.green, fontFamily: tokens.fontSemibold, fontSize: 15 },
+  rating: { flexDirection: 'row', gap: tokens.space.sm },
   star: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: tokens.card,
+    flex: 1,
+    minHeight: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: tokens.line,
+    backgroundColor: tokens.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  filledStar: { borderColor: tokens.deal, backgroundColor: tokens.white },
   input: { minHeight: 160, textAlignVertical: 'top' },
   photo: { position: 'relative' },
   preview: { width: 88, height: 88, borderRadius: 10, backgroundColor: tokens.card },

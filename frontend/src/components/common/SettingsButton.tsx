@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import { Pressable } from './Pressable';
 import { colors } from '../../utils/theme';
 
 interface Props {
@@ -13,7 +14,7 @@ export default function SettingsButton({ onPress }: Props) {
       accessibilityRole="button"
       accessibilityLabel="설정"
       onPress={onPress}
-      style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+      style={styles.button}
     >
       <Text style={styles.label}>설정</Text>
     </Pressable>
@@ -28,5 +29,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   label: { fontSize: 13, color: colors.textMuted },
-  pressed: { opacity: 0.55 },
 });

@@ -1,12 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Pressable,
+  Pressable as NativePressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import {
   Bot,
   ChevronLeft,
@@ -30,15 +30,16 @@ import {
   formatMoney,
 } from '../../app/ui';
 import {
-  mockCalendarIntakes,
   mockRewardsCoupons,
   mockRewardsPurchases,
-  mockVerifiedProgress,
   useMockRewards,
 } from '../../api/mocks/rewards';
-import { useMockCaffeine } from '../../api/mocks/caffeine';
+import { sampleCaffeineItems, useMockCaffeine } from '../../api/mocks/caffeine';
 import { caffeineMonthlyPath, type CaffeineMonth } from '../../api/caffeine';
 import { coachDay, coachReport } from '../../api/mocks/caffeineCoach';
+import { useKoreanDate } from './useKoreanDate';
+import { useCouponClock } from '../coupon/useCouponClock';
+import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
@@ -48,18 +49,15 @@ import {
   averagePerCup,
   couponStatus,
   localDateKey,
-  koreanDateKey,
   monthCells,
   moveMonth,
   purchaseDateKey,
   purchaseSourceLabel,
   RECEIPTS_PER_COUPON,
-  receiptCouponProgress,
-  recordsOnDate,
   summarizePurchases,
-  type ReceiptRewardStatistics,
 } from './purchaseMath';
 
+const CALENDAR_FRESH_MS = 60_000;
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 const recordTabs = [
   { value: 'purchase', label: '구매', Icon: Receipt },
@@ -69,7 +67,6 @@ const recordTabs = [
 const coachOverDays = coachReport.amounts.filter(
   value => value > coachDay.reference,
 ).length;
-type PurchaseStatistics = ReceiptRewardStatistics & { reviewCount?: number };
 const time = (value: string) => {
   const date = new Date(Date.parse(value) + 9 * 3600_000);
   return `${String(date.getUTCHours()).padStart(2, '0')}:${String(
@@ -81,46 +78,55 @@ export default function CalendarScreen({
   navigation,
   route,
 }: RootStackScreenProps<'Calendar'>) {
-  const today = koreanDateKey(new Date());
+  const today = useKoreanDate(true);
   const initialDate = route?.params?.purchaseDate ?? today;
   const user = useSessionStore(state => state.user);
   const preview = useRewardPreview();
   const [tab, setTab] = useState<'purchase' | 'caffeine'>(route?.params?.tab ?? 'purchase');
   const mockPurchased = useMockRewards(state => state.purchased);
   const mockIntakes = useMockCaffeine(state => state.items);
+  const removedSamples = useMockCaffeine(state => state.removed);
   const local = usePersonalStore(state => state.purchases);
   const removePurchase = usePersonalStore(state => state.removePurchase);
   const personalError = usePersonalStore(state => state.error);
   const hydratePersonal = usePersonalStore(state => state.hydrate);
-  const [{ year, month }, setMonth] = useState({
-    year: Number(initialDate.slice(0, 4)),
-    month: Number(initialDate.slice(5, 7)) - 1,
-  });
   const [selectedKey, setSelectedKey] = useState(initialDate);
+  const year = Number(selectedKey.slice(0, 4));
+  const month = Number(selectedKey.slice(5, 7)) - 1;
   const [error, setError] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());
+  const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+  // 영수증에서 카페인 탭으로 바로 들어오는 경우 구매·통계·쿠폰 호출도 첫 열람까지 미룬다.
+  const loadPurchases = tab === 'purchase' && !!user && !preview;
   const resource = useResource<Purchase[]>(
     '/api/purchases',
-    { month: `${year}-${String(month + 1).padStart(2, '0')}` },
-    !!user,
+    { month: monthKey },
+    loadPurchases,
+    CALENDAR_FRESH_MS,
   );
-  const statistics = useResource<PurchaseStatistics>(
-    '/api/users/me/statistics',
-    undefined,
-    !!user,
-  );
-  // 실제 서버 모드의 카페인 보기: 한 달의 날짜별 합계·기록과 요약을 서버가 계산합니다.
+  const purchaseError = loadPurchases ? resource.error : null;
+  const pendingPurchases = loadPurchases && resource.loading;
+  const incomplete = !!(purchaseError || pendingPurchases);
+  const spendLabel = monthKey === today.slice(0, 7) ? '이번 달 지출' : `${month + 1}월 지출`;
+  const statistics = useReceiptStatistics({
+    enabled: loadPurchases,
+    preview,
+    staleTime: CALENDAR_FRESH_MS,
+  });
+  // 카페인 탭을 처음 열 때만 조회한다. 기록 변경은 api/caffeine에서 캐시를 즉시 무효화한다.
   const liveCaffeine = tab === 'caffeine' && !preview;
   const caffeineMonth = useResource<CaffeineMonth>(
     caffeineMonthlyPath,
-    { month: `${year}-${String(month + 1).padStart(2, '0')}` },
+    { month: monthKey },
     liveCaffeine && !!user,
+    CALENDAR_FRESH_MS,
   );
   const coupons = useResource<Coupon[]>(
     '/api/coupons',
     undefined,
-    !!user,
+    loadPurchases,
+    CALENDAR_FRESH_MS,
   );
   const purchases = useMemo(
     () =>
@@ -138,25 +144,33 @@ export default function CalendarScreen({
       ].filter(record => !deletedIds.includes(record.id)),
     [local, resource.data, deletedIds, user, preview, mockPurchased],
   );
-  const stats = summarizePurchases(
-    purchases.map(record => ({
-      purchasedAt: record.purchasedAt,
-      totalAmount: record.total,
-      totalCups: record.quantity,
-    })),
-    year,
-    month,
-  );
-  const selected = recordsOnDate(purchases, selectedKey);
+  const { stats, recordsByDay } = useMemo(() => {
+    const grouped = new Map<string, Purchase[]>();
+    const summary = summarizePurchases(
+      purchases.map(record => {
+        const key = purchaseDateKey(record.purchasedAt);
+        const records = grouped.get(key) ?? [];
+        records.push(record);
+        grouped.set(key, records);
+        return {
+          purchasedAt: record.purchasedAt,
+          totalAmount: record.total,
+          totalCups: record.quantity,
+        };
+      }),
+      year,
+      month,
+    );
+    for (const records of grouped.values()) {
+      records.sort((a, b) => a.purchasedAt.localeCompare(b.purchasedAt));
+    }
+    return { stats: summary, recordsByDay: grouped };
+  }, [purchases, year, month]);
+  const selected = recordsByDay.get(selectedKey) ?? [];
   const total = selected.reduce((sum, item) => sum + item.total, 0);
   const cups = selected.reduce((sum, item) => sum + item.quantity, 0);
   const perCup = averagePerCup(stats.totalAmount, stats.totalCups);
-  const reviewCount =
-    statistics.data?.reviewCount === undefined
-      ? preview
-        ? 7
-        : null
-      : statistics.data.reviewCount;
+  const reviewCount = preview ? 7 : statistics.reviewCount ?? null;
   // 가격판 오른쪽 줄 (디자인 순서: 구매 → 한 잔 평균 → 리뷰). 숫자만 숫자판 글꼴로 크게 써요.
   const sideStats = [
     { id: 'cups', label: '구매', value: String(stats.totalCups), unit: '잔' },
@@ -168,29 +182,27 @@ export default function CalendarScreen({
     },
     {
       id: 'reviews',
-      label: '리뷰',
+      label: '누적 리뷰',
       value: reviewCount === null ? '—' : String(reviewCount),
       unit: reviewCount === null ? '' : '개',
     },
   ];
-  const availableCoupons = (
-    preview ? mockRewardsCoupons() : user ? coupons.data ?? [] : []
-  ).filter(coupon => couponStatus(coupon) === 'available').length;
-  const couponCountLabel =
-    user && (coupons.error || coupons.loading)
-      ? '확인 필요'
-      : `${availableCoupons}장`;
-  const couponTitle =
-    couponCountLabel === '확인 필요'
-        ? '사용 가능 쿠폰 확인 필요'
-        : `쿠폰 ${couponCountLabel} 사용 가능`;
-  const progress = preview
-    ? mockPurchased.length
-      ? 0
-      : mockVerifiedProgress
-    : user
-    ? receiptCouponProgress(statistics.data)
+  const couponList = tab !== 'purchase'
+    ? undefined
+    : preview
+    ? mockRewardsCoupons()
+    : loadPurchases && !coupons.error && !coupons.loading
+    ? coupons.data
     : undefined;
+  const couponTime = useCouponClock(couponList);
+  const availableCoupons = couponList?.filter(coupon => couponStatus(coupon, couponTime) === 'available').length;
+  const couponCountLabel = availableCoupons == null ? '확인 필요' : `${availableCoupons}장`;
+  const couponTitle = !preview && !user
+    ? '쿠폰함'
+    : availableCoupons == null
+    ? '사용 가능 쿠폰 확인 필요'
+    : `쿠폰 ${couponCountLabel} 사용 가능`;
+  const { progress } = statistics;
   const couponSummary =
     !user && !preview
       ? '로그인하면 영수증 인증으로 쿠폰을 받아요 · 눌러서 쿠폰 보기'
@@ -205,9 +217,11 @@ export default function CalendarScreen({
   );
   const selectedDate = new Date(`${selectedKey}T12:00:00`);
   const changeMonth = (direction: number) => {
-    const next = moveMonth(year, month, direction);
-    setMonth(next);
-    setSelectedKey(localDateKey(new Date(next.year, next.month, 1)));
+    // 빠르게 연속으로 눌러도 마지막으로 요청한 달에서 한 달씩 이동한다.
+    setSelectedKey(previous => {
+      const next = moveMonth(Number(previous.slice(0, 4)), Number(previous.slice(5, 7)) - 1, direction);
+      return localDateKey(new Date(next.year, next.month, 1));
+    });
   };
   const deleteRecord = async (record: Purchase) => {
     if (preview && record.id.startsWith('mock-')) return;
@@ -294,33 +308,37 @@ export default function CalendarScreen({
       ],
     );
   };
-  const monthData = liveCaffeine ? caffeineMonth.data : undefined;
-  const showCalendar = tab === 'purchase' || preview || !!monthData;
-  const intakes =
-    preview && tab === 'caffeine'
-      ? [...mockCalendarIntakes(year, month), ...mockIntakes]
-      : monthData
-      ? monthData.days.flatMap(day => day.items)
-      : [];
-  const dayIntakes = intakes.filter(
-    item => purchaseDateKey(item.consumedAt) === selectedKey,
-  );
-  const totals = new Map<string, number>();
-  for (const intake of intakes) {
-    const key = purchaseDateKey(intake.consumedAt);
-    if (
-      !key.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`) ||
-      intake.totalCaffeineMg === null
-    )
-      continue;
-    totals.set(key, (totals.get(key) ?? 0) + intake.totalCaffeineMg);
-  }
-  // 실제 서버 모드는 날짜 칸·요약 숫자를 서버 계산값(내 하루 기준)으로 씁니다.
-  if (monthData) {
-    totals.clear();
-    for (const day of monthData.days)
-      if (day.unknownCount < day.items.length) totals.set(day.date, day.totalMg);
-  }
+  // 재조회 오류가 있어도 이전 응답이 캐시에 남는다. 이때는 재시도 안내를 먼저 표시한다.
+  const monthData = liveCaffeine && user && !caffeineMonth.error ? caffeineMonth.data : undefined;
+  const pendingMonth = liveCaffeine && !!user && caffeineMonth.loading && !monthData;
+  const showCalendar = tab === 'purchase' || preview || !!monthData || pendingMonth;
+  const { totals, itemsByDay } = useMemo(() => {
+    const known = new Map<string, number>();
+    const grouped = new Map<string, CaffeineMonth['days'][number]['items']>();
+    if (monthData) {
+      // 서버가 한국 날짜로 묶은 합계를 쓴다. 미확인 기록만 있는 날은 0mg과 구분한다.
+      for (const day of monthData.days) {
+        grouped.set(day.date, day.items);
+        if (day.unknownCount < day.items.length) known.set(day.date, day.totalMg);
+      }
+    } else if (preview && tab === 'caffeine') {
+      const samples = Array.from({ length: new Date(year, month + 1, 0).getDate() }, (_, i) =>
+        sampleCaffeineItems(monthKey + '-' + String(i + 1).padStart(2, '0'), removedSamples, today),
+      ).flat();
+      for (const item of [...samples, ...mockIntakes]) {
+        const key = purchaseDateKey(item.consumedAt);
+        if (!key.startsWith(monthKey)) continue;
+        const items = grouped.get(key) ?? [];
+        items.push(item);
+        grouped.set(key, items);
+        if (item.totalCaffeineMg !== null) {
+          known.set(key, (known.get(key) ?? 0) + item.totalCaffeineMg);
+        }
+      }
+    }
+    return { totals: known, itemsByDay: grouped };
+  }, [monthData, preview, tab, year, month, monthKey, mockIntakes, removedSamples, today]);
+  const dayIntakes = itemsByDay.get(selectedKey) ?? [];
   const amounts = Array.from(totals.values());
   const mean = monthData
     ? monthData.stats.averageMg
@@ -341,9 +359,7 @@ export default function CalendarScreen({
     ? '오후 2시'
     : '–';
   const limitMg = monthData?.limitMg ?? 400;
-  const selectedMg = roundMg(
-    dayIntakes.reduce((sum, item) => sum + (item.totalCaffeineMg ?? 0), 0),
-  );
+  const selectedMg = roundMg(totals.get(selectedKey) ?? 0);
   const unknown = dayIntakes.filter(
     item => item.totalCaffeineMg === null,
   ).length;
@@ -375,7 +391,7 @@ export default function CalendarScreen({
               ? () => navigation.navigate('Receipt')
               : openCaffeine
           }
-          style={({ pressed }) => [st.fab, pressed && st.pressed]}
+          style={st.fab}
         >
           {tab === 'purchase' ? (
             <ScanLine size={20} color={tokens.white} />
@@ -392,7 +408,7 @@ export default function CalendarScreen({
         <View style={[s.between, st.header]}>
           <Text style={st.title}>구매 캘린더</Text>
           <View style={st.monthNav}>
-            <Pressable
+            <NativePressable
               accessibilityRole="button"
               accessibilityLabel="이전 달"
               testID="calendar-previous-month"
@@ -400,11 +416,11 @@ export default function CalendarScreen({
               hitSlop={10}
             >
               <ChevronLeft size={20} color={tokens.ink} />
-            </Pressable>
+            </NativePressable>
             <Text style={st.month}>
               {year}.{String(month + 1).padStart(2, '0')}
             </Text>
-            <Pressable
+            <NativePressable
               accessibilityRole="button"
               accessibilityLabel="다음 달"
               testID="calendar-next-month"
@@ -412,7 +428,7 @@ export default function CalendarScreen({
               hitSlop={10}
             >
               <ChevronRight size={20} color={tokens.ink} />
-            </Pressable>
+            </NativePressable>
           </View>
         </View>
         <View style={st.segment}>
@@ -449,16 +465,26 @@ export default function CalendarScreen({
             />
           </View>
         )}
-        {tab === 'purchase' ? (
+        {/* 월이 바뀌어도 가격판과 항목을 유지한다. 아직 모르는 값은 0으로 표시하지 않는다. */}
+        {purchaseError ? (
+          <View style={s.card}>
+            <Text accessibilityRole="alert" style={s.error}>{purchaseError}</Text>
+            <Button
+              label="서버 기록 다시 불러오기"
+              variant="outline"
+              onPress={resource.reload}
+            />
+          </View>
+        ) : tab === 'purchase' ? (
           <Board style={st.board}>
             <View style={st.boardMain}>
-              <Text style={st.boardLabel}>이번 달 지출</Text>
+              <Text style={st.boardLabel}>{spendLabel}</Text>
               <View
-                testID="calendar-summary-spend"
+                testID={pendingPurchases ? undefined : 'calendar-summary-spend'}
                 accessible
-                accessibilityLabel={`이번 달 지출 ${formatMoney(
-                  stats.totalAmount,
-                )}`}
+                accessibilityState={{ busy: pendingPurchases }}
+                accessibilityLiveRegion="polite"
+                accessibilityLabel={pendingPurchases ? '구매 기록을 불러오는 중이에요.' : `${spendLabel} ${formatMoney(stats.totalAmount)}`}
                 style={st.bigRow}
               >
                 <Text
@@ -466,7 +492,7 @@ export default function CalendarScreen({
                   numberOfLines={1}
                   adjustsFontSizeToFit
                 >
-                  {Math.round(stats.totalAmount).toLocaleString('ko-KR')}
+                  {pendingPurchases ? '—' : Math.round(stats.totalAmount).toLocaleString('ko-KR')}
                 </Text>
                 <Text style={st.bigUnit}>원</Text>
               </View>
@@ -476,36 +502,37 @@ export default function CalendarScreen({
                 <Text key={id} style={st.sideLine}>
                   {label}{' '}
                   <Text testID={`calendar-summary-${id}`}>
-                    <Text style={st.sideNumber}>{value}</Text>
-                    {unit}
+                    <Text style={st.sideNumber}>{pendingPurchases && id !== 'reviews' ? '—' : value}</Text>
+                    {(!pendingPurchases || id === 'reviews') && unit}
                   </Text>
                 </Text>
               ))}
             </View>
           </Board>
-        ) : preview || monthData ? (
+        ) : preview || monthData || pendingMonth ? (
           <Board style={st.board}>
             <View style={st.boardMain}>
               <Text style={st.boardLabel}>
-                {recordedDays}일 기록 · 하루 평균
+                {pendingMonth ? '—' : recordedDays}일 기록 · 하루 평균
               </Text>
               <View
                 accessible
-                accessibilityLabel={`하루 평균 ${mean}mg`}
+                accessibilityState={{ busy: pendingMonth }}
+                accessibilityLabel={pendingMonth ? '월간 카페인 기록을 불러오는 중이에요.' : '하루 평균 ' + mean + 'mg'}
                 style={st.bigRow}
               >
-                <Text style={st.bigAmount}>{mean}</Text>
+                <Text style={st.bigAmount}>{pendingMonth ? '—' : mean}</Text>
                 <Text style={st.bigUnit}>mg</Text>
               </View>
             </View>
             <View style={st.boardSide}>
               <Text style={st.sideLine}>
                 많이 마신 시간{' '}
-                <Text style={st.sideStrong}>{peakHour}</Text>
+                <Text style={st.sideStrong}>{pendingMonth ? '—' : peakHour}</Text>
               </Text>
               <Text style={st.sideLine}>
                 기준 넘긴 날{' '}
-                <Text style={[st.sideNumber, st.overNumber]}>{over}</Text>일
+                <Text style={[st.sideNumber, st.overNumber]}>{pendingMonth ? '—' : over}</Text>일
               </Text>
             </View>
           </Board>
@@ -545,7 +572,7 @@ export default function CalendarScreen({
                   if (day === null)
                     return <View key={`empty-${di}`} style={st.day} />;
                   const key = localDateKey(new Date(year, month, day));
-                  const dayRecords = recordsOnDate(purchases, key);
+                  const dayRecords = recordsByDay.get(key) ?? [];
                   const spent = dayRecords.reduce(
                     (sum, item) => sum + item.total,
                     0,
@@ -558,14 +585,18 @@ export default function CalendarScreen({
                   const cuff = tab === 'caffeine';
                   const bought = dayRecords.length > 0;
                   return (
-                    <Pressable
+                    <NativePressable
                       key={day}
                       accessibilityRole="button"
                       accessibilityLabel={`${month + 1}월 ${day}일, ${
                         cuff
-                          ? totalMg === undefined
-                            ? '기록 없음'
-                            : totalMg + 'mg'
+                          ? pendingMonth
+                            ? '불러오는 중'
+                            : totalMg !== undefined
+                            ? totalMg + 'mg'
+                            : itemsByDay.get(key)?.length ? '함량 미확인' : '기록 없음'
+                          : incomplete
+                          ? pendingPurchases ? '불러오는 중' : '구매 기록 확인 필요'
                           : `구매 ${dayRecords.length}건`
                       }`}
                       accessibilityState={{ selected: isSelected }}
@@ -602,7 +633,7 @@ export default function CalendarScreen({
                           </Text>
                         )}
                       </View>
-                    </Pressable>
+                    </NativePressable>
                   );
                 })}
               </View>
@@ -614,11 +645,11 @@ export default function CalendarScreen({
             <View style={st.recordHeader}>
               <Text style={st.dayHeading}>{selectedLabel}</Text>
               <Text style={st.daySummary}>
-                {cups}잔 · {formatMoney(total)}
+                {pendingPurchases ? '—' : purchaseError ? '확인된 기록만 표시' : `${cups}잔 · ${formatMoney(total)}`}
               </Text>
             </View>
             {selected.length === 0 ? (
-              <Empty message="이날의 구매 기록이 없어요." />
+              pendingPurchases ? <View style={st.pendingRecord} /> : !purchaseError && <Empty message="이날의 구매 기록이 없어요." />
             ) : (
               selected.map((record, index) => (
                 <View
@@ -676,13 +707,12 @@ export default function CalendarScreen({
             )}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}`}
+              accessibilityLabel={availableCoupons == null
+                ? `${couponTitle}. ${couponSummary}`
+                : `쿠폰함, 사용 가능 쿠폰 ${couponCountLabel}. ${couponSummary}`}
               testID="calendar-coupon-shortcut"
               onPress={() => navigation.navigate('Coupons')}
-              style={({ pressed }) => [
-                st.couponShortcut,
-                pressed && st.pressed,
-              ]}
+              style={st.couponShortcut}
             >
               <Ticket size={20} color={tokens.ink} />
               <View style={s.flex}>
@@ -729,7 +759,7 @@ export default function CalendarScreen({
                     : { view: 'report' },
                 )
               }
-              style={({ pressed }) => [st.coach, pressed && st.pressed]}
+              style={st.coach}
             >
               <View style={st.coachIcon}>
                 <Bot size={20} color={tokens.deal} />
@@ -757,8 +787,9 @@ export default function CalendarScreen({
                   {selectedKey === today ? ' · 오늘' : ''}
                 </Text>
                 <Text style={st.daySummary}>
-                  {intakeCups}잔 · {selectedMg}mg
-                  {unknown ? ` · 미확인 ${unknown}건` : ''}
+                  {intakeCups}잔 · {unknown && !totals.has(selectedKey)
+                    ? '함량 미확인'
+                    : `${selectedMg}mg${unknown ? ` · 미확인 ${unknown}건` : ''}`}
                 </Text>
               </View>
               {dayIntakes.length === 0 ? (
@@ -786,23 +817,8 @@ export default function CalendarScreen({
         ) : null}
         {tab === 'purchase' && (
           <>
-            {(error || resource.error) && (
-              <Text accessibilityRole="alert" style={s.error}>
-                {error || resource.error}
-              </Text>
-            )}
-            {resource.loading && (
-              <ActivityIndicator
-                accessibilityLabel="서버 구매 기록 불러오는 중"
-                color={tokens.green}
-              />
-            )}
-            {resource.error && (
-              <Button
-                label="서버 기록 다시 불러오기"
-                variant="outline"
-                onPress={resource.reload}
-              />
+            {error && (
+              <Text accessibilityRole="alert" style={s.error}>{error}</Text>
             )}
             <Button
               label="나의 커피 취향 수정"
@@ -884,6 +900,7 @@ const st = StyleSheet.create({
     minHeight: 101,
     paddingTop: tokens.space.card,
   },
+  pendingRecord: { height: 62 },
   boardMain: { flexShrink: 1, gap: tokens.space.xs },
   boardLabel: {
     fontFamily: tokens.fontSemibold,
@@ -952,7 +969,6 @@ const st = StyleSheet.create({
     fontWeight: '700',
     color: tokens.white,
   },
-  pressed: { opacity: 0.8 },
   couponShortcut: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1012,6 +1028,8 @@ const st = StyleSheet.create({
   selectedTotal: { color: tokens.deal },
   recordHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 4,
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: tokens.space.sm,

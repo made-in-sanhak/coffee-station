@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import Svg, { Defs, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
   Bell, Bot, Calendar, Camera, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, Coffee,

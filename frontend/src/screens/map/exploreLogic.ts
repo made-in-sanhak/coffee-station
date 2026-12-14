@@ -134,6 +134,17 @@ export const walkLabel = (distance?: number) =>
     ? ''
     : `도보 ${Math.max(1, Math.ceil(distance / 70))}분`;
 
+// /api/cafes/options는 사이즈만 반환한다. 개인 취향과 가격 비교의 메뉴는
+// 그대로 두고 지도 가격 요청에서만 /api/cafes가 지원하는 메뉴로 제한한다.
+export const MAP_MENUS = ['아메리카노', '카페라떼'] as const;
+
+export function mapMenuChoices(saved: readonly string[]) {
+  const matches = saved.map(value =>
+    MAP_MENUS.find(menu => canonicalMenu(value) === canonicalMenu(menu)),
+  );
+  return [...new Set(matches.filter(value => value !== undefined))];
+}
+
 export const MENU_CHOICES = [
   '아이스 아메리카노',
   '카페라떼',
@@ -153,9 +164,9 @@ export const temperatureLabel = (value: string) =>
 export function optionName(name: string, temperature?: string | null) {
   const trimmed = name.trim();
   if (temperature === 'ICE')
-    return /^(아이스|ice)(\s|$)/i.test(trimmed) ? trimmed : '아이스 ' + trimmed;
+    return /^(아이스|ice(?:\s|$))/i.test(trimmed) ? trimmed : '아이스 ' + trimmed;
   if (temperature === 'HOT')
-    return /^(핫|따뜻한|뜨거운|hot)(\s|$)/i.test(trimmed) ? trimmed : '핫 ' + trimmed;
+    return /^(핫|따뜻한|뜨거운|hot(?:\s|$))/i.test(trimmed) ? trimmed : '핫 ' + trimmed;
   return trimmed;
 }
 

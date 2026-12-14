@@ -128,14 +128,14 @@ test.each(['fresh', 'saved'])(
 
     await act(() => {
       action('5,000원 이하')();
-      action('테이크아웃')();
-      action('고소한')();
+      action('드라이브스루')();
+      action('디카페인')();
       action('도보 5분')();
     });
     expect(selectedChips()).toEqual([
       '5,000원 이하',
-      '테이크아웃',
-      '고소한',
+      '드라이브스루',
+      '디카페인',
       '도보 5분',
     ]);
     await act(async () => {
@@ -146,8 +146,8 @@ test.each(['fresh', 'saved'])(
       {
         request: expect.objectContaining({
           budget: 5000,
-          purposes: ['테이크아웃'],
-          tastes: ['고소한'],
+          purposes: ['드라이브스루'],
+          tastes: ['디카페인'],
           travelMode: 'walk',
           travelMinutes: 5,
         }),
@@ -260,9 +260,14 @@ test('natural-language preparation sends selected chips and confirms merged cond
     expect(navigation.navigate).not.toHaveBeenCalled();
     expect(JSON.stringify(tree.toJSON())).toContain('디카페인, 우유 들어간');
     expect(button().props.label).toBe('이 조건으로 카페 찾기');
+    const notice = tree.root.findAllByProps({ testID: 'recommend-confirmation' })[0];
+    expect(notice.props.accessibilityLiveRegion).toBe('polite');
+    expect(notice.parent?.findAllByType(ActionButton)).toHaveLength(1);
     await act(() => {
       button().props.onPress();
+      button().props.onPress();
     });
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledTimes(1);
     expect(navigation.navigate).toHaveBeenCalledWith('RecommendationResult', {
       request: expect.objectContaining({ budget: 5000, tastes: ['디카페인', '우유 들어간'] }),
@@ -306,6 +311,25 @@ test('saved preferences preselect recommendation chips and later edits retain th
   expect(input().props.value).toBe('입력 중인 문장');
 });
 
+test('가격과 취향, 이동 시간과 드라이브스루를 끊어 읽을 수 있게 안내한다', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <RecommendationSummary input={{
+        budget: 5000, purposes: ['드라이브스루'], tastes: ['디카페인', '우유 들어간'],
+        travelMode: 'drive', travelMinutes: 17,
+      }} />,
+    );
+  });
+  trees.push(tree);
+  const read = (node: Renderer.ReactTestRendererJSON | string): string =>
+    typeof node === 'string' ? node : (node.children ?? []).map(read)
+      .join(node.type === 'Text' ? '' : ' ');
+  expect(read(tree.toJSON() as Renderer.ReactTestRendererJSON)).toContain(
+    '5천 원 이하 우유를 넣은 디카페인 메뉴가 있는 차로 17분 이내의 드라이브스루 카페',
+  );
+});
+
 test('pressing the selected travel time removes the limit from the recommendation', async () => {
   jest.mocked(native.requestLocation).mockResolvedValueOnce({ latitude: 37.5, longitude: 127 });
   const { tree, navigation } = await render();
@@ -345,5 +369,111 @@ test('unsupported saved tastes do not block natural language preparation', async
       selectedConditions: expect.objectContaining({ purpose: null, tastes: ['DECAF'] }),
     }));
     expect(usePersonalStore.getState().preferences.tastes).toEqual(['고소한', '디카페인']);
+  } finally { post.mockRestore(); }
+});
+
+test('시안의 선택지 중 서버가 받는 목적·취향만 활성화하고 초기화는 제거한다', async () => {
+  const { tree } = await render();
+  const chip = (label: string) => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === label)!;
+  for (const label of ['드라이브스루', '디카페인', '우유 들어간']) {
+    expect(chip(label).props.disabled).toBe(false);
+  }
+  for (const label of ['테이크아웃', '공부·작업', '대화', '고소한', '산미 적은', '달달한']) {
+    expect(chip(label).props.disabled).toBe(true);
+    expect(chip(label).props.selected).toBe(false);
+  }
+  expect(tree.root.findAllByType(ChoiceChip).filter(node => node.props.segment).map(node => node.props.label))
+    .toEqual(['도보 5분', '도보 10분', '차로 10분']);
+  expect(JSON.stringify(tree.toJSON())).not.toContain('추천 조건 초기화');
+});
+
+test('직접 입력한 이동 시간은 1~60분 정수만 허용하고 선택을 해제할 수 있다', async () => {
+  const { tree, navigation } = await render();
+  jest.mocked(native.requestLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
+  const chip = (label: string) => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === label)!;
+  const submit = () => tree.root.findByType(ActionButton).props;
+  await act(() => tree.root.findByProps({ testID: 'travel-custom-toggle' }).props.onPress());
+  await act(() => chip('자동차').props.onPress());
+  const minutes = () => tree.root.findByProps({ testID: 'travel-minutes' }).props;
+  for (const value of ['', '0', '61', '1.5', '-2', '2a']) {
+    await act(() => minutes().onChangeText(value));
+    expect(submit().disabled).toBe(true);
+    await act(async () => submit().onPress());
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  }
+  for (const value of ['1', '17', '60']) {
+    await act(() => minutes().onChangeText(value));
+    expect(submit().disabled).toBe(false);
+    await act(async () => submit().onPress());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('RecommendationResult', {
+      request: expect.objectContaining({ travelMode: 'drive', travelMinutes: Number(value) }),
+    });
+  }
+  await act(() => tree.root.findByProps({ testID: 'travel-custom-toggle' }).props.onPress());
+  expect(tree.root.findAllByProps({ testID: 'travel-minutes' })).toHaveLength(0);
+  await act(async () => submit().onPress());
+  expect(navigation.navigate).toHaveBeenLastCalledWith('RecommendationResult', {
+    request: expect.objectContaining({ travelMinutes: 0 }),
+  });
+});
+
+test('자연어 확인 뒤 시간을 바꾸면 서명된 이전 조건을 재사용하지 않는다', async () => {
+  const { tree, input } = await render();
+  jest.mocked(native.requestLocation).mockResolvedValue({ latitude: 37.5, longitude: 127 });
+  const post = jest.spyOn(api, 'post').mockResolvedValue({
+    status: 'AWAITING_CONFIRMATION', proposalId: 'signed',
+    conditions: { maxPrice: 5000, purpose: null, tastes: [], travelMode: 'walk', travelMinutes: 17, lat: 37.5, lng: 127 },
+    evidence: {}, unresolved: [], extractionMode: 'mock',
+  });
+  try {
+    const direct = tree.root.findByProps({ testID: 'travel-custom-toggle' });
+    await act(() => direct.props.onPress());
+    const setTime = (text: string) => tree.root.findByProps({testID: 'travel-minutes'}).props.onChangeText(text);
+    await act(() => setTime('17'));
+    await act(() => input().props.onChangeText('5천 원 이하'));
+    const button = () => tree.root.findByType(ActionButton).props;
+    await act(async () => button().onPress());
+    expect(post).toHaveBeenCalledWith('/api/recommendations/chat/prepare', expect.objectContaining({
+      selectedConditions: expect.objectContaining({ lat: 37.5, lng: 127, travelMode: 'walk', travelMinutes: 17 }),
+    }));
+    expect(button().label).toBe('이 조건으로 카페 찾기');
+    await act(() => setTime('18'));
+    expect(button().label).toBe('검색 조건 확인하기');
+  } finally { post.mockRestore(); }
+});
+
+test('좌표 범위가 잘못되면 자연어 추천의 두 위치 필드와 이동 시간을 함께 뺀다', async () => {
+  const post = jest.spyOn(api, 'post').mockResolvedValue({
+    status: 'AWAITING_CONFIRMATION', proposalId: 'valid-proposal',
+    conditions: { maxPrice: null, purpose: null, tastes: [] },
+  });
+  jest.mocked(native.requestLocation).mockResolvedValueOnce({ latitude: 92, longitude: 127 });
+  try {
+    const { tree, input } = await render();
+    await act(() => input().props.onChangeText('커피'));
+    await act(async () => tree.root.findByType(ActionButton).props.onPress());
+    expect(post).toHaveBeenCalledWith('/api/recommendations/chat/prepare', {
+      message: '커피', selectedConditions: { maxPrice: null, purpose: null, tastes: [] },
+      location: undefined,
+    });
+  } finally { post.mockRestore(); }
+});
+
+test('위치 확인 중 조건을 바꾸면 이전 내용으로 자연어 분석을 요청하지 않는다', async () => {
+  let locate!: (point: { latitude: number; longitude: number }) => void;
+  jest.mocked(native.requestLocation).mockReturnValueOnce(new Promise(resolve => { locate = resolve; }));
+  const post = jest.spyOn(api, 'post').mockResolvedValueOnce({});
+  try {
+    const { tree, input } = await render();
+    await act(() => input().props.onChangeText('커피'));
+    let pending!: Promise<void>;
+    await act(() => { pending = tree.root.findByType(ActionButton).props.onPress(); });
+    await act(() => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '도보 5분')!.props.onPress());
+    await act(async () => {
+      locate({ latitude: 37.5, longitude: 127 });
+      await pending;
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(tree.root.findByType(ActionButton).props.loading).toBe(false);
   } finally { post.mockRestore(); }
 });

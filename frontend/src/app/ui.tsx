@@ -3,7 +3,6 @@ import Svg, { Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg
 import {
   ActivityIndicator,
   Image,
-  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,6 +14,8 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../components/common/Pressable';
+import { native } from './native';
 import { SafeAreaInsetsContext, SafeAreaView, type EdgeInsets } from 'react-native-safe-area-context';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
 
@@ -193,7 +194,7 @@ type Navigation = {
   goBack: () => void;
   canGoBack?: () => boolean;
   popTo?: (...args: any[]) => void;
-  getState?: () => { routes: ReadonlyArray<{ name: string }> };
+  getState?: () => { index?: number; routes: ReadonlyArray<{ name: string; params?: object }> };
 };
 export type TabName = '홈' | '지도' | 'AI 추천' | '휴게소' | '내 기록';
 
@@ -224,7 +225,11 @@ export function BottomTabBar({
           <Pressable
             key={tab.name}
             style={bottomNavigationStyles.tab}
-            onPress={() => onTabPress?.(tab.name)}
+            onPress={() => {
+              if (!onTabPress) return;
+              native.tabFeedback?.();
+              onTabPress(tab.name);
+            }}
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             accessibilityLabel={tab.name}
@@ -284,15 +289,21 @@ const tabRoutes: Record<TabName, string> = {
 export function TabBar({ navigation, active }: { navigation: Navigation; active?: AppTab }) {
   return <BottomTabBar activeTab={active ? tabLabels[active] : undefined}
     onTabPress={label => {
-      if (label === '지도' && navigation.popTo &&
-        (!navigation.getState || navigation.getState().routes.some(route => route.name === 'Map'))) {
+      const state = navigation.getState?.();
+      const current = state?.routes[state.index ?? state.routes.length - 1];
+      const target = tabRoutes[label];
+      if (current?.name === target && !current.params) return;
+      // 상세에서 누른 탭은 루트로 돌아가고, 같은 탭을 여러 개 쌓지 않는다.
+      const existing = state?.routes.some(route => route.name === target);
+      if (label === '지도' && navigation.popTo && (!state || existing)) {
         navigation.popTo('Map');
       } else if (label === '홈') {
         navigation.navigate('Home', undefined, { pop: true });
       } else if (label === '내 기록') {
         navigation.navigate('Calendar', undefined, { pop: true });
       } else {
-        navigation.navigate(tabRoutes[label]);
+        if (existing) navigation.navigate(target, undefined, { pop: true });
+        else navigation.navigate(target);
       }
     }} />;
 }
@@ -372,6 +383,27 @@ export function Screen({
       : white
         ? styles.whiteScreen
         : styles.screenBackground;
+  const body = (
+    <>
+      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
+        {scroll ? (
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[styles.content, contentStyle]}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[styles.flex, styles.content, contentStyle]}>
+            {children}
+          </View>
+        )}
+        {floating}
+      </View>
+      {footer}
+    </>
+  );
   return (
     <SafeAreaView
       style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
@@ -407,23 +439,8 @@ export function Screen({
           <HeaderMain navigation={navigation} />
         )
       ) : null}
-      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
-        {scroll ? (
-          <ScrollView
-            style={styles.flex}
-            contentContainerStyle={[styles.content, contentStyle]}
-            keyboardShouldPersistTaps="handled"
-          >
-            {children}
-          </ScrollView>
-        ) : (
-          <View style={[styles.flex, styles.content, contentStyle]}>
-            {children}
-          </View>
-        )}
-        {floating}
-      </View>
-      {footer}
+      {/* 뒤로 올 때 본문을 다시 밀면 지도와 손가락 위치가 어긋난다. 탭의 눌림 반응만 유지한다. */}
+      {tab ? <View testID="tab-content" style={styles.flex}>{body}</View> : body}
       {tab ? <TabBar navigation={navigation} active={tab} /> : null}
       <SafeAreaView edges={['bottom']} style={bottomArea} />
     </SafeAreaView>
@@ -486,13 +503,13 @@ export function Button({
       }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         variant === 'outline' && styles.outline,
         variant === 'kakao' && styles.kakao,
         variant === 'quiet' && styles.quiet,
         variant === 'soft' && styles.soft,
-        (disabled || loading || pressed) && styles.dim,
+        (disabled || loading) && styles.dim,
         style,
       ]}
     >

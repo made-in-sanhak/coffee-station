@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { BadgeCheck, CircleAlert, Clock, CupSoda } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';

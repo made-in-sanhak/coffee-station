@@ -20,6 +20,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import android.view.Window
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -366,6 +367,16 @@ class CoffeeDeviceModule(private val context: ReactApplicationContext) :
     } catch (error: Exception) {
       file.delete()
       throw error
+    }
+  }
+
+  // 단말의 터치 진동 설정을 존중하며 진동 권한 없이 짧은 선택 피드백만 준다.
+  @ReactMethod fun tabFeedback() {
+    main.post {
+      if (!closed) {
+        context.currentActivity?.window?.decorView
+          ?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+      }
     }
   }
 

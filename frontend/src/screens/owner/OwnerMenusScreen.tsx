@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../components/common/Pressable';
 import { native } from '../../app/native';
 import { koreanDealTime, parseDealTime } from './dealForm';
 import { useOwnerApi, useOwnerResource } from './ownerDemoScope';
@@ -331,7 +331,6 @@ export default function OwnerMenusScreen({
           testID="owner-menus-board-update"
           disabled={!selectedCafe}
           onPress={openBoardUpdate}
-          style={({ pressed }) => pressed && styles.pressed}
         >
           <Board style={styles.boardCard}>
             <View style={styles.boardIcon}>
@@ -885,7 +884,6 @@ function dealUntil(endsAt: string) {
 const styles = StyleSheet.create({
   content: { paddingTop: 14, gap: tokens.space.md, flexGrow: 1 },
   headerAction: { width: 24, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.75 },
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',

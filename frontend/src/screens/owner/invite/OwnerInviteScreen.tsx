@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../../../components/common/Pressable';
 import { ChevronRight, CircleAlert, MessageCircle } from 'lucide-react-native';
 import { getOwnerLinkStatus, verifyOwnerInvite } from '../../../api/endpoints/ownerInvite';
 import { Button, Screen, tokens } from '../../../app/ui';
@@ -114,7 +115,7 @@ export default function OwnerInviteScreen({
         footer={<View style={styles.footer}>
           <Pressable accessibilityRole="button" testID="owner-invite-inquiry"
             onPress={() => navigation.navigate('OwnerVerification')}
-            style={({ pressed }) => [styles.linkRow, pressed && o.pressed]}>
+            style={styles.linkRow}>
             <MessageCircle size={18} color={tokens.ink} />
             <Text style={[styles.linkLabel, styles.flex]}>코드가 없나요? 점주 인증 신청하기</Text>
             <ChevronRight size={18} color={tokens.muted} />

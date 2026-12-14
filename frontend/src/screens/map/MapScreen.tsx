@@ -564,6 +564,12 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
           ) : chooser === 'size' ? (
             sizes.length > 0 ? (
               <ScrollView keyboardShouldPersistTaps="handled" style={styles.sizeList}>
+                <Pressable accessibilityRole="button" accessibilityLabel="전체 사이즈"
+                  accessibilityState={{ selected: size === null }} onPress={() => { setSize(null); closeChooser(); }}
+                  style={styles.choiceRow}>
+                  <Text style={[fonts.p600, styles.choiceText, size === null && styles.selectedChoice]}>전체 사이즈</Text>
+                  {size === null && <Check size={18} color={tokens.green} strokeWidth={2} />}
+                </Pressable>
                 {sizeChoices(sizes).map(item => {
                   const selected = (size === null ? null : sizeChoiceValue(size)) === item.value;
                   return (

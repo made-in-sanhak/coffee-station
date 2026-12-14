@@ -999,6 +999,7 @@ test('사이즈 칩은 사이즈 선택 시트를 열고, 고른 사이즈를 �
     expect(content()).not.toMatch(/카페 \d+곳 보기/);
     expect(rows().every(Boolean)).toBe(true);
     expect(rows().map(item => item.props.accessibilityState.selected)).toEqual([false, false, false, false]);
+    expect(row('전체 사이즈').props.accessibilityState.selected).toBe(true);
     expect(StyleSheet.flatten(tree.root.findAll(node => node.type === ScrollView && node.props.style).map(node => node.props.style)
       .find(style => StyleSheet.flatten(style).flexShrink === 1))).toEqual({ flexGrow: 0, flexShrink: 1 });
 
@@ -1015,6 +1016,24 @@ test('사이즈 칩은 사이즈 선택 시트를 열고, 고른 사이즈를 �
     expect(sheetOpen()).toBe(false);
     expect(byLabel(tree, '사이즈 점보')).toBeDefined();
     expect(JSON.stringify(tree.toJSON())).toContain('3,500');
+
+    // 맨 위의 '전체 사이즈'로 사이즈 선택 전 상태로 돌아간다.
+    await act(() => byLabel(tree, '사이즈 점보').props.onPress());
+    expect(row('전체 사이즈').props.accessibilityState.selected).toBe(false);
+    mockResourceQuery.mockClear();
+    await act(() => row('전체 사이즈').props.onPress());
+    expect(sheetOpen()).toBe(false);
+    // 지도 조회에는 size 파라미터가 없고, 칩 라벨은 '사이즈'로 돌아온다.
+    const mapQueries = mockResourceQuery.mock.calls.filter(([path, query]) => path === '/api/cafes' && query);
+    expect(mapQueries.length).toBeGreaterThan(0);
+    for (const [, query] of mapQueries) expect(query).not.toHaveProperty('size');
+    const sizeChip = byLabel(tree, '사이즈 선택');
+    expect(sizeChip.props.label).toBe('사이즈');
+    expect(byLabel(tree, '사이즈 점보')).toBeUndefined();
+    for (const id of ['cafe-mega', 'cafe-star', 'cafe-venti']) expect(byId(tree, id)).toBeDefined();
+    await act(() => byLabel(tree, '사이즈 선택').props.onPress());
+    expect(row('전체 사이즈').props.accessibilityState.selected).toBe(true);
+    expect(rows().map(item => item.props.accessibilityState.selected)).toEqual([false, false, false, false]);
   } finally {
     await act(() => tree.unmount());
   }

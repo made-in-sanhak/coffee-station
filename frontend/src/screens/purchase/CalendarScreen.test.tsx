@@ -4,6 +4,8 @@ import { api } from '../../app/api';
 import Renderer, { act } from 'react-test-renderer';
 import type { Purchase } from '../../app/domain';
 import { useAuthStore } from '../../store/authStore';
+import { useConfigStore } from '../../store/configStore';
+import { API_BASE_URL } from '../../api/client';
 import { usePersonalStore } from '../../store/personalStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { env } from '../../utils/env';
@@ -627,4 +629,113 @@ test('real caffeine tab shows server monthly totals, my limit and day records', 
     useSessionStore.setState({ user: null, accessToken: null, refreshToken: null });
     await act(() => tree?.unmount());
   }
+});
+
+describe('record screen logout', () => {
+  const session = {
+    accessToken: 'record-service-access',
+    refreshToken: 'record-service-refresh',
+    user: { id: 7, nickname: '기록회원', profileImageUrl: null },
+  };
+  const previousFetch = globalThis.fetch;
+  let tree: Renderer.ReactTestRenderer | undefined;
+  let navigate: jest.Mock;
+  async function render(tab?: 'purchase' | 'caffeine') {
+    navigate = jest.fn();
+    mockUseResource.mockImplementation(() => ({ data: undefined, reload: jest.fn() }));
+    await act(async () => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate } as never}
+          route={{ params: tab ? { tab } : undefined } as never}
+        />,
+      );
+    });
+  }
+  const button = (label: string) =>
+    tree!.root.findAll(
+      node => node.props.label === label && typeof node.props.onPress === 'function',
+    )[0];
+  beforeEach(() => {
+    useAuthStore.getState().logout();
+    useConfigStore.setState({ backendUrl: '', hydrated: true });
+    globalThis.fetch = jest.fn(
+      async () =>
+        ({
+          ok: true,
+          json: async () => ({ success: true, data: null, message: null }),
+        } as Response),
+    );
+  });
+  afterEach(async () => {
+    await act(async () => {
+      tree?.unmount();
+    });
+    tree = undefined;
+    useAuthStore.getState().logout();
+    globalThis.fetch = previousFetch;
+    jest.restoreAllMocks();
+  });
+
+  test.each(['purchase', 'caffeine'] as const)(
+    '%s tab logs out through the shared flow and revokes the refresh token',
+    async tab => {
+      useAuthStore.getState().setSession(session);
+      const alert = jest.spyOn(Alert, 'alert');
+      await render(tab);
+      await act(() => button('기록회원 · 로그아웃').props.onPress());
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert.mock.calls[0][0]).toBe('로그아웃');
+      const confirm = alert.mock.calls[0][2]!.find(item => item.text === '로그아웃');
+      await act(async () => {
+        await confirm!.onPress!();
+      });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = jest.mocked(globalThis.fetch).mock.calls[0];
+      expect(url).toBe(API_BASE_URL + '/api/auth/logout');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        refreshToken: session.refreshToken,
+      });
+      expect(new Headers(init?.headers).get('Authorization')).toBeNull();
+      expect(useAuthStore.getState().accessToken).toBeNull();
+      expect(useSessionStore.getState().refreshToken).toBeNull();
+      expect(JSON.stringify(tree!.toJSON())).toContain('로그아웃했습니다.');
+      await act(() => button('카카오 계정으로 로그인').props.onPress());
+      expect(navigate).toHaveBeenCalledWith('Login', undefined, { pop: true });
+    },
+  );
+
+  test('cancelling the confirmation keeps the session and sends nothing', async () => {
+    useAuthStore.getState().setSession(session);
+    const alert = jest.spyOn(Alert, 'alert');
+    await render();
+    await act(() => button('기록회원 · 로그아웃').props.onPress());
+    // 확인 창이 떠 있는 동안 다시 눌러도 창은 하나만 뜬다.
+    await act(() => button('기록회원 · 로그아웃').props.onPress());
+    expect(alert).toHaveBeenCalledTimes(1);
+    const cancel = alert.mock.calls[0][2]!.find(item => item.text === '취소');
+    await act(async () => {
+      cancel!.onPress!();
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().accessToken).toBe(session.accessToken);
+    expect(button('기록회원 · 로그아웃')).toBeDefined();
+  });
+
+  test('ending a mock preview from the record screen sends no service logout', async () => {
+    useAuthStore.getState().setSession({
+      ...session,
+      accessToken: 'mock-access-token',
+      refreshToken: 'mock-refresh-token',
+    });
+    const alert = jest.spyOn(Alert, 'alert');
+    await render();
+    await act(() => button('미리보기 종료').props.onPress());
+    const confirm = alert.mock.calls[0][2]!.find(item => item.text === '종료');
+    await act(async () => {
+      await confirm!.onPress!();
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().accessToken).toBeNull();
+  });
 });

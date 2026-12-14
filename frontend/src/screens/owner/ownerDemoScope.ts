@@ -21,10 +21,10 @@ export function useOwnerBoardStore() {
   return useOwnerDemo()?.board ?? useMenuBoardStore;
 }
 
-export function useOwnerResource<T>(path: string, query?: Parameters<typeof useResource>[1], enabled = true) {
+export function useOwnerResource<T>(path: string, query?: Parameters<typeof useResource>[1], enabled = true, interval?: number) {
   const demo = useOwnerDemo();
   useOwnerDemoState();
-  const live = useResource<T>(path, query, !demo && enabled);
+  const live = useResource<T>(path, query, !demo && enabled, 0, interval);
   if (!demo) return live;
   return { data: enabled ? demo.read(path, query?.cafeId) as T : undefined, loading: false,
     error: null, errorStatus: null, reload: noop };

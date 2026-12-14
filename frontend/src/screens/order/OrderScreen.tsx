@@ -8,10 +8,11 @@ import {
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, MessageCircle, Minus, Pencil, Plus, Ticket } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
-import { ApiError } from '../../api/client';
+import { dealAvailable } from '../events/promotionModel';
+import { ApiError, getApiBaseUrl } from '../../api/client';
 import { Button, Empty, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
@@ -49,7 +50,8 @@ export default function OrderScreen({
   // 미리보기 로그인도 로그인한 상태라 로그인 버튼은 숨깁니다. 결제는 아래 token 조건대로 계속 막힙니다.
   const previewLogin = useAuthStore(state => isParkMockToken(state.accessToken));
   const account = useSessionStore(state => state.user?.id);
-  const baseUrl = useConfigStore(state => state.backendUrl);
+  const baseUrl = useConfigStore(getApiBaseUrl);
+  const client = useQueryClient();
   const deal = useResource<Deal>(`/api/deals/${encodeURIComponent(dealId)}`);
   // 선택한 매장·메뉴는 바로 그리되, 가격과 재고 검증에는 반드시 상세 응답을 쓴다.
   const previewDeal = deal.loading && !deal.error && preview?.id === dealId ? preview : undefined;
@@ -72,14 +74,15 @@ export default function OrderScreen({
     key = useRef<string | null>(null),
     working = useRef(false);
   const [recovery, setRecovery] = useState<{ quote: OrderQuote; deal: Deal }>();
-  const awaitingDeal = !deal.data && !recovery;
-  const editingLocked = busy || !!recovery || awaitingDeal;
-  const canEdit = () => !awaitingDeal && !working.current && !attempt.current.input;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+  const selling = !!deal.data && dealAvailable(deal.data, now);
+  const editingLocked = busy || !!recovery || !selling || !!deal.error;
+  const canEdit = () => !editingLocked && !working.current && !attempt.current.input;
+  const valid = selling && (deal.data?.stock ?? 0) >= quantity;
   const quote = useQuery({
     queryKey: ['order-quote', baseUrl, account, dealId, quantity],
     queryFn: () =>
@@ -87,15 +90,25 @@ export default function OrderScreen({
         dealId,
         quantity,
       }),
-    enabled: !!deal.data && !!token && !recovery,
+    enabled: valid && !deal.error && !!token && !recovery,
     retry: false,
   });
   const showQuoteProgress = useDelayedBusy(!recovery && (deal.loading || quote.isFetching));
-  const valid =
-    !!deal.data?.active &&
-    deal.data.stock >= quantity &&
-    Date.parse(deal.data.startsAt) <= now &&
-    Date.parse(deal.data.endsAt) > now;
+  // 409 하나로는 전량 품절인지 요청 수량만 부족한지 알 수 없다. 최신 상세를 한 번 확인한다.
+  const { reload: reloadDeal } = deal;
+  useEffect(() => {
+    if (quote.error instanceof ApiError && quote.error.status === 409) reloadDeal();
+  }, [quote.error, reloadDeal]);
+
+  const unavailable = deal.errorStatus === 404 || (!!deal.data && !deal.error && !selling);
+  useEffect(() => {
+    if (!unavailable || recovery) return;
+    client.setQueriesData<Deal[]>(
+      { queryKey: ['coffee-api', baseUrl, account ?? 'anonymous', '/api/deals'] },
+      items => items?.filter(item => item.id !== dealId),
+    );
+  }, [account, baseUrl, client, dealId, recovery, unavailable]);
+
   async function pay() {
     const confirmedQuote = recovery?.quote ?? quote.data;
     if (
@@ -171,7 +184,7 @@ export default function OrderScreen({
         )}
       </Screen>
     );
-  const q = recovery?.quote ?? (deal.data ? quote.data : undefined);
+  const q = recovery?.quote ?? (valid && !quote.error && !deal.error ? quote.data : undefined);
   const original = q?.originalSubtotal ?? d.originalPrice * quantity;
   const dealDiscount =
     q?.dealDiscount ?? Math.max(0, (d.originalPrice - d.price) * quantity);
@@ -204,8 +217,8 @@ export default function OrderScreen({
         />
       </View>}
     >
-      <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
-        note={discountPercent > 0 ? '시간 안에 결제하면 ' + discountPercent + '% 할인' : undefined} />
+      {(!unavailable || recovery) && <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
+        note={discountPercent > 0 ? '시간 안에 결제하면 ' + discountPercent + '% 할인' : undefined} />}
       {recovery && retrying && (
         <View style={[styles.notice, styles.top]}>
           <OText size={13} color={tokens.textSecondary}>
@@ -225,7 +238,10 @@ export default function OrderScreen({
         />
       )}
       {!recovery && !!deal.data && !deal.error && !valid && (
-        <Empty message="판매가 종료되었거나 재고가 부족한 타임딜이에요." />
+        <Empty message={selling
+          ? '남은 수량은 ' + deal.data.stock + '개예요. 주문 수량을 줄여 주세요.'
+          : deal.data.stock === 0 ? '이 타임딜은 품절됐어요.' : '지금은 판매 시간이 아니에요.'}
+          onRetry={deal.reload} />
       )}
       <View style={[styles.store, styles.top]}>
         <StoreMark name={d.cafeName} />
@@ -332,7 +348,7 @@ export default function OrderScreen({
           </View>
           <DashedRule style={styles.rule} />
           <OrderAmount label="최종 결제 금액" amount={q?.total} large />
-          {!recovery && quote.error && (
+          {!recovery && valid && !deal.error && quote.error && (
             <Empty
               message={quote.error.message}
               onRetry={() => {
@@ -375,7 +391,7 @@ export default function OrderScreen({
       <View style={styles.consent}>
         <View style={styles.grow}>
           <OrderCheck
-            disabled={awaitingDeal}
+            disabled={editingLocked}
             strong
             checked={terms && privacy}
             label="주문 내용 확인과 결제 동의 (필수)"
@@ -402,10 +418,10 @@ export default function OrderScreen({
         개인정보 제3자 제공({d.cafeName}) 포함 · 결제 후 매장이 주문을 수락하면 제조를 시작해요
       </OText>
       {consentOpen && <View style={[orderStyles.card, styles.consentItems]}>
-        <OrderCheck disabled={awaitingDeal} checked={terms} label="주문 내용을 확인했으며 결제에 동의합니다 (필수)" onPress={() => setTerms(v => !v)} />
+        <OrderCheck disabled={editingLocked} checked={terms} label="주문 내용을 확인했으며 결제에 동의합니다 (필수)" onPress={() => setTerms(v => !v)} />
         <View style={styles.privacyRow}>
           <View style={styles.grow}>
-            <OrderCheck disabled={awaitingDeal} checked={privacy} label={`개인정보 제3자 제공 동의 — ${d.cafeName} (필수)`} onPress={() => setPrivacy(v => !v)} />
+            <OrderCheck disabled={editingLocked} checked={privacy} label={`개인정보 제3자 제공 동의 — ${d.cafeName} (필수)`} onPress={() => setPrivacy(v => !v)} />
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="개인정보 제3자 제공 내용 보기" hitSlop={8} onPress={() => setPrivacyOpen(true)}>
             <OText size={12} weight={700} color={tokens.muted}>보기</OText>

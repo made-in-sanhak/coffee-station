@@ -24,6 +24,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import {
   createManualDraft,
   receiptDraftToForm,
+  receiptReviewForm,
   receiptPurchaseInputs,
   validateReceiptForm,
   type ReceiptFormItem,
@@ -78,7 +79,7 @@ export default function ReceiptReviewScreen({
     state => state.updateLocalPurchase,
   );
   const hydrated = usePersonalStore(state => state.hydrated);
-  const [form, setForm] = useState(() => receiptDraftToForm(draft));
+  const [form, setForm] = useState(() => receiptReviewForm(draft, !!localPurchaseId));
   const [confirmedStore, setConfirmedStore] = useState<string | null>(null);
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [editing, setEditing] = useState<'store' | 'date' | number | null>(
@@ -301,7 +302,7 @@ export default function ReceiptReviewScreen({
                   savedRemote.current ? '기기에 저장 다시 시도' : '저장하기'
                 }
                 disabled={
-                  saving || (!mockScan && !hydrated) || !!nameError ||
+                  saving || !form.items.length || (!mockScan && !hydrated) || !!nameError ||
                   needsAmountConfirmation || needsStoreConfirmation
                 }
                 loading={saving}
@@ -374,9 +375,10 @@ export default function ReceiptReviewScreen({
             <Text style={st.editText}>수정</Text>
           </Pressable>
           <View style={[st.fieldRow, st.fieldDivider]}>
-            <FieldMark done={longMenu < 0 && form.items.every(item => item.name)} />
+            <FieldMark done={form.items.length > 0 && longMenu < 0 && form.items.every(item => item.name)} />
             <View style={s.flex}>
               <Text style={st.label}>구매 메뉴</Text>
+              {!form.items.length && <Text style={s.muted}>구매한 메뉴를 추가해 주세요.</Text>}
               {/* 메뉴마다 눌러서 고쳐요. '수정'은 디자인처럼 첫 줄 오른쪽에만 적어요. */}
               {form.items.map((item, index) => (
                 <Pressable
@@ -420,8 +422,29 @@ export default function ReceiptReviewScreen({
             </View>
           </View>
         </View>
+        {form.excluded.map((item, index) => (
+          <Pressable key={index} accessibilityRole="button" disabled={locked}
+            accessibilityLabel={item.name + ' 메뉴에 포함하기'}
+            onPress={() => {
+              setForm(previous => {
+                if (!previous.excluded.includes(item)) return previous;
+                return {
+                  ...previous,
+                  items: [...previous.items, item],
+                  excluded: previous.excluded.filter(entry => entry !== item),
+                };
+              });
+              setConfirmedAmount(null);
+              setError(null);
+            }} style={st.excluded}>
+            <Text style={[s.flex, s.muted]}>
+              메뉴에서 제외 · {item.name}{item.amount ? ' ' + formatMoney(Number(item.amount)) : ''}
+            </Text>
+            <Text style={st.editText}>메뉴에 포함</Text>
+          </Pressable>
+        ))}
         <View style={st.amount}>
-          <Text style={st.amountLabel}>결제 금액</Text>
+          <Text style={st.amountLabel}>{totalMismatch ? '저장할 메뉴 금액' : '결제 금액'}</Text>
           <View style={st.amountValue}>
             <Text style={st.total}>{amount.toLocaleString('ko-KR')}</Text>
             <Text style={st.unit}>원</Text>
@@ -731,6 +754,7 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
   },
   addMenu: { alignSelf: 'flex-start', paddingVertical: tokens.space.xs },
+  excluded: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   amount: {
     flexDirection: 'row',
     alignItems: 'center',

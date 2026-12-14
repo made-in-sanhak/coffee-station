@@ -11,7 +11,9 @@ import { Pressable } from '../../components/common/Pressable';
 import { Coffee, Timer, X, Zap } from 'lucide-react-native';
 import { useResource } from '../../app/api';
 import { Button, formatMoney, tokens } from '../../app/ui';
-import type { Cafe, Deal, Event } from '../../app/domain';
+import { useScreenActive } from '../../components/common/useScreenActive';
+import { usePromotions } from './usePromotions';
+import type { Cafe } from '../../app/domain';
 import { remainingTime } from '../order/orderFlow';
 import { selectPromotion } from './promotionModel';
 
@@ -27,20 +29,8 @@ export default function TimeDealPromotion({
 }: {
   navigation: PromotionNavigation;
 }) {
-  const [focused, setFocused] = useState(navigation.isFocused?.() ?? true);
-  useEffect(() => {
-    const focus = navigation.addListener?.('focus', () => {
-      setFocused(true);
-      setNow(Date.now());
-    });
-    const blur = navigation.addListener?.('blur', () => setFocused(false));
-    return () => {
-      focus?.();
-      blur?.();
-    };
-  }, [navigation]);
-  const events = useResource<Event[]>('/api/events');
-  const deals = useResource<Deal[]>('/api/deals');
+  const focused = useScreenActive(navigation);
+  const { events, deals } = usePromotions(focused);
   const cafes = useResource<Cafe[]>('/api/cafes');
   const [open, setOpen] = useState(false),
     [now, setNow] = useState(Date.now()),
@@ -55,6 +45,7 @@ export default function TimeDealPromotion({
   }, [hydrate]);
   useEffect(() => {
     if (!focused) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [focused]);

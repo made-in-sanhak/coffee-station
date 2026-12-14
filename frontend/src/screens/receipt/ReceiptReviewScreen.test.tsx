@@ -548,3 +548,20 @@ test('an unexplained 409 keeps the request key so a lost response is never saved
   expect(control(tree, 'receipt-verification-note')).toBeUndefined();
   await act(() => tree.unmount());
 });
+
+test('인식한 1회용 컵은 메뉴에서 분리하되 금액 차이를 확인하고 원하면 복원할 수 있다', async () => {
+  const cup = { menuName: '1회용 컵', quantity: 1, unitPrice: 300, caffeineMg: null };
+  const { tree } = await render({ ...draft, total: 2300, scanned: true, items: [...draft.items, cup] });
+  try {
+    expect(control(tree, 'receipt-edit-item-1')).toBeUndefined();
+    expect(control(tree, 'receipt-save').props.disabled).toBe(true);
+    const restore = tree.root.findAllByProps({ accessibilityLabel: '1회용 컵 메뉴에 포함하기' })[0];
+    await act(() => {
+      restore.props.onPress();
+      restore.props.onPress();
+    });
+    expect(control(tree, 'receipt-edit-item-1')).toBeDefined();
+    expect(control(tree, 'receipt-edit-item-2')).toBeUndefined();
+    expect(control(tree, 'receipt-save').props.disabled).toBe(false);
+  } finally { await act(() => tree.unmount()); }
+});

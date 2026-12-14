@@ -3,7 +3,7 @@ import { Linking, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
 import { ScreenInsets } from '../../components/common/ScreenInsets';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Bell, Check, ChevronRight, CupSoda, Pencil, Route } from 'lucide-react-native';
+import { Check, ChevronRight, CupSoda, Info, Pencil, Route } from 'lucide-react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { api } from '../../app/api';
 import { useOrder } from './useOrder';
@@ -104,19 +104,21 @@ export default function OrderCompleteScreen({
               결제가 완료됐어요
             </OText>
           </View>
-          <OText size={14} color={tokens.v2.onBoardSubtle} lineHeight={20.3} style={styles.status}>
-            {o.cancellationPending
-              ? '환불 처리 결과를 확인하고 있어요'
-              : `${o.cafeName}에서 `}
-            {!o.cancellationPending &&
-              (current === 1
-                ? '주문을 확인하고 있어요'
-                : current === 2
-                ? '제조하고 있어요'
-                : current === 3
-                ? '픽업을 기다리고 있어요'
-                : '픽업을 완료했어요')}
-          </OText>
+          <View accessibilityLiveRegion="polite">
+            <OText size={14} color={tokens.v2.onBoardSubtle} lineHeight={20.3} style={styles.status}>
+              {o.cancellationPending
+                ? '환불 처리 결과를 확인하고 있어요'
+                : `${o.cafeName}에서 `}
+              {!o.cancellationPending &&
+                (current === 1
+                  ? '주문을 확인하고 있어요'
+                  : current === 2
+                  ? '제조하고 있어요'
+                  : current === 3
+                  ? '픽업 준비를 마쳤어요'
+                  : '픽업을 완료했어요')}
+            </OText>
+          </View>
           <Board style={styles.pickupBoard}>
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
               <Svg width="100%" height="100%">
@@ -172,11 +174,11 @@ export default function OrderCompleteScreen({
               </View>
             ))}
           </View>
-          {current === 1 && (
+          {current === 1 && !o.cancellationPending && (
             <View style={[orderStyles.card, styles.notice]}>
-              <Bell size={18} color={tokens.textSecondary} />
+              <Info size={18} color={tokens.textSecondary} />
               <OText size={14} color={tokens.textSecondary} lineHeight={21} style={styles.grow}>
-                매장이 주문을 받으면 알림으로 알려 드려요
+                주문 수락과 픽업 준비 상태는 이 화면에서 확인할 수 있어요.
               </OText>
             </View>
           )}

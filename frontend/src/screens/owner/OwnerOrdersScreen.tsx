@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { useScreenActive } from '../../components/common/useScreenActive';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
-import { Bell, ChevronLeft, MessageSquare, Timer } from 'lucide-react-native';
+import { ChevronLeft, CupSoda, MessageSquare, Timer } from 'lucide-react-native';
 import { useOwnerApi, useOwnerDemo, useOwnerResource } from './ownerDemoScope';
 import { Button, Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Order, OwnerDashboard } from '../../app/domain';
@@ -18,37 +19,18 @@ export default function OwnerOrdersScreen({
 }: RootStackScreenProps<'OwnerOrders'>) {
   const demo = useOwnerDemo();
   const api = useOwnerApi();
+  const active = useScreenActive(navigation);
   const orders = useOwnerResource<Order[]>('/api/owner/orders', {
     cafeId: route.params?.cafeId,
-  });
+  }, !!demo || active, 4000);
   const dashboard = useOwnerResource<OwnerDashboard>('/api/owner/dashboard', {
     cafeId: route.params?.cafeId,
-  });
+  }, !!demo || active);
   const reception = useOrderReception(route.params?.cafeId ?? dashboard.data?.selectedCafeId);
   const [tab, setTab] = useState('new'),
     [busy, setBusy] = useState<string | null>(null),
     [error, setError] = useState<string | null>(null);
   const working = useRef(false);
-  const [focused, setFocused] = useState(navigation.isFocused?.() !== false);
-  const { reload: reloadOrders } = orders;
-  const { reload: reloadDashboard } = dashboard;
-  useEffect(() => {
-    const focus = navigation.addListener?.('focus', () => {
-      setFocused(true);
-      reloadOrders();
-      reloadDashboard();
-    });
-    const blur = navigation.addListener?.('blur', () => setFocused(false));
-    return () => {
-      focus?.();
-      blur?.();
-    };
-  }, [navigation, reloadOrders, reloadDashboard]);
-  useEffect(() => {
-    if (demo || !focused) return;
-    const timer = setInterval(reloadOrders, 4000);
-    return () => clearInterval(timer);
-  }, [reloadOrders, focused, demo]);
   async function transition(
     order: Order,
     action: 'accept' | 'reject' | 'ready' | 'complete',
@@ -117,7 +99,7 @@ export default function OwnerOrdersScreen({
           {[
             ['new', `신규 ${count('PAID')}`],
             ['making', `제조 중 ${count('ACCEPTED')}`],
-            ['ready', '픽업 대기'],
+            ['ready', `픽업 대기 ${count('READY')}`],
             ['done', `완료 ${count('PICKED_UP')}`],
             ['cancelled', '취소'],
           ].map(([id, label]) => (
@@ -217,10 +199,10 @@ export default function OwnerOrdersScreen({
             )}
             {o.status === 'ACCEPTED' && (
               <ActionButton
-                label="픽업 준비 완료 알리기"
+                label="픽업 대기로 변경"
                 tone="soft"
                 size="medium"
-                icon={Bell}
+                icon={CupSoda}
                 loading={busy === o.id}
                 disabled={locked}
                 onPress={() => {

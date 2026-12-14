@@ -1,4 +1,5 @@
 import {
+  receiptReviewForm,
   createManualDraft,
   validateReceiptForm,
   parseReceiptForm,
@@ -114,4 +115,21 @@ test('menu caffeine data passes through without a caffeine total', () => {
   expect(parsed).toMatchObject({ totalAmount: 7000, totalCups: 3 });
   expect(parsed).not.toHaveProperty('caffeineMg');
   expect(parsed.items.map(item => item.caffeineMg)).toEqual([150, undefined]);
+});
+
+test('포장 항목은 인식한 영수증에서만 분리하고 실제 매장 상품과 직접 기록은 건드리지 않는다', () => {
+  const item = { quantity: 1, unitPrice: 1000, caffeineMg: null };
+  const draft = {
+    storeName: '카페', purchasedAt: '2026-12-12T01:00:00Z', verified: false, total: 4000,
+    items: [
+      { ...item, menuName: '일회용컵 (보증금)' },
+      { ...item, menuName: '아이스 컵케이크' },
+      { ...item, menuName: '컵홀더', matchedMenuId: '7' },
+      { ...item, menuName: '아메리카노' },
+    ],
+  };
+  const form = receiptReviewForm({ ...draft, scanned: true });
+  expect(form.items.map(row => row.name)).toEqual(['아이스 컵케이크', '컵홀더', '아메리카노']);
+  expect(receiptReviewForm(draft).items).toHaveLength(4);
+  expect(draft.items).toHaveLength(4);
 });

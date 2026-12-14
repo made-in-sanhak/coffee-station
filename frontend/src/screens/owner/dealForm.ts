@@ -25,3 +25,17 @@ export function parseDealTime(value: string): string {
     throw new Error('존재하는 날짜를 입력해 주세요.');
   return new Date(normalized).toISOString();
 }
+
+// 새 딜의 시작을 기본 종료 시각 뒤로 옮기면 기존 소요 시간을 유지한다.
+// 이미 등록된 딜의 종료 시각은 점주가 직접 바꾼 경우에만 변경한다.
+export function moveDealStart<T extends { id?: string; startsAt: string; endsAt: string }>(
+  deal: T, startsAt: string,
+): T {
+  const next = Date.parse(parseDealTime(startsAt));
+  const end = Date.parse(parseDealTime(deal.endsAt));
+  const duration = end - Date.parse(parseDealTime(deal.startsAt));
+  const endsAt = !deal.id && next >= end && duration > 0
+    ? koreanDealTime(next + duration)
+    : deal.endsAt;
+  return { ...deal, startsAt, endsAt };
+}

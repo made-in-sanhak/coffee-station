@@ -22,7 +22,10 @@ import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
 import { usePersonalStore } from '../../store/personalStore';
-import type { Cafe, Deal, Event, Menu, Review } from '../../app/domain';
+import { useScreenActive } from '../../components/common/useScreenActive';
+import { dealAvailable, eventAvailable } from '../events/promotionModel';
+import { usePromotions } from '../events/usePromotions';
+import type { Cafe, Deal, Menu, Review } from '../../app/domain';
 import {
   Board,
   Button,
@@ -96,18 +99,30 @@ export default function CafeDetailScreen({
   const menuResource = useResource<Menu[]>(
     `/api/cafes/${encodeURIComponent(cafeId)}/menus`, undefined, needsMenus,
   );
-  const dealResource = useResource<Deal[]>('/api/deals');
-  const eventResource = useResource<Event[]>('/api/events');
+  const screenActive = useScreenActive(navigation);
+  const { deals, events } = usePromotions(screenActive);
   const reviews = useResource<Review[]>('/api/reviews', { cafeId }, Boolean(detail.data || suppliedCafe));
   const latestReview = reviews.data?.find(item => item.cafeId === cafeId);
   const favorite = usePersonalStore(state => state.favoriteIds.includes(cafeId));
   const toggleFavorite = usePersonalStore(state => state.toggleFavorite);
 
-  const event = eventResource.data?.find(
-    item =>
-      item.cafeId === cafeId &&
-      (!item.endsAt || new Date(item.endsAt).getTime() > Date.now()),
+  const now = Date.now();
+  const availableDeals = deals.data?.filter(item => item.cafeId === cafeId && dealAvailable(item, now));
+  const deal = availableDeals?.[0];
+  const event = events.data?.find(item =>
+    item.cafeId === cafeId && eventAvailable(item, now) &&
+    (!item.dealId || availableDeals?.some(d => d.id === item.dealId)),
   );
+  // 매초 상세 화면 전체를 그리지 않고 노출 중인 딜·소식이 끝날 때만 다시 고른다.
+  const [, setExpiredAt] = useState(0);
+  const expiresAt = Math.min(...[deal?.endsAt, event?.endsAt].map(end => end ? Date.parse(end) : Infinity));
+  useEffect(() => {
+    if (!screenActive || !Number.isFinite(expiresAt)) return;
+    const delay = Math.max(0, expiresAt - Date.now());
+    if (delay > 2147483647) return;
+    const timer = setTimeout(() => setExpiredAt(expiresAt), delay);
+    return () => clearTimeout(timer);
+  }, [screenActive, expiresAt]);
 
   const cafe = detail.data
     ? {
@@ -179,15 +194,6 @@ export default function CafeDetailScreen({
   const visibleMenus = showAllMenus
     ? filteredMenus
     : filteredMenus.slice(0, COLLAPSED_MENU_COUNT);
-
-  const deal = dealResource.data?.find(
-    item =>
-      item.cafeId === cafeId &&
-      item.active &&
-      item.stock > 0 &&
-      new Date(item.startsAt).getTime() <= Date.now() &&
-      new Date(item.endsAt).getTime() > Date.now(),
-  );
 
   const [opening, setOpening] = useState(false);
   const showOpening = useDelayedBusy(opening);
@@ -578,7 +584,7 @@ export default function CafeDetailScreen({
               )}
               {deal && (
                 <Pressable accessibilityRole="button" accessibilityLabel="타임딜 주문하기" style={styles.deal}
-                  onPress={() => navigation.navigate('Order', { dealId: deal.id, preview: deal })}>
+                  onPress={() => { if (dealAvailable(deal, Date.now())) navigation.navigate('Order', { dealId: deal.id, preview: deal }); }}>
                   <Timer size={24} color={tokens.ink} strokeWidth={2} />
                   <View style={styles.flex}>
                     <Text numberOfLines={1} style={[fonts.p800, styles.dealTitle]}>
@@ -595,7 +601,13 @@ export default function CafeDetailScreen({
               )}
               {event && (
                 <Pressable accessibilityRole="button" accessibilityLabel="카페 소식 보기"
-                  onPress={() => event.dealId ? navigation.navigate('Order', { dealId: event.dealId }) : navigation.navigate('Events')}
+                  onPress={() => {
+                    if (!eventAvailable(event, Date.now())) return;
+                    if (!event.dealId) return navigation.navigate('Events');
+                    const linked = availableDeals?.find(item => item.id === event.dealId);
+                    if (linked && dealAvailable(linked, Date.now()))
+                      navigation.navigate('Order', { dealId: linked.id, preview: linked });
+                  }}
                   style={[styles.card, styles.news]}>
                   <View style={styles.newsIcon}>
                     <Megaphone size={18} color={tokens.v2.warm} strokeWidth={2} />

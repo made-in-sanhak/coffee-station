@@ -57,10 +57,10 @@ export default function OwnerScreen({
     { label: '길찾기 시작', note: '우리 매장을 경유지로 넣은 횟수', value: d?.directions, change: d?.directionsChange, unit: '회' },
     {
       label: '영수증 인증',
-      note: '우리 매장 영수증이 인증된 건수',
+      note: d?.verifiedReceipts == null ? '매장별 인증 수는 제공되지 않아요' : '우리 매장 영수증이 인증된 건수',
       value: d?.verifiedReceipts,
       change: d?.verifiedReceiptsChange,
-      unit: '건',
+      unit: d?.verifiedReceipts == null ? '' : '건',
     },
   ];
   async function resolve(
@@ -148,18 +148,20 @@ export default function OwnerScreen({
                 <ChevronDown size={20} color={tokens.white} />
               </Row>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="가격 확인 요청 보기"
-              onPress={() => { setError(null); setRequestsOpen(true); }} style={styles.requestsBanner}>
-              <Receipt size={20} color={tokens.ink} />
-              <View style={s.grow}>
-                <Txt size={14} style={t.p800}>가격 확인 요청 {requestCount}건</Txt>
-                <Txt size={13}>
-                  {requests[0] ? '영수증 제보: ' + requests[0].menuName + ' ' + formatMoney(requests[0].currentPrice) +
-                    ' → ' + formatMoney(requests[0].reportedPrice) : '새로운 가격 확인 요청이 없습니다'}
-                </Txt>
-              </View>
-              <Row style={styles.checkPrice}><Txt size={14} style={t.p800}>확인</Txt><ChevronRight size={16} color={tokens.ink} /></Row>
-            </Pressable>
+            {requestCount > 0 && (
+              <Pressable accessibilityRole="button" accessibilityLabel="가격 확인 요청 보기"
+                onPress={() => { setError(null); setRequestsOpen(true); }} style={styles.requestsBanner}>
+                <Receipt size={20} color={tokens.ink} />
+                <View style={s.grow}>
+                  <Txt size={14} style={t.p800}>가격 확인 요청 {requestCount}건</Txt>
+                  <Txt size={13}>
+                    {requests[0] ? requests[0].menuName + ' ' + formatMoney(requests[0].currentPrice) +
+                      ' → ' + formatMoney(requests[0].reportedPrice) : '요청 내역 보기'}
+                  </Txt>
+                </View>
+                <Row style={styles.checkPrice}><Txt size={14} style={t.p800}>확인</Txt><ChevronRight size={16} color={tokens.ink} /></Row>
+              </Pressable>
+            )}
           </>
         )}
       </View>
@@ -516,7 +518,8 @@ const CHART_ZERO = 135.1;
 const CHART_STEP = 48;
 
 function WeeklyChart({ days }: { days: NonNullable<OwnerDashboard['weeklyViews']> }) {
-  const scale = Math.max(200, Math.ceil(Math.max(0, ...days.map(day => day.count)) / 200) * 200);
+  const peak = Math.max(0, ...days.map(day => day.count));
+  const scale = Math.max(1, Math.ceil(peak / 20)) * 20;
   return (
     <Card style={[styles.flatCard, styles.chart]}>
       <Row style={styles.section}>
@@ -537,7 +540,7 @@ function WeeklyChart({ days }: { days: NonNullable<OwnerDashboard['weeklyViews']
               return (
                 <View key={day.date} style={styles.barColumn} accessibilityLabel={day.date + ' 매장 페이지 조회 ' + day.count + '회'}>
                   <Txt size={13} color={current ? tokens.ink : tokens.textFaint} style={[t.n700, styles.barValue]}>{day.count}</Txt>
-                  <View style={[styles.chartBar, { height: Math.max(1, day.count / scale * CHART_STEP * 2) }, current && styles.chartBarCurrent]} />
+                  <View style={[styles.chartBar, { height: day.count / scale * CHART_STEP * 2 }, current && styles.chartBarCurrent]} />
                   <Txt size={12} color={current ? tokens.ink : tokens.muted} style={[t.p700, styles.barDay]}>
                     {new Date(day.date + 'T00:00:00+09:00').toLocaleDateString('ko-KR', { weekday: 'short', timeZone: 'Asia/Seoul' })}
                   </Txt>

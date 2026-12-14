@@ -56,13 +56,13 @@ const mockDashboard = (id: string) => ({
   deals: [],
   detailViews: id === 'cafe-a' ? 1284 : 20,
   directions: 86,
-  verifiedReceipts: 142,
+  verifiedReceipts: id === 'cafe-a' ? 142 : undefined,
   detailViewsChange: 12,
   directionsChange: null,
-  verifiedReceiptsChange: -5,
+  verifiedReceiptsChange: id === 'cafe-a' ? -5 : undefined,
   weeklyViews: [
     { date: '2026-11-06', count: 3 },
-    { date: '2026-11-07', count: 5 },
+    { date: '2026-11-07', count: id === 'cafe-a' ? 5 : 23 },
   ],
   priceRequests: id === 'cafe-a' ? [mockRequest] : [],
 });
@@ -156,6 +156,7 @@ test('owner dashboard displays recorded metrics and daily chart instead of perma
   });
   expect(text(tree!)).toContain('1,284');
   expect(text(tree!)).toContain('142');
+  expect(text(tree!)).toMatch(/\b20\s+10\s+0\b/);
   expect(text(tree!)).not.toContain('집계 대기');
   expect(
     tree!.root.findAll(
@@ -176,6 +177,10 @@ test('selected owner cafe controls dashboard query, reviews destination and even
   expect(mockResource).toHaveBeenLastCalledWith('/api/owner/dashboard', {
     cafeId: 'cafe-b',
   });
+  expect(text(tree!)).toContain('매장별 인증 수는 제공되지 않아요');
+  expect(text(tree!)).not.toContain('142');
+  expect(text(tree!)).toMatch(/\b40\s+20\s+0\b/);
+  expect(action(tree!, '가격 확인 요청 보기')).toBeUndefined();
   const review = tree!.root.findAll(
     node =>
       node.props.title === '리뷰 관리' &&

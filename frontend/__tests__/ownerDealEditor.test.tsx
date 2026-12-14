@@ -1,8 +1,10 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
+import { Text } from 'react-native';
 import OwnerMenusScreen from '../src/screens/owner/OwnerMenusScreen';
 import { api } from '../src/app/api';
 let mockDeals: any[] = [];
+let mockMenusLoading = false;
 const mockReload = jest.fn();
 const mockMenu = {
   id: '1',
@@ -21,11 +23,15 @@ jest.mock('../src/app/api', () => ({
         ? { cafes: [{ id: '101', name: '내 매장' }], deals: [] }
         : p === '/api/owner/deals'
         ? mockDeals
-        : p.endsWith('/menus')
-        ? [mockMenu]
+        : p.endsWith('/menus') && !mockMenusLoading
+        ? [
+            mockMenu,
+            { ...mockMenu, id: '2', name: '라떼', price: 2400, temperature: 'HOT' },
+            { ...mockMenu, id: '3', name: '품절 메뉴', available: false },
+          ]
         : undefined,
     error: null,
-    loading: false,
+    loading: p.endsWith('/menus') && mockMenusLoading,
     reload: mockReload,
   }),
 }));
@@ -44,9 +50,12 @@ const field = (tree: Renderer.ReactTestRenderer, label: string) =>
   tree.root.findAll(
     n => n.props.label === label && typeof n.props.onChangeText === 'function',
   )[0];
+const action = (tree: Renderer.ReactTestRenderer, label: string) =>
+  tree.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0];
 beforeEach(() => {
   jest.clearAllMocks();
   mockDeals = [];
+  mockMenusLoading = false;
   jest.useFakeTimers().setSystemTime(new Date('2026-11-30T10:00:00Z'));
 });
 afterEach(() => jest.useRealTimers());
@@ -62,7 +71,7 @@ test('event editor saves Korean input as UTC, scopes menu options, and ignores r
     );
   });
   try {
-    expect(field(tree, '시작 시간 (한국 시간)').props.value).toBe(
+    expect(action(tree, '시작 시간 (한국 시간)').props.accessibilityValue.text).toBe(
       '2026-11-30 19:00',
     );
     await act(() => {
@@ -125,6 +134,7 @@ test('editing a deal sends its revision and allows closing it without modifying 
   try {
     await act(() => open().props.onPress());
     expect(button(tree, '이벤트 종료')).toBeDefined();
+    expect(action(tree, '대상 메뉴')).toBeUndefined();
     await act(async () => button(tree, '이벤트 저장').props.onPress());
     expect(api.patch).toHaveBeenCalledWith(
       '/api/owner/deals/deal-one',
@@ -133,6 +143,73 @@ test('editing a deal sends its revision and allows closing it without modifying 
     await act(() => open().props.onPress());
     await act(async () => button(tree, '이벤트 종료').props.onPress());
     expect(api.delete).toHaveBeenCalledWith('/api/owner/deals/deal-one');
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('판매 중인 옵션과 시작 시각을 바꾸면 정가와 자정을 넘기는 종료 시각이 함께 바뀐다', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<OwnerMenusScreen navigation={nav as never}
+      route={{ params: { cafeId: '101', mode: 'event' } } as never} />);
+  });
+  try {
+    await act(() => action(tree, '대상 메뉴').props.onPress());
+    expect(action(tree, '아이스 품절 메뉴 · 레귤러, 정가 3,000원')).toBeUndefined();
+    await act(() => action(tree, '핫 라떼 · 레귤러, 정가 2,400원').props.onPress());
+    expect(field(tree, '판매 가격 (원)').props.value).toBe('2400');
+    await act(() => action(tree, '시작 시간 (한국 시간)').props.onPress());
+    const pick = (time: string) => tree.root.findAllByType(Text).find(
+      node => typeof node.props.onPress === 'function' && node.props.children.join('') === time,
+    )!.props.onPress();
+    await act(() => { pick('23시'); pick('55분'); });
+    await act(() => button(tree, '선택 완료').props.onPress());
+    expect(action(tree, '종료 시간 (한국 시간)').props.accessibilityValue.text).toBe('2026-12-01 00:10');
+    await act(() => action(tree, '종료 시간 (한국 시간)').props.onPress());
+    await act(() => pick('27분'));
+    await act(() => button(tree, '취소').props.onPress());
+    await act(async () => button(tree, '이벤트 저장').props.onPress());
+    expect(api.post).toHaveBeenCalledWith('/api/owner/deals', expect.objectContaining({
+      menuId: '2', price: 2400, startsAt: '2026-11-30T14:55:00.000Z', endsAt: '2026-11-30T15:10:00.000Z',
+    }));
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('메뉴를 기다릴 때도 이벤트 입력창이 열리고 닫은 뒤 늦은 응답이 와도 다시 열리지 않는다', async () => {
+  mockMenusLoading = true;
+  const screen = () => <OwnerMenusScreen navigation={nav as never}
+    route={{ params: { cafeId: '101', mode: 'event' } } as never} />;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(screen()); });
+  try {
+    expect(button(tree, '이벤트 저장').props.disabled).toBe(true);
+    await act(() => button(tree, '닫기').props.onPress());
+    mockMenusLoading = false;
+    await act(() => tree.update(screen()));
+    expect(button(tree, '이벤트 저장')).toBeUndefined();
+    expect(action(tree, '커피 상세 수정')).toBeDefined();
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('점주 메뉴의 한글 온도 선택을 기존 서버 옵션으로 저장한다', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<OwnerMenusScreen navigation={nav as never}
+      route={{ params: { cafeId: '101' } } as never} />);
+  });
+  try {
+    await act(() => action(tree, '커피 상세 수정').props.onPress());
+    expect(action(tree, '온도 아이스').props.accessibilityState.checked).toBe(true);
+    await act(() => action(tree, '온도 핫').props.onPress());
+    await act(async () => button(tree, '메뉴 저장').props.onPress());
+    expect(api.patch).toHaveBeenCalledWith('/api/owner/menus/1', expect.objectContaining({
+      temperature: 'HOT', size: 'Regular', name: '커피',
+    }));
   } finally {
     await act(() => tree.unmount());
   }

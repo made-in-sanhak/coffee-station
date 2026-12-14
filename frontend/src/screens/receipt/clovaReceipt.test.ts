@@ -1,5 +1,5 @@
 import { clovaReceiptDraft } from './clovaReceipt';
-import { receiptDraftToForm } from './receiptForm';
+import { receiptDraftToForm, receiptPurchaseInputs } from './receiptForm';
 
 const word = (inferText: string, x: number, y: number) => ({
   inferText,
@@ -153,4 +153,23 @@ test('server drafts keep the receipt id for verification and the reason when it 
   const unverifiable = clovaReceiptDraft({ ...server, verificationNote: note });
   expect(unverifiable.id).toBeUndefined();
   expect(unverifiable.verificationNote).toBe(note);
+});
+
+test('서버가 확인한 매장만 인증 구매의 캘린더와 리뷰에 연결한다', () => {
+  const server = {
+    scanned: true, storeName: 'Made_In_Sanhak', matchedCafeId: '990101',
+    id: '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d',
+    purchasedAt: '2026-12-13T01:15:23.000Z', total: 1000,
+    items: [{ menuName: '아메리카노', quantity: 1, unitPrice: 1000, caffeineMg: null }],
+  };
+  const draft = clovaReceiptDraft(server);
+  const form = receiptDraftToForm(draft);
+  expect(receiptPurchaseInputs(form, draft)[0]).toMatchObject({
+    cafeId: '990101', receiptId: server.id, source: 'ocr', purchasedAt: server.purchasedAt,
+  });
+  expect(receiptPurchaseInputs(form, draft, true)[0].cafeId).toBeUndefined();
+  expect(receiptPurchaseInputs({ ...form, storeName: '다른 매장' }, draft)[0].cafeId).toBeUndefined();
+  expect(receiptPurchaseInputs(form, { ...draft, id: undefined })[0].cafeId).toBeUndefined();
+  expect(clovaReceiptDraft({ ...server, storeMatch: 'conflict' }).matchedCafeId).toBeUndefined();
+  expect(clovaReceiptDraft({ ...server, matchedCafeId: '카페' }).matchedCafeId).toBeUndefined();
 });

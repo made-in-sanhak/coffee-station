@@ -21,6 +21,7 @@ import {
 const mockResources: Record<string, unknown> = {};
 const mockSecureSet = jest.fn().mockResolvedValue(undefined);
 const mockRequestLocation = jest.fn();
+const mockGetLocation = jest.fn().mockRejectedValue(new Error('권한 없음'));
 const mockRecognizeSpeech = jest.fn();
 const mockResourceQuery = jest.fn();
 const mockPriceReload = jest.fn();
@@ -60,6 +61,7 @@ jest.mock('../src/app/api', () => ({
 jest.mock('../src/app/native', () => ({
   native: {
     secureSet: (...args: unknown[]) => mockSecureSet(...args),
+    getLocation: () => mockGetLocation(),
     requestLocation: () => mockRequestLocation(),
     recognizeSpeech: () => mockRecognizeSpeech(),
   },
@@ -108,6 +110,7 @@ beforeEach(() => {
   mockRequestLocation.mockReset();
   mockRecognizeSpeech.mockReset();
   mockResourceQuery.mockClear();
+  mockGetLocation.mockClear();
   mockPriceReload.mockClear();
   mockSizeReload.mockClear();
   mockPriceState.loading = false;
@@ -144,6 +147,36 @@ async function layoutMap(tree: Renderer.ReactTestRenderer) {
     nativeEvent: { layout: { width: 390, height: 660 } },
   }));
 }
+
+test('지도 첫 진입은 이미 허용한 기기 위치를 사용하고 권한 창을 띄우지 않는다', async () => {
+  const coordinate = { latitude: 37.401, longitude: 126.81 };
+  mockGetLocation.mockResolvedValueOnce(coordinate);
+  const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  try {
+    expect(useExploreSession.getState().center).toEqual(coordinate);
+    expect(useExploreSession.getState().command).toMatchObject({ currentLocation: true });
+    expect(mockRequestLocation).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('첫 위치 응답이 늦어도 이미 시작한 행신역 검색을 되돌리지 않는다', async () => {
+  let resolve!: (position: { latitude: number; longitude: number }) => void;
+  mockGetLocation.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  try {
+    await act(() => useExploreSession.getState().search('행신역'));
+    await act(async () => resolve({ latitude: 37.401, longitude: 126.81 }));
+    expect(useExploreSession.getState().command).toMatchObject({ type: 'search', query: '행신역' });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
 
 test('지도 오류와 재시도는 검색창과 매장 목록 사이의 보이는 영역에 둔다', async () => {
   const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());

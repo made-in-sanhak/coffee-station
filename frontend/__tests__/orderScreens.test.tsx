@@ -8,6 +8,7 @@ import OrderCompleteScreen from '../src/screens/order/OrderCompleteScreen';
 import OwnerScreen from '../src/screens/owner/OwnerScreen';
 import OwnerMenusScreen from '../src/screens/owner/OwnerMenusScreen';
 import { api } from '../src/app/api';
+import { ApiError, getApiBaseUrl } from '../src/api/client';
 import EventsScreen from '../src/screens/events/EventsScreen';
 import { native } from '../src/app/native';
 import OrderScreen from '../src/screens/order/OrderScreen';
@@ -190,6 +191,24 @@ test('owner permission errors are shown without a fabricated dashboard', async (
   expect(renderedText(tree!)).not.toContain('1,284');
   await act(() => tree!.unmount());
 });
+test('고객 화면에서 주문 수락과 픽업 준비를 서버 상태에 맞춰 안내한다', async () => {
+  const view = () => (
+    <OrderCompleteScreen navigation={navigation as never} route={{ params: { orderId: order.id } } as never} />
+  );
+  mockData['/api/orders/order-1'] = { ...order, status: 'PAID' };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(view()); });
+  try {
+    expect(renderedText(tree)).toContain('이 화면에서 확인');
+    mockData['/api/orders/order-1'] = { ...order, status: 'READY' };
+    await act(() => tree.update(view()));
+    expect(renderedText(tree)).toContain('픽업 준비를 마쳤어요');
+    expect(renderedText(tree)).not.toContain('주문을 확인하고 있어요');
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('an uncertain refund is shown as pending and cannot be submitted twice', async () => {
   mockData['/api/orders/order-1'] = {
     ...order,
@@ -436,6 +455,83 @@ test('주문서는 같은 딜의 메뉴만 먼저 그리고 상세 응답 전에
     expect(jest.mocked(api.post).mock.calls[0][1]).not.toHaveProperty('couponId');
     expect(renderedText(tree)).not.toContain('영수증 인증 쿠폰');
     expect(tree.root.findAllByProps({ accessibilityLabel: '쿠폰 선택' })).toHaveLength(0);
+  } finally {
+    await act(() => tree?.unmount());
+    client.clear();
+    useSessionStore.setState(session);
+  }
+});
+
+test('재고가 0으로 확인된 타임딜만 목록에서 제외하고 새 견적을 요청하지 않는다', async () => {
+  const session = useSessionStore.getState();
+  useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
+  const deal: Deal = {
+    id: 'sold', cafeId: 'cafe', cafeName: '테스트 매장', menuId: 'menu', menuName: '아메리카노',
+    originalPrice: 2000, price: 1200, stock: 1, active: true,
+    startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 60000).toISOString(),
+  };
+  const client = new QueryClient();
+  const list = ['coffee-api', getApiBaseUrl(), '1', '/api/deals', {}];
+  const other = { ...deal, id: 'available' };
+  client.setQueryData(list, [deal, other]);
+  mockData['/api/deals/sold'] = { ...deal, stock: 0 };
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <QueryClientProvider client={client}>
+          <OrderScreen navigation={navigation as never} route={{ params: { dealId: deal.id } } as never} />
+        </QueryClientProvider>,
+      );
+    });
+    expect(renderedText(tree)).toContain('품절');
+    expect(client.getQueryData(list)).toEqual([other]);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(tree.root.findAllByProps({ accessibilityLabel: '요청사항' })[0].props.editable).toBe(false);
+    expect(tree.root.findAllByProps({ accessibilityRole: 'checkbox' })[0].props.disabled).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'checkout-pay' })[0].props.disabled).toBe(true);
+  } finally {
+    await act(() => tree?.unmount());
+    client.clear();
+    useSessionStore.setState(session);
+  }
+});
+
+test('2잔 견적 거절 후 1잔이 남으면 딜을 지우지 않고 수량을 줄여 다시 견적을 받는다', async () => {
+  const session = useSessionStore.getState();
+  useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
+  const deal: Deal = {
+    id: 'two', cafeId: 'cafe', cafeName: '테스트 매장', menuId: 'menu', menuName: '커피',
+    originalPrice: 2000, price: 1200, stock: 2, active: true,
+    startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 60000).toISOString(),
+  };
+  const client = new QueryClient();
+  const list = ['coffee-api', getApiBaseUrl(), '1', '/api/deals', {}];
+  client.setQueryData(list, [deal]);
+  mockData['/api/deals/two'] = deal;
+  const quote = { total: 1200, paymentAvailable: true };
+  jest.mocked(api.post).mockResolvedValueOnce(quote)
+    .mockRejectedValueOnce(new ApiError(409, '재고 부족')).mockResolvedValueOnce(quote);
+  const screen = () => (
+    <QueryClientProvider client={client}>
+      <OrderScreen navigation={navigation as never} route={{ params: { dealId: 'two' } } as never} />
+    </QueryClientProvider>
+  );
+  let tree!: Renderer.ReactTestRenderer;
+  const step = (label: string) => tree.root.findAllByProps({ accessibilityLabel: label })[0].props;
+  try {
+    await act(async () => { tree = Renderer.create(screen()); });
+    await act(async () => step('수량 늘리기').onPress());
+    await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    mockData['/api/deals/two'] = { ...deal, stock: 1 };
+    await act(() => tree.update(screen()));
+    expect(renderedText(tree)).toContain('남은 수량은 1개');
+    expect(client.getQueryData(list)).toEqual([deal]);
+    expect(step('수량 줄이기').disabled).toBe(false);
+    await act(async () => step('수량 줄이기').onPress());
+    expect(api.post).toHaveBeenCalledTimes(3);
+    expect(api.post).toHaveBeenLastCalledWith('/api/orders/quote', { dealId: 'two', quantity: 1 });
   } finally {
     await act(() => tree?.unmount());
     client.clear();

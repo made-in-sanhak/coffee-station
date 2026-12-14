@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import {
   ActivityIndicator,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useDelayedBusy } from '../../components/common/useDelayedBusy';
-import { Pressable } from '../../components/common/Pressable';
+import { Pressable, useReducedMotion } from '../../components/common/Pressable';
 import {
   Bell, Car, Check, ChevronDown, ChevronLeft, CupSoda, LocateFixed, Mic, RefreshCw, Search,
   SlidersHorizontal, X, type LucideIcon,
@@ -35,7 +35,7 @@ import {
 } from './exploreLogic';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { useMapSheet } from './useMapSheet';
-import { useExploreSession } from './exploreSession';
+import { DEFAULT_MAP_CENTER, useExploreSession } from './exploreSession';
 
 const SORTS: { value: CafeSort; label: string }[] = [
   { value: 'price', label: '가격순' },
@@ -118,6 +118,10 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const [sort, setSort] = useState<CafeSort>('price');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const cafeList = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const scrollTarget = useRef<string | null>(null);
+  const reducedMotion = useReducedMotion();
+  const initialLocation = useRef(true);
   const [message, setMessage] = useState<string | null>(null);
   const [locationHelp, setLocationHelp] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -197,6 +201,27 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     };
   }).sort((a, b) => a.id.localeCompare(b.id)), [rows, minimum]);
 
+  useEffect(() => {
+    // 이미 허용한 위치만 사용한다. 권한 요청은 내 위치 버튼에서만 하고, 늦은 GPS가 탐색을 덮지 않게 한다.
+    const initial = useExploreSession.getState();
+    if (!focused || !initialLocation.current || initial.center !== DEFAULT_MAP_CENTER || initial.command || initial.pin) return;
+    let cancelled = false;
+    async function centerOnDevice() {
+      try {
+        const location = await native.getLocation();
+        const current = useExploreSession.getState();
+        if (!cancelled && initialLocation.current && current.center === initial.center && !current.command && !current.pin)
+          current.recenter(location, true);
+      } catch {
+        // 위치를 얻지 못해도 기본 영역, 지역 검색과 수동 위치 버튼을 그대로 쓸 수 있다.
+      } finally {
+        if (!cancelled) initialLocation.current = false;
+      }
+    }
+    centerOnDevice();
+    return () => { cancelled = true; };
+  }, [focused]);
+
   const onCenterChange = useCallback((next: Coordinate) => {
     const { center: current, command: pending } = useExploreSession.getState();
     // 검색 중에는 이전 지도의 idle 이벤트로 새 목적지를 덮지 않는다.
@@ -221,12 +246,17 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   }, []);
   const locate = async () => {
     if (locating) return;
+    initialLocation.current = false;
+    const target = useExploreSession.getState();
     setLocating(true);
     setMessage(null);
     setLocationHelp(false);
     try {
       const location = await native.requestLocation();
-      useExploreSession.getState().recenter(location, true);
+      const current = useExploreSession.getState();
+      if (current.center !== target.center || current.command !== target.command || navigation.isFocused?.() === false) return;
+      current.recenter(location, true);
+      setSelectedId(null);
       setExpandedId(null);
     } catch (reason) {
       const text = reason instanceof Error ? reason.message : '현재 위치를 확인하지 못했습니다.';
@@ -262,6 +292,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     temperature,
   });
   const toggleCafe = (id: string) => {
+    initialLocation.current = false;
+    scrollTarget.current = expandedId === id ? null : id;
     setExpandedId(current => current === id ? null : id);
     setSelectedId(id);
     if (!sheetExpanded) sheet.settle(1);
@@ -305,6 +337,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   return (
     <Screen navigation={navigation} tab="map" header={false} scroll={false} contentStyle={styles.canvas}>
       <View style={styles.map} testID="original-map-screen"
+        onTouchStart={() => { initialLocation.current = false; }}
         onLayout={event => setMapHeight(event.nativeEvent.layout.height)}>
         {/* 첫 화면의 검색창과 목록을 먼저 배치한 뒤 비용이 큰 WebView를 시작한다. */}
         <KakaoMapView
@@ -433,7 +466,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 ) : response.loading && !previous ? (
                   <CoffeeLoading label="매장 가격을 불러오고 있어요." />
                 ) : null}
-                <ScrollView style={styles.cafeList} contentContainerStyle={styles.cafeListContent}
+                <ScrollView ref={cafeList} style={styles.cafeList} contentContainerStyle={styles.cafeListContent}
                   pointerEvents={previous ? 'none' : 'auto'} accessibilityState={{ busy: !!previous }}
                   importantForAccessibility={previous ? 'no-hide-descendants' : 'auto'}
                   nestedScrollEnabled keyboardShouldPersistTaps="handled">
@@ -464,7 +497,12 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                     );
                     if (!expanded) return <React.Fragment key={cafe.id}>{row}</React.Fragment>;
                     return (
-                      <View key={cafe.id} style={styles.expandedCard}>
+                      <View key={cafe.id} style={styles.expandedCard}
+                        onLayout={event => {
+                          if (scrollTarget.current !== cafe.id) return;
+                          scrollTarget.current = null;
+                          cafeList.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: !reducedMotion });
+                        }}>
                         {row}
                         <Text style={[fonts.p700, styles.sampleTitle]}>대표 메뉴</Text>
                         {sampleMenus(cafe, option).map(item => (

@@ -14,7 +14,7 @@ export type MapCommand =
       currentLocation?: boolean;
     };
 
-// 시연 데이터(DB 시드)가 행신역 주변이라 행신역에서 시작합니다.
+// 위치 권한이 없거나 위치를 확인할 수 없을 때의 탐색 기준점입니다. 현위치 핀으로 쓰지 않습니다.
 export const DEFAULT_MAP_CENTER: Coordinate = {
   latitude: 37.6119,
   longitude: 126.8341,

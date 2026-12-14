@@ -1,3 +1,4 @@
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
@@ -63,7 +64,7 @@ export default function NotificationScreen({ navigation }: Props) {
         resource.error
           ? <View style={s.state}><Notice>{resource.errorStatus === 401 ? '로그인하면 알림을 볼 수 있어요.' : resource.error}</Notice>
               {resource.errorStatus !== 401 && <Pressable accessibilityRole="button" onPress={resource.reload} style={s.retry}><Text style={s.retryLabel}>다시 불러오기</Text></Pressable>}</View>
-          : <Notice>알림을 불러오는 중이에요.</Notice>
+          : <CoffeeLoading label="알림을 불러오는 중이에요." />
       )}
       {!!data && !items.length && (
         <View style={s.empty}>

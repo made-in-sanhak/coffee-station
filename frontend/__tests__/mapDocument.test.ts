@@ -15,8 +15,12 @@ function openDocument(
   const scripts: { src?: string; onload?: () => void; onerror?: () => void }[] =
     [];
   const moved: unknown[] = [];
+  const overlays: { position: unknown; setMap: jest.Mock; content: { className: string; style: { transform?: string; visibility?: string } } }[] = [];
   let completeSearch: (() => void) | undefined;
+  const listeners: Record<string, () => void> = {};
+  let level = 4;
   const map = {
+    getLevel: () => level,
     getCenter: () => ({ getLat: () => 37.5, getLng: () => 127 }),
     setCenter: (coordinate: unknown) => moved.push(coordinate),
     panTo: (coordinate: unknown) => moved.push(coordinate),
@@ -37,6 +41,11 @@ function openDocument(
       load: (complete: () => void) => {
         if (mode !== 'stalled') complete();
       },
+      CustomOverlay: function (options: (typeof overlays)[number]) {
+        const overlay = { ...options, setMap: jest.fn() };
+        overlays.push(overlay);
+        return overlay;
+      },
       Map: function () {
         if (mode === 'map-error') throw new Error('map creation failed');
         return map;
@@ -49,7 +58,7 @@ function openDocument(
         this.latitude = latitude;
         this.longitude = longitude;
       },
-      event: { addListener: () => {} },
+      event: { addListener: (_map: unknown, event: string, listener: () => void) => { listeners[event] = listener; } },
       services: {
         Places: function (this: {
           keywordSearch?: unknown;
@@ -86,7 +95,7 @@ function openDocument(
     clearTimeout,
     document: {
       getElementById: () => ({}),
-      createElement: () => ({}),
+      createElement: () => ({ appendChild: jest.fn(), style: {} }),
       head: {
         appendChild: (script: (typeof scripts)[number]) => scripts.push(script),
       },
@@ -108,6 +117,11 @@ function openDocument(
     scripts,
     context,
     moved,
+    overlays,
+    zoom: (next: number) => {
+      level = next;
+      listeners.zoom_changed();
+    },
     resolveSearch: () => completeSearch?.(),
   };
 }
@@ -159,11 +173,12 @@ test('quotes in a mistyped key remain SDK URL data without breaking document Jav
 test('a place search moves the existing map and returns the actual SDK place', () => {
   jest.useFakeTimers();
   const { messages, context, moved } = openDocument('success');
-  vm.runInContext('window.coffeeMap.search("행신역");', context);
+  vm.runInContext('window.coffeeMap.search("행신역", 12);', context);
   expect(moved).toContainEqual({ latitude: 37.5, longitude: 127 });
   expect(messages).toContainEqual(
     expect.objectContaining({
       type: 'placeSearch',
+      commandId: 12,
       place: expect.objectContaining({
         id: '42',
         name: '실제 조회 카페',
@@ -172,6 +187,31 @@ test('a place search moves the existing map and returns the actual SDK place', (
       }),
     }),
   );
+});
+
+test('검색 핀과 내 위치는 화면 픽셀이 아닌 카카오 지도 위경도에 붙는다', () => {
+  jest.useFakeTimers();
+  const { context, overlays, messages, zoom } = openDocument('success');
+  vm.runInContext('window.coffeeMap.setPin({ name: "안녕 꽃", latitude: 37.5, longitude: 127 });', context);
+  expect(overlays[0].position).toEqual({ latitude: 37.5, longitude: 127 });
+  expect(overlays[0].content.className).toBe('search-pin');
+  vm.runInContext('window.coffeeMap.setMarkers([]);', context);
+  expect(overlays[0].setMap).not.toHaveBeenCalled();
+  vm.runInContext('window.coffeeMap.setPin({ latitude: 37.6, longitude: 126.8 });', context);
+  expect(overlays[0].setMap).toHaveBeenCalledWith(null);
+  expect(overlays[1].content.className).toBe('gps-pin');
+  const dot = overlays[1].content.style;
+  expect(dot.transform).toBe('scale(1)');
+  zoom(6);
+  expect(dot.transform).toMatch(/^scale\(0\.4/);
+  zoom(10);
+  expect(dot.visibility).toBe('hidden');
+  zoom(3);
+  expect(dot).toMatchObject({ visibility: 'visible', transform: 'scale(1)' });
+  expect(overlays[1].position).toEqual({ latitude: 37.6, longitude: 126.8 });
+  vm.runInContext('window.coffeeMap.setPin(null);', context);
+  expect(overlays[1].setMap).toHaveBeenCalledWith(null);
+  expect(messages.some(item => item.type === 'placePin' || item.type === 'currentLocation')).toBe(false);
 });
 
 test('nearby cafe discovery passes through SDK data without invented menu prices', () => {

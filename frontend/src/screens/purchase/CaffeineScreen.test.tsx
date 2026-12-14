@@ -3,6 +3,7 @@ import { Alert, AppState, TextInput } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { useSessionStore } from '../../store/sessionStore';
 import CaffeineScreen from './CaffeineScreen';
+import { CaffeineGauge } from './caffeineParts';
 import { makeCaffeineDraft, toCaffeineInput } from './caffeineDraft';
 
 const mockUseResource = jest.fn();
@@ -201,10 +202,43 @@ test('saves only the checked drinks and deletes a saved intake after confirmatio
   }
 });
 
+test('날짜 변경 중 계기판은 유지하고 지난 날짜의 수치와 0mg을 새 기록으로 표시하지 않는다', async () => {
+  jest.useFakeTimers().setSystemTime(new Date('2026-12-14T03:00:00Z'));
+  const previous = useSessionStore.getState();
+  useSessionStore.setState({ accessToken: 'test-token' });
+  let loading = false;
+  mockUseResource.mockImplementation((_path: string, { date }: { date: string }) => ({
+    loading, data: { date, knownCaffeineMg: 125, adultReferenceMg: 400,
+      remainingCaffeineMg: 275, overReferenceMg: 0, unknownCount: 0, items: [] },
+  }));
+  const props = navigationProps();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => { tree = Renderer.create(<CaffeineScreen {...props} />); });
+    const gauge = tree.root.findByType(CaffeineGauge);
+    expect(gauge.props.value).toBe(125);
+    loading = true;
+    const previousDay = () => tree.root.findAll(node =>
+      node.props.accessibilityLabel === '이전 날짜' && typeof node.props.onPress === 'function')[0].props.onPress();
+    await act(() => { previousDay(); previousDay(); });
+    expect(mockUseResource).toHaveBeenLastCalledWith('/api/caffeine/daily', { date: '2026-12-12' }, true);
+    expect(tree.root.findByType(CaffeineGauge)).toBe(gauge);
+    expect(gauge.props.value).toBeNull();
+    expect(remainingText(tree)).not.toContain('275');
+    loading = false;
+    await act(() => tree.update(<CaffeineScreen {...props} />));
+    expect(gauge.props.value).toBe(125);
+  } finally {
+    await act(() => tree.unmount());
+    useSessionStore.setState(previous);
+    jest.useRealTimers();
+  }
+});
+
 test('updates the daily query and displayed total at Korean midnight and on return', async () => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-11-30T14:59:59Z'));
-  const appState = jest.spyOn(AppState, 'addEventListener');
+  const appState = jest.mocked(AppState.addEventListener);
   useSessionStore.setState({ accessToken: 'test-token' });
   mockUseResource.mockImplementation((_path: string, { date }: { date: string }) => {
     const total = date === '2026-11-30' ? 390 : 0;
@@ -246,7 +280,7 @@ test('updates the daily query and displayed total at Korean midnight and on retu
   } finally {
     await act(() => tree?.unmount());
     mockFocused = true;
-    appState.mockRestore();
+    appState.mockClear();
     jest.useRealTimers();
   }
 });

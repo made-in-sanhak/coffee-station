@@ -150,7 +150,7 @@ export function CommunitySegment({
       return;
     }
     const slide = Animated.timing(progress, {
-      toValue, duration: 200, easing: Easing.out(Easing.cubic),
+      toValue, duration: 130, easing: Easing.out(Easing.cubic),
       useNativeDriver: true, isInteraction: false,
     });
     slide.start();
@@ -184,6 +184,7 @@ export function CommunitySegment({
           accessibilityRole="tab"
           accessibilityState={{ selected: active === tab }}
           accessibilityLabel={tab === 'reviews' ? '이야기' : '모임'}
+          hitSlop={{ left: 9, right: 9 }}
           onPress={() => onChange(tab)}
           onLayout={({ nativeEvent: { layout } }) => setBounds(previous => {
             const old = previous[tab];

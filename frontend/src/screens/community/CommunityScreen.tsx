@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
@@ -72,13 +74,14 @@ export default function CommunityScreen({
     {},
   );
   const token = useSessionStore(state => state.accessToken);
+  // 두 탭을 열 때 같은 목록을 다시 요청하지 않는다. 매장별 리뷰에서는 모임을 조회하지 않는다.
   const reviews = useResource<Review[]>(
     '/api/reviews',
     {
       cafeId,
       category: reviewCategory === '전체' ? undefined : reviewCategory,
     },
-    tab === 'reviews',
+    true,
   );
   const meetups = useResource<Meetup[]>(
     '/api/meetups',
@@ -90,7 +93,7 @@ export default function CommunityScreen({
       longitude: nearby?.longitude,
       radius: nearby ? 1000 : undefined,
     },
-    tab === 'meetups',
+    !cafeId,
   );
   const { reload: reloadReviews } = reviews;
   const { reload: reloadMeetups } = meetups;
@@ -100,27 +103,41 @@ export default function CommunityScreen({
     else if (route.params?.tab) setTab(route.params.tab);
   }, [route.params?.tab, cafeId]);
   useEffect(() => {
-    setReviewUpdates({});
+    setReviewUpdates(current => Object.keys(current).length ? {} : current);
   }, [reviews.data]);
   useEffect(() => {
-    setMeetupUpdates({});
+    setMeetupUpdates(current => Object.keys(current).length ? {} : current);
   }, [meetups.data]);
 
   useEffect(() => {
-    const refresh = () => {
+    // 최초 마운트의 자동 조회와 중복되지 않게 상세·작성 화면에서 돌아올 때만 갱신한다.
+    let left = false;
+    const blur = navigation.addListener?.('blur', () => { left = true; });
+    const focus = navigation.addListener?.('focus', () => {
+      if (!left) return;
+      left = false;
       setNow(Date.now());
       if (tab === 'meetups') reloadMeetups();
       else reloadReviews();
-    };
-    const unsubscribe = navigation.addListener?.('focus', refresh);
-    const timer = setInterval(() => {
-      if (navigation.isFocused?.() !== false) setNow(Date.now());
-    }, 1000);
-    return () => {
-      unsubscribe?.();
-      clearInterval(timer);
-    };
+    });
+    return () => { blur?.(); focus?.(); };
   }, [navigation, tab, reloadMeetups, reloadReviews]);
+
+  useEffect(() => {
+    // 매초 모든 글을 다시 그리지 않는다. 분 표시 또는 가장 가까운 모임 시작 시각에만 갱신한다.
+    let next = now + 60000 - now % 60000;
+    if (tab === 'meetups') {
+      for (const item of meetups.data ?? []) {
+        const starts = Date.parse(item.startsAt);
+        if (starts > now && starts < next) next = starts;
+      }
+    }
+    const timer = setTimeout(() => {
+      if (navigation.isFocused?.() !== false) setNow(Date.now());
+    }, Math.max(1, next - Date.now()));
+    return () => clearTimeout(timer);
+  }, [navigation, now, tab, meetups.data]);
+
   useEffect(() => {
     setMeetupUpdates({});
     setReviewUpdates({});
@@ -219,10 +236,48 @@ export default function CommunityScreen({
   };
   const resource = tab === 'reviews' ? reviews : meetups;
   const meetupItems = meetups.data ?? [];
+  const { loading: listLoading, error: listError, reload: reloadList } = resource;
+  const renderEmpty = React.useCallback(() => listLoading ? (
+    <CoffeeLoading label="불러오는 중입니다." />
+  ) : listError ? (
+    <Empty message={listError} onRetry={reloadList} />
+  ) : (
+    <Empty message={tab === 'reviews'
+      ? '아직 등록된 글이 없습니다. 첫 커피 이야기를 남겨 보세요.'
+      : '조건에 맞는 모임이 없습니다. 모임을 만들어 보세요.'} />
+  ), [listLoading, listError, reloadList, tab]);
   const preview = env.useMockApi && !token;
   const heading = cafeId
     ? `${route.params?.cafeName ?? '매장'} 리뷰`
     : '휴게소';
+  const renderNews = React.useCallback(() => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="신메뉴와 이벤트 소식 보기"
+      onPress={() => navigation.navigate('Events')}
+    >
+      <Board style={styles.news}>
+        <View style={styles.newsIcon}>
+          <CommunityIcon name="sparkles" size={20} color={tokens.deal} />
+        </View>
+        <View style={s.grow}>
+          <Text style={styles.newsTitle}>
+            {preview ? mockCommunityNews.title : '신메뉴·이벤트 소식'}
+          </Text>
+          <Text style={styles.newsSubtitle} numberOfLines={2}>
+            {preview
+              ? mockCommunityNews.description
+              : '새로운 커피 소식을 모아보세요'}
+          </Text>
+        </View>
+        <CommunityIcon
+          name="chevron-right"
+          size={18}
+          color={tokens.white}
+        />
+      </Board>
+    </Pressable>
+  ), [navigation, preview]);
   const writeLabel = tab === 'reviews' ? '리뷰 쓰기' : '모임 만들기';
   const toggleBookmark = (id: string) => {
     if (!preview) {
@@ -296,6 +351,8 @@ export default function CommunityScreen({
         <CommunitySegment
           active={tab}
           onChange={value => {
+            if (value === tab) return;
+            if (value === 'meetups') setNow(Date.now());
             setTab(value);
             setError(null);
           }}
@@ -394,180 +451,151 @@ export default function CommunityScreen({
         ))}
       </ScrollView>
       {error && <Notice>{error}</Notice>}
-      <ScrollView
-        style={s.grow}
+      {resource.error && !!resource.data?.length && (
+        <Empty message={resource.error} onRetry={resource.reload} />
+      )}
+      {/* 목록을 각각 유지해야 탭을 옮길 때마다 모든 카드와 사진을 풀었다 다시 만들지 않는다. */}
+      <FlatList
+        testID="community-reviews"
+        style={tab === 'reviews' ? s.grow : styles.hidden}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
-      >
-        {tab === 'reviews' && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="신메뉴와 이벤트 소식 보기"
-            onPress={() => navigation.navigate('Events')}
-          >
-            <Board style={styles.news}>
-              <View style={styles.newsIcon}>
-                <CommunityIcon name="sparkles" size={20} color={tokens.deal} />
-              </View>
-              <View style={s.grow}>
-                <Text style={styles.newsTitle}>
-                  {preview ? mockCommunityNews.title : '신메뉴·이벤트 소식'}
-                </Text>
-                <Text style={styles.newsSubtitle} numberOfLines={2}>
-                  {preview
-                    ? mockCommunityNews.description
-                    : '새로운 커피 소식을 모아보세요'}
-                </Text>
-              </View>
-              <CommunityIcon
-                name="chevron-right"
-                size={18}
-                color={tokens.white}
-              />
-            </Board>
-          </Pressable>
-        )}
-        {resource.loading && (
-          <View style={styles.loading}>
-            <ActivityIndicator color={tokens.green} />
-            <Text style={s.muted}>불러오는 중입니다.</Text>
-          </View>
-        )}
-        {resource.error && (
-          <Empty message={resource.error} onRetry={resource.reload} />
-        )}
-        {!resource.loading &&
-          !resource.error &&
-          resource.data?.length === 0 && (
-            <Empty
-              message={
-                tab === 'reviews'
-                  ? '아직 등록된 글이 없습니다. 첫 커피 이야기를 남겨 보세요.'
-                  : '조건에 맞는 모임이 없습니다. 모임을 만들어 보세요.'
-              }
-              onRetry={resource.reload}
-            />
-          )}
-        {tab === 'reviews' &&
-          (reviews.data ?? []).map(original => {
-            const review = { ...original, ...reviewUpdates[original.id] };
-            const open = () =>
-              navigation.navigate('ReviewDetail', { reviewId: review.id });
-            const saved = bookmarks.includes(review.id);
-            return (
-              <Card key={review.id} style={styles.review}>
+        data={reviews.data ?? []}
+        initialNumToRender={3}
+        maxToRenderPerBatch={3}
+        windowSize={5}
+        ListHeaderComponent={renderNews}
+        ListEmptyComponent={tab === 'reviews' ? renderEmpty : undefined}
+        renderItem={({ item: original }) => {
+          const review = { ...original, ...reviewUpdates[original.id] };
+          const open = () =>
+            navigation.navigate('ReviewDetail', { reviewId: review.id });
+          const saved = bookmarks.includes(review.id);
+          return (
+            <Card key={review.id} style={styles.review}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${review.authorNickname}님의 글 보기`}
+                onPress={open}
+                style={styles.reviewContent}
+              >
+                <View style={[s.row, styles.reviewHead]}>
+                  <CommunityAvatar name={review.authorNickname} size={36} />
+                  <View style={s.grow}>
+                    <View style={[s.row, styles.author]}>
+                      <Text style={styles.authorName}>
+                        {review.authorNickname}
+                      </Text>
+                      {review.verified && (
+                        <CommunityBadge label="구매 인증" icon="receipt" />
+                      )}
+                      {preview && review.id === mockAuthenticatedReviewId && (
+                        <CommunityBadge
+                          label="구매 인증 예시"
+                          icon="receipt"
+                        />
+                      )}
+                    </View>
+                    <Text style={styles.reviewTime}>
+                      {relativeTime(review.createdAt)}
+                    </Text>
+                  </View>
+                  <CommunityIcon name="ellipsis" size={20} />
+                </View>
+                <View style={styles.cafe}>
+                  <CommunityCafeLogo name={review.cafeName} compact />
+                  <Text numberOfLines={1} style={[styles.cafeName, s.grow]}>
+                    {review.cafeName}
+                  </Text>
+                  <View style={styles.stars}>
+                    {[1, 2, 3, 4, 5].map(value => (
+                      <CommunityIcon
+                        key={value}
+                        name="star"
+                        size={13}
+                        color={
+                          review.rating >= value ? tokens.deal : tokens.border
+                        }
+                      />
+                    ))}
+                  </View>
+                </View>
+                <Text style={styles.reviewText}>{review.text}</Text>
+                <ReviewPhotos
+                  paths={review.imageUrls}
+                  feed
+                  sample={preview && review.id === mockPhotoReviewId}
+                />
+              </Pressable>
+              <View style={styles.socialActions}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${review.authorNickname}님의 글 보기`}
-                  onPress={open}
-                  style={styles.reviewContent}
+                  accessibilityLabel={`${review.authorNickname}님의 글 좋아요 ${review.likes}개`}
+                  accessibilityState={{
+                    selected: review.liked,
+                    disabled: !!busy,
+                  }}
+                  onPress={() => like(review)}
+                  disabled={!!busy}
+                  style={styles.metric}
                 >
-                  <View style={[s.row, styles.reviewHead]}>
-                    <CommunityAvatar name={review.authorNickname} size={36} />
-                    <View style={s.grow}>
-                      <View style={[s.row, styles.author]}>
-                        <Text style={styles.authorName}>
-                          {review.authorNickname}
-                        </Text>
-                        {review.verified && (
-                          <CommunityBadge label="구매 인증" icon="receipt" />
-                        )}
-                        {preview && review.id === mockAuthenticatedReviewId && (
-                          <CommunityBadge
-                            label="구매 인증 예시"
-                            icon="receipt"
-                          />
-                        )}
-                      </View>
-                      <Text style={styles.reviewTime}>
-                        {relativeTime(review.createdAt)}
-                      </Text>
-                    </View>
-                    <CommunityIcon name="ellipsis" size={20} />
-                  </View>
-                  <View style={styles.cafe}>
-                    <CommunityCafeLogo name={review.cafeName} compact />
-                    <Text numberOfLines={1} style={[styles.cafeName, s.grow]}>
-                      {review.cafeName}
-                    </Text>
-                    <View style={styles.stars}>
-                      {[1, 2, 3, 4, 5].map(value => (
-                        <CommunityIcon
-                          key={value}
-                          name="star"
-                          size={13}
-                          color={
-                            review.rating >= value ? tokens.deal : tokens.border
-                          }
-                        />
-                      ))}
-                    </View>
-                  </View>
-                  <Text style={styles.reviewText}>{review.text}</Text>
-                  <ReviewPhotos
-                    paths={review.imageUrls}
-                    feed
-                    sample={preview && review.id === mockPhotoReviewId}
+                  <CommunityIcon
+                    name="heart"
+                    size={18}
+                    color={review.liked ? tokens.green : tokens.textSecondary}
+                  />
+                  <Text
+                    style={[styles.metricText, review.liked && styles.liked]}
+                  >
+                    {review.likes}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`댓글 ${review.commentCount}개 보기`}
+                  onPress={open}
+                  style={styles.metric}
+                >
+                  <CommunityIcon
+                    name="message-square"
+                    size={18}
+                    color={tokens.textSecondary}
+                  />
+                  <Text style={styles.metricText}>{review.commentCount}</Text>
+                </Pressable>
+                <View style={s.grow} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    saved ? '이야기 저장 취소' : '이야기 저장'
+                  }
+                  accessibilityState={{ selected: saved }}
+                  onPress={() => toggleBookmark(review.id)}
+                  hitSlop={8}
+                >
+                  <CommunityIcon
+                    name="bookmark"
+                    size={18}
+                    color={saved ? tokens.green : tokens.textSecondary}
                   />
                 </Pressable>
-                <View style={styles.socialActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${review.authorNickname}님의 글 좋아요 ${review.likes}개`}
-                    accessibilityState={{
-                      selected: review.liked,
-                      disabled: !!busy,
-                    }}
-                    onPress={() => like(review)}
-                    disabled={!!busy}
-                    style={styles.metric}
-                  >
-                    <CommunityIcon
-                      name="heart"
-                      size={18}
-                      color={review.liked ? tokens.green : tokens.textSecondary}
-                    />
-                    <Text
-                      style={[styles.metricText, review.liked && styles.liked]}
-                    >
-                      {review.likes}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`댓글 ${review.commentCount}개 보기`}
-                    onPress={open}
-                    style={styles.metric}
-                  >
-                    <CommunityIcon
-                      name="message-square"
-                      size={18}
-                      color={tokens.textSecondary}
-                    />
-                    <Text style={styles.metricText}>{review.commentCount}</Text>
-                  </Pressable>
-                  <View style={s.grow} />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      saved ? '이야기 저장 취소' : '이야기 저장'
-                    }
-                    accessibilityState={{ selected: saved }}
-                    onPress={() => toggleBookmark(review.id)}
-                    hitSlop={8}
-                  >
-                    <CommunityIcon
-                      name="bookmark"
-                      size={18}
-                      color={saved ? tokens.green : tokens.textSecondary}
-                    />
-                  </Pressable>
-                </View>
-              </Card>
-            );
-          })}
-        {tab === 'meetups' &&
-          meetupItems.map(original => {
+              </View>
+            </Card>
+          );
+        }}
+      />
+      {!cafeId && (
+        <FlatList
+          testID="community-meetups"
+          style={tab === 'meetups' ? s.grow : styles.hidden}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          data={meetupItems}
+          initialNumToRender={3}
+          maxToRenderPerBatch={3}
+          windowSize={5}
+          ListEmptyComponent={tab === 'meetups' ? renderEmpty : undefined}
+          renderItem={({ item: original }) => {
             const meetup = meetupUpdates[original.id] ?? original;
             const started = !(Date.parse(meetup.startsAt) > now);
             const remaining = Math.max(0, meetup.capacity - meetup.memberCount);
@@ -687,8 +715,9 @@ export default function CommunityScreen({
                 </View>
               </Card>
             );
-          })}
-      </ScrollView>
+          }}
+        />
+      )}
     </Screen>
   );
 }
@@ -769,7 +798,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.space.page,
   },
   listContent: { gap: tokens.space.md, paddingBottom: 90 },
-  loading: { padding: 32, alignItems: 'center', gap: tokens.space.compact },
+  hidden: { display: 'none' },
   news: {
     flexDirection: 'row',
     alignItems: 'center',

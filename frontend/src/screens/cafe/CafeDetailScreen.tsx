@@ -16,6 +16,7 @@ import {
   BadgeCheck, Car, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Heart, Info, Megaphone, Plus, Route,
   Share2, Star, Timer, TrendingDown,
 } from 'lucide-react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
@@ -85,10 +86,14 @@ export default function CafeDetailScreen({
   navigation,
   route,
 }: RootStackScreenProps<'CafeDetail'>) {
-  const { cafeId, cafe: suppliedCafe, comparedOption } = route.params;
+  const { cafeId, comparedOption } = route.params;
+  const suppliedCafe = route.params.cafe?.id === cafeId ? route.params.cafe : undefined;
   const detail = useResource<Cafe>(`/api/cafes/${encodeURIComponent(cafeId)}`);
+  // 상세 API에 전체 메뉴가 있으면 중복 조회하지 않는다. 비어 있거나 빠진 경우만 별도로 확인한다.
+  const detailMenus = detail.data?.menus;
+  const needsMenus = !detail.loading && (!Array.isArray(detailMenus) || !detailMenus.length);
   const menuResource = useResource<Menu[]>(
-    `/api/cafes/${encodeURIComponent(cafeId)}/menus`,
+    `/api/cafes/${encodeURIComponent(cafeId)}/menus`, undefined, needsMenus,
   );
   const dealResource = useResource<Deal[]>('/api/deals');
   const eventResource = useResource<Event[]>('/api/events');
@@ -110,8 +115,12 @@ export default function CafeDetailScreen({
       }
     : suppliedCafe;
 
-  // cafe 는 렌더마다 새 객체라 메뉴 목록은 원본 데이터 기준으로 고정합니다.
-  const sourceMenus = menuResource.data ?? (detail.data ?? suppliedCafe)?.menus;
+  // 홈·지도에서 받은 메뉴는 검색 조건에 맞는 일부다. 이를 전체 메뉴로 잠깐 노출하지 않는다.
+  const waiting = detail.loading || (needsMenus && menuResource.loading);
+  const menuError = needsMenus ? menuResource.error : null;
+  const sourceMenus = waiting || menuError ? undefined
+    : needsMenus ? menuResource.data ?? detailMenus ?? (!detail.error ? suppliedCafe?.menus : undefined)
+    : detailMenus;
   const menus = useMemo(() => sourceMenus ?? [], [sourceMenus]);
   const availableMenus = useMemo(
     () => menus.filter(menu => menu.available !== false),
@@ -322,10 +331,12 @@ export default function CafeDetailScreen({
   const comparedMenu = comparedOption ? findComparedMenu(availableMenus, comparedOption) : undefined;
   const defaultMenu = availableMenus.find(menu => menu.name.includes('아메리카노') && menu.temperature === 'ICE') ?? availableMenus[0];
   const representative = comparedMenu ?? defaultMenu;
+  // 목록에서 이미 아는 옵션의 평균가는 상세 조회와 병행하되 최종 메뉴와 같은 조건일 때만 표시한다.
+  const priceHint = representative ?? (waiting ? suppliedCafe?.menus?.[0] : undefined);
   const comparison = useNearbyMenuComparison(
-    comparedOption?.menu ?? representative?.name,
-    comparedOption?.size ?? representative?.size,
-    comparedOption?.temperature ?? representative?.temperature,
+    comparedOption?.menu ?? priceHint?.name,
+    comparedOption?.size ?? priceHint?.size,
+    comparedOption?.temperature ?? priceHint?.temperature,
   );
   const nearAverage = (!comparedOption || comparedMenu) ? comparison.summary?.average ?? null : null;
   const difference = representative && nearAverage !== null ? nearAverage - representative.price : null;
@@ -416,7 +427,9 @@ export default function CafeDetailScreen({
       </View>
       {!cafe ? (
         <View style={styles.emptyPage}>
-          <Empty message={detail.loading ? '카페 정보를 불러오는 중입니다.' : detail.error ?? '카페 정보를 찾을 수 없습니다.'} onRetry={detail.reload} />
+          {detail.loading
+            ? <CoffeeLoading label="카페 정보를 불러오는 중입니다." />
+            : <Empty message={detail.error ?? '카페 정보를 찾을 수 없습니다.'} onRetry={detail.reload} />}
         </View>
       ) : menuView ? (
         <>
@@ -470,179 +483,195 @@ export default function CafeDetailScreen({
             <StoreLogo name={cafe.brand ?? cafe.name} size={60} radius={18} />
             <View style={styles.titleInfo}>
               <Text numberOfLines={2} style={[fonts.p800, styles.name]}>{cafe.name}</Text>
-              <View style={styles.rating}>
-                <Star size={16} color={tokens.deal} fill={tokens.deal} strokeWidth={2} />
-                {cafe.rating == null
-                  ? <Text style={[fonts.p400, styles.ratingMeta]}>평점 미등록</Text>
-                  : <Text style={[fonts.n700, styles.ratingValue]}>{cafe.rating.toFixed(1)}</Text>}
-                <Text style={[fonts.p400, styles.ratingDot]}>·</Text>
-                <Text style={[fonts.p400, styles.ratingMeta]}>{cafe.reviewCount == null ? '리뷰 정보 없음' : '리뷰 ' + cafe.reviewCount}</Text>
-                <Text style={[fonts.p400, styles.ratingDot]}>·</Text>
+              {detail.loading && cafe.rating == null ? (
                 <Text style={[fonts.p400, styles.ratingMeta]}>{distanceLabel(cafe.distance)}</Text>
-              </View>
+              ) : (
+                <View style={styles.rating}>
+                  <Star size={16} color={tokens.deal} fill={tokens.deal} strokeWidth={2} />
+                  {cafe.rating == null
+                    ? <Text style={[fonts.p400, styles.ratingMeta]}>평점 미등록</Text>
+                    : <Text style={[fonts.n700, styles.ratingValue]}>{cafe.rating.toFixed(1)}</Text>}
+                  <Text style={[fonts.p400, styles.ratingDot]}>·</Text>
+                  <Text style={[fonts.p400, styles.ratingMeta]}>{cafe.reviewCount == null ? '리뷰 정보 없음' : '리뷰 ' + cafe.reviewCount}</Text>
+                  <Text style={[fonts.p400, styles.ratingDot]}>·</Text>
+                  <Text style={[fonts.p400, styles.ratingMeta]}>{distanceLabel(cafe.distance)}</Text>
+                </View>
+              )}
             </View>
           </View>
-          <View style={styles.statusRow}>
-            {representative && env.useMockApi && (
-              <View style={[styles.status, styles.statusGreen]}>
-                <CircleCheck size={16} color={tokens.green} strokeWidth={2} />
-                <Text style={[fonts.p700, styles.statusText, styles.statusTextGreen]}>주문 미리보기</Text>
+          {waiting ? (
+            <View style={styles.menuLoading}>
+              <CoffeeLoading label="메뉴와 가격을 확인하고 있어요." />
+            </View>
+          ) : (
+            <>
+              <View style={styles.statusRow}>
+                {representative && env.useMockApi && (
+                  <View style={[styles.status, styles.statusGreen]}>
+                    <CircleCheck size={16} color={tokens.green} strokeWidth={2} />
+                    <Text style={[fonts.p700, styles.statusText, styles.statusTextGreen]}>주문 미리보기</Text>
+                  </View>
+                )}
+                {open && (
+                  <View style={styles.status}>
+                    <Text style={[fonts.p700, styles.statusText]}>
+                      {'영업 중' + (cafe.closesAt ? ' · ' + cafe.closesAt + '까지' : '')}
+                    </Text>
+                  </View>
+                )}
+                {through && (
+                  <View style={styles.status}>
+                    <Car size={16} color={tokens.v2.label} strokeWidth={2} />
+                    <Text style={[fonts.p700, styles.statusText]}>경유 가능</Text>
+                  </View>
+                )}
               </View>
-            )}
-            {open && (
-              <View style={styles.status}>
-                <Text style={[fonts.p700, styles.statusText]}>
-                  {'영업 중' + (cafe.closesAt ? ' · ' + cafe.closesAt + '까지' : '')}
-                </Text>
-              </View>
-            )}
-            {through && (
-              <View style={styles.status}>
-                <Car size={16} color={tokens.v2.label} strokeWidth={2} />
-                <Text style={[fonts.p700, styles.statusText]}>경유 가능</Text>
-              </View>
-            )}
-          </View>
 
-          {representative && (
-            <Pressable testID="cafe-menu-compare" accessibilityRole="button" accessibilityLabel="이 카페 메뉴 가격 비교"
-              onPress={() => compareMenu(representative)} style={styles.boardTarget}>
-              <Board style={styles.board}>
-                <View style={styles.boardTop}>
-                  <Text style={[fonts.p600, styles.boardLabel]}>대표 메뉴 · 오늘 가격</Text>
-                  {boardBadge && (
-                    <View style={styles.boardBadge}>
-                      {boardBadge.verified && <BadgeCheck size={16} color={tokens.white} strokeWidth={2} />}
-                      <Text style={[fonts.p700, styles.boardBadgeText]}>{boardBadge.text}</Text>
+              {representative && (
+                <Pressable testID="cafe-menu-compare" accessibilityRole="button" accessibilityLabel="이 카페 메뉴 가격 비교"
+                  onPress={() => compareMenu(representative)} style={styles.boardTarget}>
+                  <Board style={styles.board}>
+                    <View style={styles.boardTop}>
+                      <Text style={[fonts.p600, styles.boardLabel]}>대표 메뉴 · 오늘 가격</Text>
+                      {boardBadge && (
+                        <View style={styles.boardBadge}>
+                          {boardBadge.verified && <BadgeCheck size={16} color={tokens.white} strokeWidth={2} />}
+                          <Text style={[fonts.p700, styles.boardBadgeText]}>{boardBadge.text}</Text>
+                        </View>
+                      )}
                     </View>
-                  )}
-                </View>
-                <View style={styles.boardMain}>
-                  <View style={styles.flex}>
-                    <Text numberOfLines={2} style={[fonts.p700, styles.boardName]}>
-                      {optionName(representative.name, representative.temperature)}
-                    </Text>
-                    <Text numberOfLines={1} style={[fonts.p400, styles.boardMeta]}>{optionMeta(representative)}</Text>
-                  </View>
-                  <PriceText amount={representative.price} size={54} unitSize={16} strong color={tokens.deal}
-                    glow={withAlpha(tokens.deal, 0.35)} />
-                </View>
-                {difference !== null && difference > 0 && (
-                  <View style={styles.saving}>
-                    <TrendingDown size={16} color={tokens.deal} strokeWidth={2} />
-                    <Text style={[fonts.p700, styles.savingText]}>
-                      주변 평균({formatMoney(nearAverage)})보다 {formatMoney(difference)} 싸요
-                    </Text>
-                  </View>
-                )}
-                {!!secondaryMenus.length && (
-                  <View style={styles.secondary}>
-                    {secondaryMenus.map((menu, index) => (
-                      <View key={menu.id} style={[styles.secondaryMenu, index > 0 && styles.secondaryNext]}>
-                        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
-                          style={[fonts.p400, styles.secondaryLabel]}>
-                          {optionName(menu.name, menu.temperature)}
+                    <View style={styles.boardMain}>
+                      <View style={styles.flex}>
+                        <Text numberOfLines={2} style={[fonts.p700, styles.boardName]}>
+                          {optionName(representative.name, representative.temperature)}
                         </Text>
-                        <PriceText amount={menu.price} size={24} unitSize={12} strong unit={null} color={tokens.white} />
+                        <Text numberOfLines={1} style={[fonts.p400, styles.boardMeta]}>{optionMeta(representative)}</Text>
                       </View>
-                    ))}
+                      <PriceText amount={representative.price} size={54} unitSize={16} strong color={tokens.deal}
+                        glow={withAlpha(tokens.deal, 0.35)} />
+                    </View>
+                    {comparison.loading && difference === null ? <View style={styles.savingSpace} /> : difference !== null && difference > 0 && (
+                      <View style={styles.saving}>
+                        <TrendingDown size={16} color={tokens.deal} strokeWidth={2} />
+                        <Text style={[fonts.p700, styles.savingText]}>
+                          주변 평균({formatMoney(nearAverage)})보다 {formatMoney(difference)} 싸요
+                        </Text>
+                      </View>
+                    )}
+                    {!!secondaryMenus.length && (
+                      <View style={styles.secondary}>
+                        {secondaryMenus.map((menu, index) => (
+                          <View key={menu.id} style={[styles.secondaryMenu, index > 0 && styles.secondaryNext]}>
+                            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                              style={[fonts.p400, styles.secondaryLabel]}>
+                              {optionName(menu.name, menu.temperature)}
+                            </Text>
+                            <PriceText amount={menu.price} size={24} unitSize={12} strong unit={null} color={tokens.white} />
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </Board>
+                </Pressable>
+              )}
+              {deal && (
+                <Pressable accessibilityRole="button" accessibilityLabel="타임딜 주문하기" style={styles.deal}
+                  onPress={() => navigation.navigate('Order', { dealId: deal.id })}>
+                  <Timer size={24} color={tokens.ink} strokeWidth={2} />
+                  <View style={styles.flex}>
+                    <Text numberOfLines={1} style={[fonts.p800, styles.dealTitle]}>
+                      타임딜 · {deal.menuName}{dealPercent(deal) > 0 ? ' ' + dealPercent(deal) + '%' : ''}
+                    </Text>
+                    <Text numberOfLines={1} style={[fonts.p400, styles.dealMeta]}>
+                      <Text style={styles.dealCut}>{formatMoney(deal.originalPrice)}</Text>
+                      {' → '}
+                      <Text style={[fonts.p700, styles.dealMeta]}>{formatMoney(deal.price)}</Text>
+                    </Text>
                   </View>
+                  <DealCountdown endsAt={deal.endsAt} />
+                </Pressable>
+              )}
+              {event && (
+                <Pressable accessibilityRole="button" accessibilityLabel="카페 소식 보기"
+                  onPress={() => event.dealId ? navigation.navigate('Order', { dealId: event.dealId }) : navigation.navigate('Events')}
+                  style={[styles.card, styles.news]}>
+                  <View style={styles.newsIcon}>
+                    <Megaphone size={18} color={tokens.v2.warm} strokeWidth={2} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text numberOfLines={1} style={[fonts.p700, styles.newsTitle]}>{event.title}</Text>
+                    <Text numberOfLines={1} style={[fonts.p400, styles.meta]}>{event.description}</Text>
+                  </View>
+                  <View style={styles.link}>
+                    <Text style={[fonts.p700, styles.newsLink]}>소식</Text>
+                    <ChevronRight size={16} color={tokens.v2.muted} strokeWidth={2} />
+                  </View>
+                </Pressable>
+              )}
+
+              <View style={[styles.sectionHeading, styles.menuHeading]}>
+                <Text style={[fonts.p800, styles.sectionTitle]}>메뉴 가격</Text>
+                {!!menus.length && (
+                  <Pressable testID="cafe-menu-categories" accessibilityRole="button" accessibilityLabel="전체 메뉴"
+                    hitSlop={8} onPress={openMenus} style={styles.link}>
+                    <Text style={[fonts.p600, styles.linkText]}>전체 메뉴 {availableMenus.length}</Text>
+                    <ChevronRight size={16} color={tokens.v2.muted} strokeWidth={2} />
+                  </Pressable>
                 )}
-              </Board>
-            </Pressable>
-          )}
-          {deal && (
-            <Pressable accessibilityRole="button" accessibilityLabel="타임딜 주문하기" style={styles.deal}
-              onPress={() => navigation.navigate('Order', { dealId: deal.id })}>
-              <Timer size={24} color={tokens.ink} strokeWidth={2} />
-              <View style={styles.flex}>
-                <Text numberOfLines={1} style={[fonts.p800, styles.dealTitle]}>
-                  타임딜 · {deal.menuName}{dealPercent(deal) > 0 ? ' ' + dealPercent(deal) + '%' : ''}
-                </Text>
-                <Text numberOfLines={1} style={[fonts.p400, styles.dealMeta]}>
-                  <Text style={styles.dealCut}>{formatMoney(deal.originalPrice)}</Text>
-                  {' → '}
-                  <Text style={[fonts.p700, styles.dealMeta]}>{formatMoney(deal.price)}</Text>
-                </Text>
               </View>
-              <DealCountdown endsAt={deal.endsAt} />
-            </Pressable>
-          )}
-          {event && (
-            <Pressable accessibilityRole="button" accessibilityLabel="카페 소식 보기"
-              onPress={() => event.dealId ? navigation.navigate('Order', { dealId: event.dealId }) : navigation.navigate('Events')}
-              style={[styles.card, styles.news]}>
-              <View style={styles.newsIcon}>
-                <Megaphone size={18} color={tokens.v2.warm} strokeWidth={2} />
-              </View>
-              <View style={styles.flex}>
-                <Text numberOfLines={1} style={[fonts.p700, styles.newsTitle]}>{event.title}</Text>
-                <Text numberOfLines={1} style={[fonts.p400, styles.meta]}>{event.description}</Text>
-              </View>
-              <View style={styles.link}>
-                <Text style={[fonts.p700, styles.newsLink]}>소식</Text>
-                <ChevronRight size={16} color={tokens.v2.muted} strokeWidth={2} />
-              </View>
-            </Pressable>
-          )}
+              {menuError && !menus.length ? (
+                <Empty message="현재 메뉴와 가격을 불러오지 못했어요." onRetry={menuResource.reload} />
+              ) : overviewMenus.length > 0 ? (
+                <View>{overviewMenus.map((menu, index) => menuRow(menu, index, false))}</View>
+              ) : (
+                <Text style={[fonts.p400, styles.meta]}>등록된 메뉴 가격이 없습니다.</Text>
+              )}
+              {menus.length > 0 && (
+                <Pressable accessibilityRole="button" accessibilityLabel="가격 확인 요청" hitSlop={8}
+                  onPress={openPriceRequest} style={styles.request}>
+                  <Text style={[fonts.p600, styles.requestText]}>가격 확인 요청</Text>
+                  <ChevronRight size={14} color={tokens.v2.label} strokeWidth={2} />
+                </Pressable>
+              )}
+              {reportMessage && <Text accessibilityRole="alert" style={[fonts.p400, styles.meta]}>{reportMessage}</Text>}
 
-          <View style={[styles.sectionHeading, styles.menuHeading]}>
-            <Text style={[fonts.p800, styles.sectionTitle]}>메뉴 가격</Text>
-            {!!menus.length && (
-              <Pressable testID="cafe-menu-categories" accessibilityRole="button" accessibilityLabel="전체 메뉴"
-                hitSlop={8} onPress={openMenus} style={styles.link}>
-                <Text style={[fonts.p600, styles.linkText]}>전체 메뉴 {availableMenus.length}</Text>
-                <ChevronRight size={16} color={tokens.v2.muted} strokeWidth={2} />
-              </Pressable>
-            )}
-          </View>
-          {overviewMenus.length > 0 ? <View>{overviewMenus.map((menu, index) => menuRow(menu, index, false))}</View> : (
-            <Text style={[fonts.p400, styles.meta]}>등록된 메뉴 가격이 없습니다.</Text>
-          )}
-          {menus.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="가격 확인 요청" hitSlop={8}
-              onPress={openPriceRequest} style={styles.request}>
-              <Text style={[fonts.p600, styles.requestText]}>가격 확인 요청</Text>
-              <ChevronRight size={14} color={tokens.v2.label} strokeWidth={2} />
-            </Pressable>
-          )}
-          {reportMessage && <Text accessibilityRole="alert" style={[fonts.p400, styles.meta]}>{reportMessage}</Text>}
-
-          <View style={[styles.sectionHeading, styles.reviewHeading]}>
-            <Text style={[fonts.p800, styles.sectionTitle]}>
-              리뷰{cafe.reviewCount == null ? '' : ' '}
-              {cafe.reviewCount == null ? null : <Text style={[fonts.n700, styles.reviewCount]}>{cafe.reviewCount}</Text>}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="휴게소에서 보기" hitSlop={8} onPress={openReviews}
-              style={styles.link}>
-              <Text style={[fonts.p600, styles.linkText]}>휴게소에서 보기</Text>
-              <ChevronRight size={16} color={tokens.v2.muted} strokeWidth={2} />
-            </Pressable>
-          </View>
-          {latestReview && (
-            <Pressable accessibilityRole="button" accessibilityLabel="최신 리뷰 보기" style={[styles.card, styles.review]}
-              onPress={() => navigation.navigate('ReviewDetail', { reviewId: latestReview.id })}>
-              <View style={styles.reviewTop}>
-                <View style={styles.avatar}>
-                  <Text style={[fonts.p800, styles.avatarText]}>{latestReview.authorNickname.trim().charAt(0)}</Text>
-                </View>
-                <Text numberOfLines={1} style={[fonts.p700, styles.reviewAuthor]}>{latestReview.authorNickname}</Text>
-                <View style={styles.stars} accessibilityLabel={'별점 ' + latestReview.rating + '점'}>
-                  {[1, 2, 3, 4, 5].map(value => {
-                    const filled = value <= Math.round(latestReview.rating);
-                    return (
-                      <Star key={value} size={12} strokeWidth={2}
-                        color={filled ? tokens.deal : tokens.v2.stroke} fill={filled ? tokens.deal : tokens.v2.stroke} />
-                    );
-                  })}
-                </View>
-                <Text style={[fonts.p400, styles.reviewTime]}>{relativeTime(latestReview.createdAt)}</Text>
+              <View style={[styles.sectionHeading, styles.reviewHeading]}>
+                <Text style={[fonts.p800, styles.sectionTitle]}>
+                  리뷰{cafe.reviewCount == null ? '' : ' '}
+                  {cafe.reviewCount == null ? null : <Text style={[fonts.n700, styles.reviewCount]}>{cafe.reviewCount}</Text>}
+                </Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="휴게소에서 보기" hitSlop={8} onPress={openReviews}
+                  style={styles.link}>
+                  <Text style={[fonts.p600, styles.linkText]}>휴게소에서 보기</Text>
+                  <ChevronRight size={16} color={tokens.v2.muted} strokeWidth={2} />
+                </Pressable>
               </View>
-              <Text numberOfLines={3} style={[fonts.p400, styles.reviewBody]}>{latestReview.text}</Text>
-            </Pressable>
-          )}
-          {cafe.address && (
-            <Text selectable style={[fonts.p400, styles.address]}>{cafe.address}{cafe.phone ? ' · ' + cafe.phone : ''}</Text>
+              {latestReview && (
+                <Pressable accessibilityRole="button" accessibilityLabel="최신 리뷰 보기" style={[styles.card, styles.review]}
+                  onPress={() => navigation.navigate('ReviewDetail', { reviewId: latestReview.id })}>
+                  <View style={styles.reviewTop}>
+                    <View style={styles.avatar}>
+                      <Text style={[fonts.p800, styles.avatarText]}>{latestReview.authorNickname.trim().charAt(0)}</Text>
+                    </View>
+                    <Text numberOfLines={1} style={[fonts.p700, styles.reviewAuthor]}>{latestReview.authorNickname}</Text>
+                    <View style={styles.stars} accessibilityLabel={'별점 ' + latestReview.rating + '점'}>
+                      {[1, 2, 3, 4, 5].map(value => {
+                        const filled = value <= Math.round(latestReview.rating);
+                        return (
+                          <Star key={value} size={12} strokeWidth={2}
+                            color={filled ? tokens.deal : tokens.v2.stroke} fill={filled ? tokens.deal : tokens.v2.stroke} />
+                        );
+                      })}
+                    </View>
+                    <Text style={[fonts.p400, styles.reviewTime]}>{relativeTime(latestReview.createdAt)}</Text>
+                  </View>
+                  <Text numberOfLines={3} style={[fonts.p400, styles.reviewBody]}>{latestReview.text}</Text>
+                </Pressable>
+              )}
+              {cafe.address && (
+                <Text selectable style={[fonts.p400, styles.address]}>{cafe.address}{cafe.phone ? ' · ' + cafe.phone : ''}</Text>
+              )}
+            </>
           )}
         </ScrollView>
       )}
@@ -747,7 +776,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.18, color: tokens.ink,
   },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 22, paddingRight: 4 },
-  emptyPage: { flex: 1, padding: 20 },
+  emptyPage: { flex: 1, padding: 20, justifyContent: 'center' },
+  menuLoading: { minHeight: 240, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: 20, paddingBottom: 28 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   titleInfo: { flex: 1, gap: 4 },
@@ -773,6 +803,7 @@ const styles = StyleSheet.create({
   boardMain: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 10 },
   boardName: { fontSize: 17, lineHeight: 24.65, letterSpacing: -0.18, color: tokens.white },
   boardMeta: { fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.onDarkMuted },
+  savingSpace: { height: 31 },
   saving: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
   savingText: { flex: 1, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.deal },
   secondary: {

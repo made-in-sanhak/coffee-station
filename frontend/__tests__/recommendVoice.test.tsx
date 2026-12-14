@@ -260,9 +260,14 @@ test('natural-language preparation sends selected chips and confirms merged cond
     expect(navigation.navigate).not.toHaveBeenCalled();
     expect(JSON.stringify(tree.toJSON())).toContain('디카페인, 우유 들어간');
     expect(button().props.label).toBe('이 조건으로 카페 찾기');
+    const notice = tree.root.findAllByProps({ testID: 'recommend-confirmation' })[0];
+    expect(notice.props.accessibilityLiveRegion).toBe('polite');
+    expect(notice.parent?.findAllByType(ActionButton)).toHaveLength(1);
     await act(() => {
       button().props.onPress();
+      button().props.onPress();
     });
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledTimes(1);
     expect(navigation.navigate).toHaveBeenCalledWith('RecommendationResult', {
       request: expect.objectContaining({ budget: 5000, tastes: ['디카페인', '우유 들어간'] }),

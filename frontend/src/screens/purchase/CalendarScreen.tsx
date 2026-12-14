@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable as NativePressable,
   StyleSheet,
@@ -91,11 +90,9 @@ export default function CalendarScreen({
   const removePurchase = usePersonalStore(state => state.removePurchase);
   const personalError = usePersonalStore(state => state.error);
   const hydratePersonal = usePersonalStore(state => state.hydrate);
-  const [{ year, month }, setMonth] = useState({
-    year: Number(initialDate.slice(0, 4)),
-    month: Number(initialDate.slice(5, 7)) - 1,
-  });
   const [selectedKey, setSelectedKey] = useState(initialDate);
+  const year = Number(selectedKey.slice(0, 4));
+  const month = Number(selectedKey.slice(5, 7)) - 1;
   const [error, setError] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const remoteDeleted = useRef(new Set<string>());
@@ -220,9 +217,11 @@ export default function CalendarScreen({
   );
   const selectedDate = new Date(`${selectedKey}T12:00:00`);
   const changeMonth = (direction: number) => {
-    const next = moveMonth(year, month, direction);
-    setMonth(next);
-    setSelectedKey(localDateKey(new Date(next.year, next.month, 1)));
+    // 빠르게 연속으로 눌러도 마지막으로 요청한 달에서 한 달씩 이동한다.
+    setSelectedKey(previous => {
+      const next = moveMonth(Number(previous.slice(0, 4)), Number(previous.slice(5, 7)) - 1, direction);
+      return localDateKey(new Date(next.year, next.month, 1));
+    });
   };
   const deleteRecord = async (record: Purchase) => {
     if (preview && record.id.startsWith('mock-')) return;
@@ -466,14 +465,8 @@ export default function CalendarScreen({
             />
           </View>
         )}
-        {pendingPurchases ? (
-          <Board style={[st.board, st.pendingBoard]}>
-            <ActivityIndicator color={tokens.white} />
-            <Text accessibilityLiveRegion="polite" style={st.boardLabel}>
-              구매 기록을 불러오는 중이에요.
-            </Text>
-          </Board>
-        ) : purchaseError ? (
+        {/* 월이 바뀌어도 가격판과 항목을 유지한다. 아직 모르는 값은 0으로 표시하지 않는다. */}
+        {purchaseError ? (
           <View style={s.card}>
             <Text accessibilityRole="alert" style={s.error}>{purchaseError}</Text>
             <Button
@@ -487,11 +480,11 @@ export default function CalendarScreen({
             <View style={st.boardMain}>
               <Text style={st.boardLabel}>{spendLabel}</Text>
               <View
-                testID="calendar-summary-spend"
+                testID={pendingPurchases ? undefined : 'calendar-summary-spend'}
                 accessible
-                accessibilityLabel={`${spendLabel} ${formatMoney(
-                  stats.totalAmount,
-                )}`}
+                accessibilityState={{ busy: pendingPurchases }}
+                accessibilityLiveRegion="polite"
+                accessibilityLabel={pendingPurchases ? '구매 기록을 불러오는 중이에요.' : `${spendLabel} ${formatMoney(stats.totalAmount)}`}
                 style={st.bigRow}
               >
                 <Text
@@ -499,7 +492,7 @@ export default function CalendarScreen({
                   numberOfLines={1}
                   adjustsFontSizeToFit
                 >
-                  {Math.round(stats.totalAmount).toLocaleString('ko-KR')}
+                  {pendingPurchases ? '—' : Math.round(stats.totalAmount).toLocaleString('ko-KR')}
                 </Text>
                 <Text style={st.bigUnit}>원</Text>
               </View>
@@ -509,43 +502,37 @@ export default function CalendarScreen({
                 <Text key={id} style={st.sideLine}>
                   {label}{' '}
                   <Text testID={`calendar-summary-${id}`}>
-                    <Text style={st.sideNumber}>{value}</Text>
-                    {unit}
+                    <Text style={st.sideNumber}>{pendingPurchases && id !== 'reviews' ? '—' : value}</Text>
+                    {(!pendingPurchases || id === 'reviews') && unit}
                   </Text>
                 </Text>
               ))}
             </View>
           </Board>
-        ) : pendingMonth ? (
-          <Board style={[st.board, st.pendingBoard]}>
-            <ActivityIndicator color={tokens.white} />
-            <Text accessibilityLiveRegion="polite" style={st.boardLabel}>
-              월간 카페인 기록을 불러오는 중이에요.
-            </Text>
-          </Board>
-        ) : preview || monthData ? (
+        ) : preview || monthData || pendingMonth ? (
           <Board style={st.board}>
             <View style={st.boardMain}>
               <Text style={st.boardLabel}>
-                {recordedDays}일 기록 · 하루 평균
+                {pendingMonth ? '—' : recordedDays}일 기록 · 하루 평균
               </Text>
               <View
                 accessible
-                accessibilityLabel={`하루 평균 ${mean}mg`}
+                accessibilityState={{ busy: pendingMonth }}
+                accessibilityLabel={pendingMonth ? '월간 카페인 기록을 불러오는 중이에요.' : '하루 평균 ' + mean + 'mg'}
                 style={st.bigRow}
               >
-                <Text style={st.bigAmount}>{mean}</Text>
+                <Text style={st.bigAmount}>{pendingMonth ? '—' : mean}</Text>
                 <Text style={st.bigUnit}>mg</Text>
               </View>
             </View>
             <View style={st.boardSide}>
               <Text style={st.sideLine}>
                 많이 마신 시간{' '}
-                <Text style={st.sideStrong}>{peakHour}</Text>
+                <Text style={st.sideStrong}>{pendingMonth ? '—' : peakHour}</Text>
               </Text>
               <Text style={st.sideLine}>
                 기준 넘긴 날{' '}
-                <Text style={[st.sideNumber, st.overNumber]}>{over}</Text>일
+                <Text style={[st.sideNumber, st.overNumber]}>{pendingMonth ? '—' : over}</Text>일
               </Text>
             </View>
           </Board>
@@ -658,11 +645,11 @@ export default function CalendarScreen({
             <View style={st.recordHeader}>
               <Text style={st.dayHeading}>{selectedLabel}</Text>
               <Text style={st.daySummary}>
-                {incomplete ? '확인된 기록만 표시' : `${cups}잔 · ${formatMoney(total)}`}
+                {pendingPurchases ? '—' : purchaseError ? '확인된 기록만 표시' : `${cups}잔 · ${formatMoney(total)}`}
               </Text>
             </View>
             {selected.length === 0 ? (
-              !incomplete && <Empty message="이날의 구매 기록이 없어요." />
+              pendingPurchases ? <View style={st.pendingRecord} /> : !purchaseError && <Empty message="이날의 구매 기록이 없어요." />
             ) : (
               selected.map((record, index) => (
                 <View
@@ -913,7 +900,7 @@ const st = StyleSheet.create({
     minHeight: 101,
     paddingTop: tokens.space.card,
   },
-  pendingBoard: { alignItems: 'center', justifyContent: 'center' },
+  pendingRecord: { height: 62 },
   boardMain: { flexShrink: 1, gap: tokens.space.xs },
   boardLabel: {
     fontFamily: tokens.fontSemibold,

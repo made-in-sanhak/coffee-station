@@ -2,10 +2,7 @@ import React from 'react';
 import Svg, { Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
   Image,
-  useAnimatedValue,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -17,7 +14,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { Pressable, useReducedMotion } from '../components/common/Pressable';
+import { Pressable } from '../components/common/Pressable';
 import { native } from './native';
 import { SafeAreaInsetsContext, SafeAreaView, type EdgeInsets } from 'react-native-safe-area-context';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
@@ -196,9 +193,8 @@ type Navigation = {
   navigate: (...args: any[]) => void;
   goBack: () => void;
   canGoBack?: () => boolean;
-  addListener?: (event: 'focus', listener: () => void) => () => void;
   popTo?: (...args: any[]) => void;
-  getState?: () => { routes: ReadonlyArray<{ name: string }> };
+  getState?: () => { index?: number; routes: ReadonlyArray<{ name: string; params?: object }> };
 };
 export type TabName = '홈' | '지도' | 'AI 추천' | '휴게소' | '내 기록';
 
@@ -293,15 +289,21 @@ const tabRoutes: Record<TabName, string> = {
 export function TabBar({ navigation, active }: { navigation: Navigation; active?: AppTab }) {
   return <BottomTabBar activeTab={active ? tabLabels[active] : undefined}
     onTabPress={label => {
-      if (label === '지도' && navigation.popTo &&
-        (!navigation.getState || navigation.getState().routes.some(route => route.name === 'Map'))) {
+      const state = navigation.getState?.();
+      const current = state?.routes[state.index ?? state.routes.length - 1];
+      const target = tabRoutes[label];
+      if (current?.name === target && !current.params) return;
+      // 상세에서 누른 탭은 루트로 돌아가고, 같은 탭을 여러 개 쌓지 않는다.
+      const existing = state?.routes.some(route => route.name === target);
+      if (label === '지도' && navigation.popTo && (!state || existing)) {
         navigation.popTo('Map');
       } else if (label === '홈') {
         navigation.navigate('Home', undefined, { pop: true });
       } else if (label === '내 기록') {
         navigation.navigate('Calendar', undefined, { pop: true });
       } else {
-        navigation.navigate(tabRoutes[label]);
+        if (existing) navigation.navigate(target, undefined, { pop: true });
+        else navigation.navigate(target);
       }
     }} />;
 }
@@ -342,42 +344,6 @@ export function HeaderMain({ navigation }: { navigation: Navigation }) {
     </View>
   );
 }
-// 탭 전환 시 본문만 움직인다. 이전 탭을 다시 열 때도 네이티브 스택의 메뉴는 제자리에 둔다.
-function TabContent({ navigation, children }: {
-  navigation: Navigation;
-  children: React.ReactNode;
-}) {
-  const reduced = useReducedMotion();
-  const offset = useAnimatedValue(reduced ? 0 : 8);
-  React.useEffect(() => {
-    if (reduced) {
-      offset.setValue(0);
-      return;
-    }
-    const enter = () => {
-      offset.setValue(8);
-      Animated.timing(offset, {
-        toValue: 0,
-        duration: 170,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-        isInteraction: false,
-      }).start();
-    };
-    enter();
-    const remove = navigation.addListener?.('focus', enter);
-    return () => {
-      remove?.();
-      offset.stopAnimation();
-    };
-  }, [navigation, offset, reduced]);
-  return (
-    <Animated.View testID="tab-content" style={[styles.flex, { transform: [{ translateY: offset }] }]}>
-      {children}
-    </Animated.View>
-  );
-}
-
 export function Screen({
   title,
   navigation,
@@ -473,7 +439,8 @@ export function Screen({
           <HeaderMain navigation={navigation} />
         )
       ) : null}
-      {tab ? <TabContent navigation={navigation}>{body}</TabContent> : body}
+      {/* 뒤로 올 때 본문을 다시 밀면 지도와 손가락 위치가 어긋난다. 탭의 눌림 반응만 유지한다. */}
+      {tab ? <View testID="tab-content" style={styles.flex}>{body}</View> : body}
       {tab ? <TabBar navigation={navigation} active={tab} /> : null}
       <SafeAreaView edges={['bottom']} style={bottomArea} />
     </SafeAreaView>

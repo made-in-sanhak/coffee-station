@@ -39,8 +39,9 @@ export function servingUnit(name: string) {
 }
 
 // 21-1 연료계: 0~기준 반원, 기준의 3/4(300mg)부터 빨간 구간.
-export function CaffeineGauge({ value, max }: { value: number; max: number }) {
-  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+export function CaffeineGauge({ value, max }: { value: number | null; max: number | null }) {
+  const ready = value !== null && max !== null;
+  const ratio = ready && max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const point = (fraction: number, radius: number) => {
     const angle = Math.PI * (1 - fraction);
     return { x: 150 + Math.cos(angle) * radius, y: 150 - Math.sin(angle) * radius };
@@ -49,7 +50,8 @@ export function CaffeineGauge({ value, max }: { value: number; max: number }) {
   const needle = point(ratio, 76);
   const danger = point(0.75, 116);
   return (
-    <View style={gauge.frame} accessible accessibilityLabel={`기준 ${max}mg 중 ${value}mg`}>
+    <View style={gauge.frame} accessible accessibilityState={{ busy: !ready }}
+      accessibilityLabel={!ready ? '섭취 기록을 불러오는 중입니다.' : `기준 ${max}mg 중 ${value}mg`}>
       <Svg width={300} height={170} viewBox="0 0 300 170">
         <Path d="M34 150 A116 116 0 0 1 266 150" stroke={tokens.white} strokeOpacity={0.12}
           strokeWidth={16} fill="none" strokeLinecap="round" />
@@ -63,12 +65,12 @@ export function CaffeineGauge({ value, max }: { value: number; max: number }) {
           return <Line key={tick} x1={outer.x} y1={outer.y} x2={inner.x} y2={inner.y} stroke={tokens.white}
             strokeOpacity={tick % 2 ? 0.25 : 0.5} strokeWidth={2} />;
         })}
-        <Line x1={150} y1={150} x2={needle.x} y2={needle.y} stroke={tokens.white} strokeWidth={4} strokeLinecap="round" />
+        {ready && <Line x1={150} y1={150} x2={needle.x} y2={needle.y} stroke={tokens.white} strokeWidth={4} strokeLinecap="round" />}
         <Circle cx={150} cy={150} r={9} fill={tokens.white} />
         {ratio > 0 && <Circle cx={tip.x} cy={tip.y} r={5} fill={tokens.white} />}
       </Svg>
       <Text style={[gauge.scale, gauge.min]}>0</Text>
-      <Text style={[gauge.scale, gauge.max]}>{max}</Text>
+      <Text style={[gauge.scale, gauge.max]}>{max ?? '—'}</Text>
     </View>
   );
 }

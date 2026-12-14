@@ -17,19 +17,49 @@ export default function PlaceSearchScreen({
   navigation,
 }: RootStackScreenProps<'PlaceSearch'>) {
   const input = useRef<React.ElementRef<typeof TextInput>>(null);
-  const [query, setQuery] = useState(useExploreSession.getState().placeName);
+  const [query, setQuery] = useState(() => useExploreSession.getState().pin?.name ?? useExploreSession.getState().placeName);
   const [error, setError] = useState<string | null>(null);
-  // 상단 뒤로가기로 취소할 때도 키보드가 지도의 목록과 하단 메뉴를 덮지 않게 한다.
-  React.useEffect(() => navigation.addListener?.('beforeRemove', () => Keyboard.dismiss()), [navigation]);
+  const pending = useRef(false);
+  const cancelWait = useRef<(() => void) | undefined>(undefined);
+  React.useEffect(() => {
+    const leave = () => {
+      cancelWait.current?.();
+      pending.current = false;
+      Keyboard.dismiss();
+    };
+    const unsubscribe = navigation.addListener?.('beforeRemove', leave);
+    return () => {
+      unsubscribe?.();
+      cancelWait.current?.();
+    };
+  }, [navigation]);
   const search = () => {
+    if (pending.current) return;
     if (!query.trim()) {
       setError('검색할 카페·메뉴·지역을 입력해 주세요.');
       input.current?.focus();
       return;
     }
-    Keyboard.dismiss();
+    pending.current = true;
+    // 기존 지도가 있으면 키보드가 내려가는 동안 검색을 시작한다.
     useExploreSession.getState().search(query);
-    navigation.popTo('Map');
+    const showMap = () => {
+      cancelWait.current?.();
+      if (navigation.isFocused?.() !== false) navigation.popTo('Map');
+    };
+    if (Keyboard.isVisible()) {
+      // 일부 키보드는 닫힘 이벤트를 보내지 않는다. 그 경우에도 검색 화면에 갇히지 않는다.
+      const listener = Keyboard.addListener('keyboardDidHide', showMap);
+      const fallback = setTimeout(showMap, 350);
+      cancelWait.current = () => {
+        listener.remove();
+        clearTimeout(fallback);
+        cancelWait.current = undefined;
+      };
+      Keyboard.dismiss();
+    } else {
+      showMap();
+    }
   };
   return (
     <Screen

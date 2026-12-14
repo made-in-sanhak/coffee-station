@@ -422,6 +422,14 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
 
   // 21-1 오늘 카페인
   const signedIn = loggedIn || previewMode;
+  const pendingDay = !previewMode && daily.loading && !daily.error;
+  const changeDate = (direction: -1 | 1) => {
+    setFeedback(null);
+    setSelectedDate(previous => {
+      const next = shiftDate(previous && previous < date ? previous : date, direction);
+      return next < date ? next : null;
+    });
+  };
   return (
     <Screen title={signedIn ? dayLabel(viewDate) + (isToday ? ' 오늘' : '') : '카페인 기록'} navigation={navigation}
       headerRight={(
@@ -443,52 +451,50 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
         <>
           <View style={styles.dateRow}>
             <Pressable accessibilityRole="button" accessibilityLabel="이전 날짜" hitSlop={10}
-              onPress={() => setSelectedDate(shiftDate(viewDate, -1))}>
+              onPress={() => changeDate(-1)}>
               <ChevronLeft size={20} color={tokens.muted} />
             </Pressable>
             <Text style={styles.date}>카페인 섭취량{previewMode ? ' · 시연' : ''}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="다음 날짜" accessibilityState={{ disabled: isToday }}
-              disabled={isToday} hitSlop={10} onPress={() => {
-                const next = shiftDate(viewDate, 1);
-                setSelectedDate(next < date ? next : null);
-              }}>
+              disabled={isToday} hitSlop={10} onPress={() => changeDate(1)}>
               <ChevronRight size={20} color={isToday ? tokens.textFaint : tokens.muted} />
             </Pressable>
           </View>
-          {daily.loading && !previewMode && <Text style={styles.copy}>섭취 기록을 불러오는 중입니다.</Text>}
           {daily.error && !previewMode && <Empty message={daily.error} onRetry={daily.reload} />}
-          {day && (
+          {(day || pendingDay) && (
             <>
               <View style={styles.boardGroup}>
                 <Board style={styles.gaugeBoard}>
-                  <CaffeineGauge value={today} max={day.adultReferenceMg} />
+                  <CaffeineGauge value={day ? today : null} max={day?.adultReferenceMg ?? null} />
                   <View style={styles.amountRow}>
-                    <Text style={styles.amount}>{today}</Text>
+                    <Text style={styles.amount}>{day ? today : '—'}</Text>
                     <Text style={styles.amountUnit}>mg</Text>
                   </View>
                   <Text testID="caffeine-remaining" style={styles.remaining}>
-                    {day.overReferenceMg > 0 ? (
+                    {!day ? ' ' : day.overReferenceMg > 0 ? (
                       <>기준 {day.adultReferenceMg}mg보다 <Text style={styles.overText}>{day.overReferenceMg}mg</Text> 더 마셨어요</>
                     ) : (
                       <>기준 {day.adultReferenceMg}mg까지 <Text style={styles.dealText}>{day.remainingCaffeineMg}mg</Text> 남았어요</>
                     )}
                   </Text>
-                  {day.unknownCount > 0 && (
+                  {day && day.unknownCount > 0 && (
                     <View style={styles.unknown}>
                       <CircleAlert size={16} color={tokens.deal} />
                       <Text style={styles.unknownText}>함량 미확인 {day.unknownCount}건은 합계에서 빠졌어요</Text>
                     </View>
                   )}
                 </Board>
-                <Text style={styles.reference}>기준: 식약처 성인 하루 최대 섭취 권고량 {day.adultReferenceMg}mg (일반 성인)</Text>
+                <Text style={styles.reference}>{day
+                  ? '기준: 식약처 성인 하루 최대 섭취 권고량 ' + day.adultReferenceMg + 'mg (일반 성인)'
+                  : ' '}</Text>
               </View>
               <View style={styles.listGroup}>
-                <Text style={styles.listTitle}>{isToday ? '오늘' : monthDay(viewDate)} 마신 음료 {day.items.length}건</Text>
-                {day.items.map((item, index) => (
+                <Text style={styles.listTitle}>{isToday ? '오늘' : monthDay(viewDate)} 마신 음료 {day ? day.items.length + '건' : '—'}</Text>
+                {day?.items.map((item, index) => (
                   <IntakeRow key={item.id} item={item} first={index === 0} disabled={editingLocked}
                     onFill={() => fillContent(item)} onMore={() => confirmRemove(item)} />
                 ))}
-                {day.items.length > 0 && <Text style={styles.footnote}>잘못 기록했다면 ⋯ 를 눌러 지우고 다시 기록해 주세요</Text>}
+                {day && day.items.length > 0 && <Text style={styles.footnote}>잘못 기록했다면 ⋯ 를 눌러 지우고 다시 기록해 주세요</Text>}
               </View>
             </>
           )}

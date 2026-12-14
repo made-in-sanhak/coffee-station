@@ -3,7 +3,7 @@ import { useIsFocused } from '@react-navigation/native';
 import {
   ActivityIndicator,
   Modal,
-  PanResponder,
+  Animated,
   Pressable as NativePressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +17,7 @@ import {
   SlidersHorizontal, X, type LucideIcon,
 } from 'lucide-react-native';
 import { useResource } from '../../app/api';
-import type { Cafe, Menu } from '../../app/domain';
+import type { Cafe, Coordinate, Menu } from '../../app/domain';
 import { native } from '../../app/native';
 import { Button, Screen, SheetBottomInset, tokens } from '../../app/ui';
 import {
@@ -32,6 +32,8 @@ import {
   cheapestMenu, distanceLabel, filterCafes, isDemoSource, MAP_MENUS, mapMenuChoices, optionName, priceSummary,
   sizeLabel, temperatureLabel, walkLabel, type CafeSort,
 } from './exploreLogic';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
+import { useMapSheet } from './useMapSheet';
 import { useExploreSession } from './exploreSession';
 
 const SORTS: { value: CafeSort; label: string }[] = [
@@ -104,6 +106,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const center = useExploreSession(state => state.center);
   const command = useExploreSession(state => state.command);
   const placeName = useExploreSession(state => state.placeName);
+  const pin = useExploreSession(state => state.pin);
+  const searchLabel = command?.type === 'search' ? command.query : pin?.name ?? placeName;
   const [menu, setMenu] = useState(preferredMenu);
   const [size, setSize] = useState<string | null>(preferredSize);
   const sizeOptions = useResource<string[]>('/api/cafes/options');
@@ -118,34 +122,40 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const [locating, setLocating] = useState(false);
   const [listening, setListening] = useState(false);
   const [chooser, setChooser] = useState<'menu' | 'sort' | 'conditions' | null>(null);
-  const [sheetExpanded, setSheetExpanded] = useState(true);
-  // 지도 자체의 크기는 유지하고, 안내 문구만 검색창과 목록 사이에 배치한다.
+  const [mapHeight, setMapHeight] = useState(0);
+  const [lastArea, setLastArea] = useState<{
+    target: Coordinate; menu: string; temperature: string; size: string | null; cafes: Cafe[];
+  } | null>(null);
   const [controlsBottom, setControlsBottom] = useState(0);
-  const [dockHeight, setDockHeight] = useState(0);
-  const sheetDrag = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_, { dx, dy }) =>
-      Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx),
-    onPanResponderRelease: (_, { dy }) => {
-      if (Math.abs(dy) >= 24) setSheetExpanded(dy < 0);
-    },
-  }), []);
+  const sheet = useMapSheet(mapHeight, controlsBottom);
+  const sheetExpanded = sheet.expanded;
 
   // 사이즈는 서버에 보내지 않고 매장의 모든 사이즈를 받아, 고른 묶음(utils/sizeGroups)에 속한 사이즈만 앱에서 고릅니다.
   // 서버의 사이즈 조건은 이름이 정확히 같아야 해서 '레귤러' 묶음의 기본·Tall 가격을 한 번에 받을 수 없습니다.
   const response = useResource<Cafe[]>('/api/cafes', {
-    ...center,
+    latitude: center.latitude,
+    longitude: center.longitude,
     radius: 1000,
     menu,
     temperature,
-    sort,
+    // 가격순·거리순 모두 같은 반경의 전체 결과다. 순서만 바꿀 때 조회 키를 바꾸지 않는다.
+    sort: 'price',
   }, true);
   // 정상 응답이 빈 배열인 경우에만 0곳으로 안내한다. 실패한 조회의 이전 가격은 지도에도 남기지 않는다.
   const pricesReady = !response.loading && !response.error && Array.isArray(response.data);
   const changeConditions = response.errorStatus === 422;
-  const cafes = useMemo(() => pricesReady ? response.data ?? [] : [], [pricesReady, response.data]);
+  // 손으로 이동한 경우에만 직전 영역을 구분해 둔다. 새 검색·조건 변경·실패에는 이전 가격을 쓰지 않는다.
+  const previous = response.loading && !response.error && !command && lastArea &&
+    lastArea.target.latitude === center.latitude && lastArea.target.longitude === center.longitude &&
+    lastArea.menu === menu && lastArea.temperature === temperature && lastArea.size === size
+    ? lastArea.cafes : null;
+  const cafes = useMemo(() => pricesReady ? response.data ?? [] : previous ?? [], [pricesReady, response.data, previous]);
+  useEffect(() => {
+    if (!response.loading || response.error || command) setLastArea(null);
+  }, [response.loading, response.error, command]);
   const hasDriveThrough = cafes.some(cafe => cafe.tags?.some(tag => tag === 'DT' || tag === '드라이브스루'));
   const hasOpeningHours = cafes.some(cafe => cafe.tags?.some(tag => tag === 'OPEN' || tag === '영업 중'));
-  useEffect(() => useExploreSession.getState().setCafes(cafes), [cafes]);
+  useEffect(() => useExploreSession.getState().setCafes(pricesReady ? cafes : []), [cafes, pricesReady]);
   useEffect(() => setMenu(preferredMenu), [preferredMenu]);
   useEffect(() => setSize(preferredSize), [preferredSize]);
 
@@ -163,6 +173,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     const option = cheapestMenu(cafe, menu, sizeMembers, temperature);
     return option ? [{ cafe, option }] : [];
   }), [visible, menu, sizeMembers, temperature]);
+  // 정렬은 목록만 바꾼다. 같은 핀을 지웠다 다시 그리지 않는다.
   const sortedPrices = useMemo(
     () => rows.map(({ option }) => option.price).sort((a, b) => a - b),
     [rows],
@@ -182,21 +193,29 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
       label: option.price.toLocaleString('ko-KR'),
       lowest: option.price === minimum,
     };
-  }), [rows, minimum]);
+  }).sort((a, b) => a.id.localeCompare(b.id)), [rows, minimum]);
 
-  const onCenterChange = useCallback((next: { latitude: number; longitude: number }) => {
-    const current = useExploreSession.getState().center;
+  const onCenterChange = useCallback((next: Coordinate) => {
+    const { center: current, command: pending } = useExploreSession.getState();
+    // 검색 중에는 이전 지도의 idle 이벤트로 새 목적지를 덮지 않는다.
+    if (pending?.type === 'search') return;
     if (Math.round(current.latitude * 1000) !== Math.round(next.latitude * 1000) ||
       Math.round(current.longitude * 1000) !== Math.round(next.longitude * 1000)) {
+      if (pricesReady || previous) setLastArea({ target: next, menu, temperature, size, cafes });
       useExploreSession.getState().updateCenter(next);
     }
-  }, []);
-  const onSearchResult = useCallback((place: KakaoPlace) => {
-    useExploreSession.getState().updateCenter(place);
-    useExploreSession.getState().setPlaceName(place.name);
+  }, [cafes, menu, previous, pricesReady, size, temperature]);
+  const onSearchResult = useCallback((place: KakaoPlace, commandId: number) => {
+    if (!useExploreSession.getState().finishSearch(commandId, place)) return;
+    setLocationHelp(false);
     setSelectedId(null);
     setExpandedId(null);
     setMessage(null);
+  }, []);
+  const onSearchError = useCallback((text: string, commandId: number) => {
+    if (!useExploreSession.getState().finishSearch(commandId)) return;
+    setLocationHelp(false);
+    setMessage(text);
   }, []);
   const locate = async () => {
     if (locating) return;
@@ -241,9 +260,9 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     temperature,
   });
   const toggleCafe = (id: string) => {
-    setExpandedId(previous => previous === id ? null : id);
+    setExpandedId(current => current === id ? null : id);
     setSelectedId(id);
-    setSheetExpanded(true);
+    if (!sheetExpanded) sheet.settle(1);
   };
   const closeChooser = () => setChooser(null);
   const selectMenu = (value: typeof MAP_MENUS[number]) => {
@@ -272,15 +291,16 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
 
   return (
     <Screen navigation={navigation} tab="map" header={false} scroll={false} contentStyle={styles.canvas}>
-      <View style={styles.map} testID="original-map-screen">
+      <View style={styles.map} testID="original-map-screen"
+        onLayout={event => setMapHeight(event.nativeEvent.layout.height)}>
         <KakaoMapView
-          noticeInsets={{ top: controlsBottom, bottom: dockHeight }}
+          noticeInsets={{ top: controlsBottom, bottom: sheet.dockHeight }}
           showListHint={sheetExpanded && rows.length > 0}
           initialCenter={center} focused={focused} markers={markers} selectedId={selectedId}
-          onMarkerPress={id => toggleCafe(String(id))}
+          onMarkerPress={id => { if (!previous) toggleCafe(String(id)); }}
           onMapPress={() => { setSelectedId(null); setExpandedId(null); }}
-          onCenterChange={onCenterChange} command={command} browseNearby
-          onSearchResult={onSearchResult} onSearchError={setMessage} onPlacesError={setMessage}
+          onCenterChange={onCenterChange} command={command} pin={pin}
+          onSearchResult={onSearchResult} onSearchError={onSearchError}
         />
         <View testID="map-top-controls" pointerEvents="box-none" style={styles.topControls}
           onLayout={({ nativeEvent: { layout } }) => setControlsBottom(layout.y + layout.height)}>
@@ -289,14 +309,14 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
               testID="map-search" accessibilityRole="button" accessibilityLabel="카페 메뉴 지역 검색"
               onPress={() => navigation.navigate('PlaceSearch')} style={styles.searchField}
             >
-              {placeName
+              {searchLabel
                 ? <ChevronLeft size={24} color={tokens.ink} strokeWidth={2} />
                 : <Search size={20} color={tokens.ink} strokeWidth={2} />}
-              <Text numberOfLines={1} style={[styles.searchText, placeName ? [fonts.p700, styles.searchValue] : fonts.p500]}>
-                {placeName || '카페·메뉴·지역 검색'}
+              <Text numberOfLines={1} style={[styles.searchText, searchLabel ? [fonts.p700, styles.searchValue] : fonts.p500]}>
+                {searchLabel || '카페·메뉴·지역 검색'}
               </Text>
             </Pressable>
-            {placeName ? (
+            {searchLabel ? (
               <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우고 내 위치로"
                 hitSlop={10} onPress={locate} style={styles.clear}>
                 <X size={16} color={tokens.v2.label} strokeWidth={2} />
@@ -323,8 +343,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
           </ScrollView>
         </View>
 
-        <View testID="map-list-dock" pointerEvents="box-none" style={[styles.sheetDock, expandedId && styles.sheetDockExpanded]}
-          onLayout={event => setDockHeight(event.nativeEvent.layout.height)}>
+        <Animated.View testID="map-list-dock" pointerEvents="box-none"
+          style={[styles.sheetDock, { height: sheet.height }]} onLayout={sheet.onDockLayout}>
           <View pointerEvents="box-none" style={styles.sheetControls}>
             {message && (
               <Pressable
@@ -350,32 +370,39 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
             </Pressable>
           </View>
           <View style={styles.bottomSheet}>
-            <View style={styles.handleTarget} {...sheetDrag.panHandlers}>
+            <View testID="map-sheet-grip" {...sheet.panHandlers} onLayout={sheet.onHeadingLayout}>
               <Pressable testID="map-sheet-toggle" accessibilityRole="button"
                 accessibilityLabel={sheetExpanded ? '주변 카페 목록 접기' : '주변 카페 목록 펼치기'}
                 accessibilityState={{ expanded: sheetExpanded }}
-                onPress={() => { setSheetExpanded(current => !current); setExpandedId(null); }}
+                accessibilityHint="위아래로 끌어 목록 높이를 조절할 수 있어요."
+                accessibilityActions={[{ name: 'increment', label: '목록 늘리기' }, { name: 'decrement', label: '목록 줄이기' }]}
+                onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                  if (actionName === 'increment') sheet.settle(sheet.step === 0 ? 1 : 2);
+                  if (actionName === 'decrement') sheet.settle(sheet.step === 2 ? 1 : 0);
+                }}
+                onPress={() => { sheet.settle(sheetExpanded ? 0 : 1); setExpandedId(null); }}
                 style={styles.handleButton}>
                 <View style={styles.handle} />
               </Pressable>
+              <View style={styles.sheetHeading}>
+                <Pressable testID="map-compare" accessibilityRole="button" accessibilityLabel="주변 메뉴 가격 비교"
+                  disabled={!!previous} accessibilityState={{ busy: !!previous, disabled: !!previous }}
+                  onPress={openCompare} style={[styles.headingMain, inlineHeading && styles.headingInline]}>
+                  <Text numberOfLines={1} style={[fonts.p800, styles.sheetTitle]}>
+                    {placeName ? placeName + ' ' : ''}주변 카페{pricesReady || previous ? ' ' + visible.length + '곳' : ''}
+                  </Text>
+                  <Text numberOfLines={1} style={[fonts.p400, styles.sheetSubtitle, inlineHeading && styles.inlineSubtitle]}>
+                    {previous ? '이전 영역 · 새 위치 확인 중' : placeName && size ? comparisonBasis + ' 기준' : comparisonBasis}
+                  </Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="카페 정렬 방식 선택"
+                  onPress={() => setChooser('sort')} style={styles.sort}>
+                  <Text style={[fonts.p700, styles.sortText]}>{sortLabel}</Text>
+                  <ChevronDown size={16} color={tokens.v2.label} strokeWidth={2} />
+                </Pressable>
+              </View>
             </View>
-            <View style={styles.sheetHeading}>
-              <Pressable testID="map-compare" accessibilityRole="button" accessibilityLabel="주변 메뉴 가격 비교"
-                onPress={openCompare} style={[styles.headingMain, inlineHeading && styles.headingInline]}>
-                <Text numberOfLines={1} style={[fonts.p800, styles.sheetTitle]}>
-                  {placeName ? placeName + ' ' : ''}주변 카페{pricesReady ? ' ' + visible.length + '곳' : ''}
-                </Text>
-                <Text numberOfLines={1} style={[fonts.p400, styles.sheetSubtitle, inlineHeading && styles.inlineSubtitle]}>
-                  {placeName && size ? comparisonBasis + ' 기준' : comparisonBasis}
-                </Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="카페 정렬 방식 선택"
-                onPress={() => setChooser('sort')} style={styles.sort}>
-                <Text style={[fonts.p700, styles.sortText]}>{sortLabel}</Text>
-                <ChevronDown size={16} color={tokens.v2.label} strokeWidth={2} />
-              </Pressable>
-            </View>
-            {sheetExpanded && (
+            {sheet.showContent && (
               <>
                 {!placeName && summary && summary.count > 0 && (
                   <View style={styles.board}><StatsBoard summary={summary} variant="map" /></View>
@@ -389,10 +416,12 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                     </Text>
                     <Text style={[fonts.p700, styles.retryText]}>{changeConditions ? '조건 변경' : '다시 불러오기'}</Text>
                   </Pressable>
-                ) : response.loading ? (
-                  <Text accessibilityLiveRegion="polite" style={[fonts.p400, styles.emptyText]}>매장 가격을 불러오고 있어요.</Text>
+                ) : response.loading && !previous ? (
+                  <CoffeeLoading label="매장 가격을 불러오고 있어요." />
                 ) : null}
                 <ScrollView style={styles.cafeList} contentContainerStyle={styles.cafeListContent}
+                  pointerEvents={previous ? 'none' : 'auto'} accessibilityState={{ busy: !!previous }}
+                  importantForAccessibility={previous ? 'no-hide-descendants' : 'auto'}
                   nestedScrollEnabled keyboardShouldPersistTaps="handled">
                   {rows.map(({ cafe, option }, index) => {
                     const expanded = expandedId === cafe.id;
@@ -443,7 +472,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                       </View>
                     );
                   })}
-                  {!rows.length && pricesReady && (
+                  {!rows.length && (pricesReady || previous) && (
                     <View style={styles.empty}>
                       <Text style={[fonts.p400, styles.emptyText]}>
                         {driveThrough || openOnly || priceLimit
@@ -465,7 +494,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
               </>
             )}
           </View>
-        </View>
+        </Animated.View>
       </View>
       <Modal visible={chooser !== null} transparent animationType="slide" onRequestClose={closeChooser}>
         <NativePressable style={styles.scrim} accessibilityLabel="선택 창 닫기" onPress={closeChooser} />
@@ -542,7 +571,8 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 </Pressable>
               )) : SORTS.map(item => (
                 <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: sort === item.value }}
-                  onPress={() => { setSort(item.value); closeChooser(); }} style={styles.choiceRow}>
+                  accessibilityLabel={item.label} onPress={() => { setSort(item.value); closeChooser(); }}
+                  style={styles.choiceRow}>
                   <Text style={[fonts.p600, styles.choiceText, sort === item.value && styles.selectedChoice]}>{item.label}</Text>
                   {sort === item.value && <Check size={18} color={tokens.green} strokeWidth={2} />}
                 </Pressable>
@@ -583,9 +613,8 @@ const styles = StyleSheet.create({
   compactChip: { paddingHorizontal: 9, gap: 4 },
   mapChipDark: { backgroundColor: tokens.ink },
   mapChipText: { fontSize: 15, letterSpacing: -0.18 },
-  sheetDock: { position: 'absolute', bottom: 0, left: 0, right: 0, maxHeight: '55%' },
-  sheetDockExpanded: { maxHeight: '68%' },
-  sheetControls: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 8, marginHorizontal: 16, marginBottom: 4 },
+  sheetDock: { position: 'absolute', bottom: 0, left: 0, right: 0 },
+  sheetControls: { height: 46, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 8, marginHorizontal: 16, marginBottom: 4 },
   locate: {
     width: 46, height: 46, borderRadius: 14, backgroundColor: tokens.white,
     alignItems: 'center', justifyContent: 'center', ...chipShadow,
@@ -598,23 +627,22 @@ const styles = StyleSheet.create({
   message: { flex: 1, backgroundColor: tokens.white, padding: 12, borderRadius: 14, ...chipShadow },
   messageText: { color: tokens.sale, fontSize: 12, lineHeight: 18 },
   bottomSheet: {
-    flexShrink: 1, paddingBottom: 4, paddingHorizontal: 20, backgroundColor: tokens.white,
+    flex: 1, overflow: 'hidden', paddingBottom: 4, paddingHorizontal: 20, backgroundColor: tokens.white,
     borderTopLeftRadius: 28, borderTopRightRadius: 28,
     elevation: 10, shadowColor: tokens.ink, shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.14, shadowRadius: 30,
   },
-  handleTarget: { alignSelf: 'center', width: 88 },
   handleButton: { height: 25, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 40, height: 5, borderRadius: 2.5, backgroundColor: tokens.v2.stroke },
   sheetHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 3 },
   headingMain: { flex: 1, gap: 2 },
   headingInline: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  sheetTitle: { flexShrink: 0, fontSize: 18, lineHeight: 24, letterSpacing: -0.36, color: tokens.ink },
+  sheetTitle: { flexShrink: 1, fontSize: 18, lineHeight: 24, letterSpacing: -0.36, color: tokens.ink },
   sheetSubtitle: { fontSize: 13, lineHeight: 19, letterSpacing: -0.18, color: tokens.v2.muted },
   inlineSubtitle: { flexShrink: 1 },
   sort: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 },
   sortText: { fontSize: 14, letterSpacing: -0.18, color: tokens.v2.label },
   board: { marginTop: 12 },
-  cafeList: { flexGrow: 0, flexShrink: 1, marginTop: 4 },
+  cafeList: { flex: 1, marginTop: 4 },
   cafeListContent: { paddingBottom: 8 },
   expandedCard: {
     marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 14, borderRadius: 18, backgroundColor: tokens.bg,

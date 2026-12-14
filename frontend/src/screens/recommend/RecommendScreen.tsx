@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
 import { Car, Sparkles } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
@@ -75,6 +75,10 @@ export default function RecommendScreen({
   const recording = useRef(false);
   const submitting = useRef(false);
   const inputVersion = useRef(0);
+  const submittedProposal = useRef<string | null>(null);
+  useEffect(() => navigation.addListener?.('focus', () => {
+    submittedProposal.current = null;
+  }), [navigation]);
   const appliedPreferences = useRef<string | null>(null);
   // 다른 화면이 넘긴 취향 조건. 저장된 취향이 나중에 적용돼도 지워지지 않게 따로 기억합니다.
   const requestedTastes = useRef<string[]>([]);
@@ -124,11 +128,13 @@ export default function RecommendScreen({
   const voiceInput = async () => {
     if (recording.current || submitting.current) return;
     recording.current = true;
+    Keyboard.dismiss();
+    const version = inputVersion.current;
     setListening(true);
     setHint(null);
     try {
       const words = await native.recognizeSpeech();
-      if (!mounted.current || navigation.isFocused?.() === false) return;
+      if (!mounted.current || version !== inputVersion.current || navigation.isFocused?.() === false) return;
       const query = words.trim().slice(0, 200);
       if (!query)
         throw new Error(
@@ -180,6 +186,7 @@ export default function RecommendScreen({
     if (submitting.current || recording.current || invalidTime) return;
 
     submitting.current = true;
+    Keyboard.dismiss();
     const submittedVersion = inputVersion.current;
     const stillCurrent = () => mounted.current && inputVersion.current === submittedVersion &&
       navigation.isFocused?.() !== false;
@@ -214,7 +221,10 @@ export default function RecommendScreen({
           ? mockPrepareRecommendation(input, previewSession)
           : await api.post<ProductProposal>('/api/recommendations/chat/prepare', input);
 
-        if (stillCurrent()) setProposal(prepared);
+        if (stillCurrent()) {
+          submittedProposal.current = null;
+          setProposal(prepared);
+        }
       } else {
         navigation.navigate('RecommendationResult', {
           request: normalizedRequest,
@@ -236,6 +246,16 @@ export default function RecommendScreen({
 
   const confirmedProposal =
     proposal?.status === 'AWAITING_CONFIRMATION' ? proposal : null;
+  const confirm = () => {
+    if (!confirmedProposal || submitting.current || recording.current ||
+      submittedProposal.current === confirmedProposal.proposalId || navigation.isFocused?.() === false) return;
+    submittedProposal.current = confirmedProposal.proposalId;
+    Keyboard.dismiss();
+    navigation.navigate('RecommendationResult', {
+      request: fromProductConditions(confirmedProposal.conditions, request.query),
+      proposalId: confirmedProposal.proposalId,
+    });
+  };
   const actionLabel = confirmedProposal
     ? '이 조건으로 카페 찾기'
     : request.query.trim()
@@ -249,15 +269,28 @@ export default function RecommendScreen({
       contentStyle={styles.content}
       footer={
         <View style={styles.cta}>
+          {proposal?.status === 'NEEDS_CLARIFICATION' && (
+            <Notice>추가 확인이 필요합니다: {proposal.unresolved.join(', ')}</Notice>
+          )}
+          {hint && <Notice>{hint}</Notice>}
+          {confirmedProposal && (
+            <View testID="recommend-confirmation" accessibilityLiveRegion="polite" style={styles.confirmation}>
+              <Text style={styles.confirmationText}>
+                {`최종 검색 조건 · ${confirmedProposal.conditions.maxPrice === null ? '예산 제한 없음' : `${confirmedProposal.conditions.maxPrice.toLocaleString('ko-KR')}원 이하`}`}
+                {confirmedProposal.conditions.purpose && ' · 드라이브스루'}
+                {confirmedProposal.conditions.tastes.length > 0 &&
+                ` · ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ')}`}
+                {confirmedProposal.conditions.travelMinutes
+                  ? ` · ${confirmedProposal.conditions.travelMode === 'drive' ? '차로' : '도보'} ${confirmedProposal.conditions.travelMinutes}분`
+                  : effectiveTravel.travelMinutes > 0 ? ' · 위치를 확인하지 못해 이동 시간은 제외했어요.' : ''}
+              </Text>
+            </View>
+          )}
           <ActionButton
             label={actionLabel}
             Icon={Sparkles}
-            onPress={confirmedProposal
-              ? () => navigation.navigate('RecommendationResult', {
-                  request: fromProductConditions(confirmedProposal.conditions, request.query),
-                  proposalId: confirmedProposal.proposalId,
-                })
-              : submit}
+            onPress={confirmedProposal ? confirm : submit}
+            loadingLabel={request.query.trim() ? '검색 조건을 정리하고 있어요' : '위치를 확인하고 있어요'}
             loading={locating}
             disabled={listening || invalidTime}
           />
@@ -271,9 +304,6 @@ export default function RecommendScreen({
           ...effectiveTravel,
         }} />
       </View>
-      {proposal?.status === 'NEEDS_CLARIFICATION' && (
-        <Notice>추가 확인이 필요합니다: {proposal.unresolved.join(', ')}</Notice>
-      )}
       <View style={[styles.group, styles.firstGroup]}>
         <Text style={styles.label}>예산</Text>
         <View style={styles.chips}>
@@ -382,18 +412,6 @@ export default function RecommendScreen({
           </Pressable>
         </View>
       </View>
-      {hint && <Notice>{hint}</Notice>}
-      {confirmedProposal && (
-        <Notice>
-          {`최종 검색 조건 · ${confirmedProposal.conditions.maxPrice === null ? '예산 제한 없음' : `${confirmedProposal.conditions.maxPrice.toLocaleString('ko-KR')}원 이하`}`}
-          {confirmedProposal.conditions.purpose && ' · 드라이브스루'}
-          {confirmedProposal.conditions.tastes.length > 0 &&
-            ` · ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ')}`}
-          {confirmedProposal.conditions.travelMinutes
-            ? ` · ${confirmedProposal.conditions.travelMode === 'drive' ? '차로' : '도보'} ${confirmedProposal.conditions.travelMinutes}분`
-            : effectiveTravel.travelMinutes > 0 ? ' · 위치를 확인하지 못해 이동 시간은 제외했어요.' : ''}
-        </Notice>
-      )}
       <RecommendationEmptyDialog visible={empty} onClose={() => setEmpty(false)} />
     </Screen>
   );
@@ -440,5 +458,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.18,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  cta: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.bg },
+  confirmation: { paddingHorizontal: tokens.space.md, paddingVertical: 10, backgroundColor: tokens.greenLight, borderRadius: 14 },
+  confirmationText: { fontFamily: tokens.fontSemibold, fontSize: 14, lineHeight: 20, color: tokens.green },
+  cta: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.bg },
 });

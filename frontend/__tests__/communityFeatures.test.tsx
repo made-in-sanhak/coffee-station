@@ -56,8 +56,14 @@ test('review creation chooses native photos, removes previews and uploads actual
   expect(native.pickImage).toHaveBeenLastCalledWith(true);
   const input = tree.root.findAll(node => node.props.multiline && typeof node.props.onChangeText === 'function')[0];
   await act(() => input.props.onChangeText('직접 마신 커피 후기'));
+  for (const score of [1, 5, 3]) {
+    await act(() => button(tree, '별점 ' + score + '점').props.onPress());
+    expect(button(tree, '별점 ' + score + '점').props.accessibilityState).toMatchObject({ selected: true, checked: true });
+    expect(button(tree, '별점 2점').props.accessibilityState.checked).toBe(false);
+    expect(input.props.value).toBe('직접 마신 커피 후기');
+  }
   await act(async () => button(tree, '리뷰 등록').props.onPress());
-  expect(api.post).toHaveBeenCalledWith('/api/reviews', expect.objectContaining({ cafeId: cafe.id, text: '직접 마신 커피 후기', images: [{ type: photo.type, base64: photo.base64 }] }));
+  expect(api.post).toHaveBeenCalledWith('/api/reviews', expect.objectContaining({ cafeId: cafe.id, rating: 3, text: '직접 마신 커피 후기', images: [{ type: photo.type, base64: photo.base64 }] }));
   expect(navigation.replace).toHaveBeenCalledWith('ReviewDetail', { reviewId: review.id });
   await act(() => tree.unmount());
 });
@@ -164,4 +170,25 @@ test('service login starts only on submission and retains the meetup destination
   });
   expect(api.post).not.toHaveBeenCalled();
   await act(() => composer.tree.unmount());
+});
+
+test('일반 휴게소는 두 목록을 함께 읽고 이야기를 다시 그리지 않고 모임과 전환한다', async () => {
+  mockResources['/api/reviews'] = [review];
+  mockResources['/api/meetups'] = [];
+  const { tree } = await mount(CommunityScreen);
+  try {
+    expect(useResource).toHaveBeenCalledWith('/api/reviews', expect.anything(), true);
+    expect(useResource).toHaveBeenCalledWith('/api/meetups', expect.anything(), true);
+    const list = tree.root.findAllByProps({ testID: 'community-reviews' })[0];
+    await act(() => button(tree, '모임').props.onPress());
+    expect(button(tree, '모임').props.accessibilityState.selected).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'community-reviews' })[0]).toBe(list);
+    expect(JSON.stringify(tree.toJSON())).toContain('조건에 맞는 모임이 없습니다');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('다시 시도');
+    await act(() => button(tree, '이야기').props.onPress());
+    expect(button(tree, '이야기').props.accessibilityState.selected).toBe(true);
+    expect(native.requestLocation).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree.unmount());
+  }
 });

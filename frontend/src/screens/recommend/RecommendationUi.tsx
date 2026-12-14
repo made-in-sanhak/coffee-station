@@ -69,6 +69,7 @@ export function ActionButton({
   Icon,
   compact,
   loading,
+  loadingLabel,
   disabled,
   accessibilityLabel,
   testID,
@@ -80,6 +81,7 @@ export function ActionButton({
   Icon?: LucideIcon;
   compact?: boolean;
   loading?: boolean;
+  loadingLabel?: string;
   disabled?: boolean;
   accessibilityLabel?: string;
   testID?: string;
@@ -91,7 +93,8 @@ export function ActionButton({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={loading && loadingLabel ? loadingLabel : accessibilityLabel ?? label}
+      accessibilityLiveRegion="polite"
       accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
       disabled={disabled || loading}
       onPress={onPress}
@@ -99,18 +102,15 @@ export function ActionButton({
         styles.action,
         compact && styles.actionCompact,
         styles[variant],
-        (disabled || loading) && styles.dim,
+        disabled && !loading && styles.dim,
         style,
       ]}
     >
-      {loading ? <ActivityIndicator color={color} /> : (
-        <>
-          {Icon && <Icon size={compact ? 18 : 20} color={color} />}
-          <Text style={[styles.actionLabel, (compact || variant === 'text') && styles.actionLabelCompact, { color }]}>
-            {label}
-          </Text>
-        </>
-      )}
+      {loading ? <ActivityIndicator color={color} />
+        : Icon && <Icon size={compact ? 18 : 20} color={color} />}
+      <Text style={[styles.actionLabel, (compact || variant === 'text') && styles.actionLabelCompact, { color }]}>
+        {loading && loadingLabel ? loadingLabel : label}
+      </Text>
     </Pressable>
   );
 }

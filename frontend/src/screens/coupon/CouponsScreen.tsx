@@ -1,3 +1,4 @@
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
@@ -305,7 +306,7 @@ export default function CouponsScreen({
         ) : listError ? (
           <Text accessibilityRole="alert" style={s.error}>{listError}</Text>
         ) : !listReady ? (
-          <Text style={s.muted}>쿠폰을 불러오고 있어요.</Text>
+          <CoffeeLoading label="쿠폰을 불러오고 있어요." />
         ) : visible.length === 0 ? (
           <Empty
             message={

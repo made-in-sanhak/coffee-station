@@ -13,7 +13,52 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <style>
-  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+  html, body, #map { background: ${tokens.bg}; margin: 0; padding: 0; width: 100%; height: 100%; }
+  .search-pin, .gps-pin { pointer-events: none; }
+  .search-pin { position: relative; padding-bottom: 9px; }
+  .search-pin span {
+    display: block;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: 14px;
+    padding: 6px 12px 6px 31px;
+    font: 700 13px/18px sans-serif;
+    background: ${tokens.sale};
+    color: ${tokens.white};
+  }
+  .search-pin::before {
+    content: '';
+    position: absolute;
+    left: 12px;
+    top: 9px;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid ${tokens.white};
+    background: radial-gradient(circle, ${tokens.white} 1.4px, transparent 1.6px);
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+  }
+  .search-pin::after {
+    content: '';
+    position: absolute;
+    left: calc(50% - 4px);
+    bottom: -4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    border: 1px solid ${tokens.white};
+    background: ${tokens.sale};
+  }
+  .gps-pin {
+    width: 16px;
+    height: 16px;
+    border: 3px solid ${tokens.white};
+    border-radius: 50%;
+    background: ${tokens.explore.myLocation};
+    box-shadow: 0 2px 6px ${withAlpha(tokens.ink, 0.2)};
+  }
   /* 지도 가격 핀(02): 흰 핀 · 최저는 가격판 색과 '최저' 꼬리표 · 고른 핀은 검정 */
   .price-marker {
     position: relative;
@@ -117,8 +162,8 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
     var browseSequence = 0;
     var searchSequence = 0;
     var browseTimer = null;
-    var searchedPlace = null;
-    var currentLocation = null;
+    var pinOverlay = null;
+    var gpsDot = null;
     var places = kakao.maps.services && kakao.maps.services.Places ? new kakao.maps.services.Places() : null;
 
     function validCoordinate(value) {
@@ -137,17 +182,35 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
       if (value.place_url) result.placeUrl = value.place_url;
       return result;
     }
-    function publishPositions() {
-      var projection = map.getProjection && map.getProjection();
-      if (!projection) return;
-      if (searchedPlace) {
-        var pin = projection.pointFromCoords(new kakao.maps.LatLng(searchedPlace.latitude, searchedPlace.longitude));
-        post({ type: 'placePin', x: pin.x, y: pin.y, name: searchedPlace.name });
+    // 카카오 지도는 레벨이 클수록 축소된다. 광역 지도에서는 위치 점을 숨긴다.
+    function sizeLocation() {
+      if (!gpsDot) return;
+      var level = map.getLevel();
+      var scale = Math.min(1, Math.pow(0.70, level - 4));
+      gpsDot.style.transform = 'scale(' + scale + ')';
+      gpsDot.style.visibility = level >= 10 ? 'hidden' : 'visible';
+    }
+    function setPin(pin) {
+      if (pinOverlay) pinOverlay.setMap(null);
+      pinOverlay = null;
+      gpsDot = null;
+      if (!validCoordinate(pin)) return;
+      var el = document.createElement('div');
+      el.className = pin.name ? 'search-pin' : 'gps-pin';
+      if (pin.name) {
+        var label = document.createElement('span');
+        label.textContent = pin.name;
+        el.appendChild(label);
+      } else {
+        gpsDot = el;
+        sizeLocation();
       }
-      if (currentLocation) {
-        var point = projection.pointFromCoords(new kakao.maps.LatLng(currentLocation.latitude, currentLocation.longitude));
-        post({ type: 'currentLocation', x: point.x, y: point.y });
-      }
+      pinOverlay = new kakao.maps.CustomOverlay({
+        map: map,
+        position: new kakao.maps.LatLng(pin.latitude, pin.longitude),
+        content: el, xAnchor: 0.5, yAnchor: pin.name ? 1 : 0.5,
+        zIndex: 4, clickable: false
+      });
     }
     function discoverNearby() {
       if (!browseNearby) return;
@@ -174,6 +237,7 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
     }
 
     window.coffeeMap = {
+      setPin: setPin,
       setMarkers: function (markers) {
         Object.keys(overlays).forEach(function (id) {
           overlays[id].setMap(null);
@@ -216,20 +280,16 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
         browseNearby = !!enabled;
         discoverNearby();
       },
-      setCenter: function (coordinate, isCurrentLocation) {
+      setCenter: function (coordinate) {
         if (!validCoordinate(coordinate)) return;
         ++searchSequence;
         ++browseSequence;
-        searchedPlace = null;
-        post({ type: 'placePin', clear: true });
-        if (isCurrentLocation) currentLocation = coordinate;
         map.setCenter(new kakao.maps.LatLng(coordinate.latitude, coordinate.longitude));
-        publishPositions();
         discoverNearby();
       },
-      search: function (query) {
+      search: function (query, commandId) {
         if (!places || typeof query !== 'string' || !query.trim()) {
-          post({ type: 'searchError', message: '검색할 장소를 입력해 주세요.' });
+          post({ type: 'searchError', commandId: commandId, message: '검색할 장소를 입력해 주세요.' });
           return;
         }
         ++browseSequence;
@@ -238,13 +298,11 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
           if (request !== searchSequence) return;
           var result = status === kakao.maps.services.Status.OK && data.length ? normalizePlace(data[0]) : null;
           if (!result) {
-            post({ type: 'searchError', message: status === kakao.maps.services.Status.ZERO_RESULT ? '검색한 장소를 찾지 못했습니다. 역이나 동네 이름을 확인해 주세요.' : '장소를 검색하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.' });
+            post({ type: 'searchError', commandId: commandId, message: status === kakao.maps.services.Status.ZERO_RESULT ? '검색한 장소를 찾지 못했습니다. 역이나 동네 이름을 확인해 주세요.' : '장소를 검색하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.' });
             return;
           }
-          searchedPlace = result;
           map.setCenter(new kakao.maps.LatLng(result.latitude, result.longitude));
-          post({ type: 'placeSearch', place: result });
-          publishPositions();
+          post({ type: 'placeSearch', commandId: commandId, place: result });
           discoverNearby();
         });
       },
@@ -253,11 +311,10 @@ export const buildKakaoMapHtml = (appKey: string, center: Coordinate) => `
     kakao.maps.event.addListener(map, 'click', function () {
       post({ type: 'mapPress' });
     });
-    kakao.maps.event.addListener(map, 'center_changed', publishPositions);
+    kakao.maps.event.addListener(map, 'zoom_changed', sizeLocation);
     kakao.maps.event.addListener(map, 'idle', function () {
       var c = map.getCenter();
       post({ type: 'idle', latitude: c.getLat(), longitude: c.getLng() });
-      publishPositions();
       clearTimeout(browseTimer);
       browseTimer = setTimeout(discoverNearby, 350);
     });

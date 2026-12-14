@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Keyboard, Linking, StyleSheet, Text, TextInput } from 'react-native';
+import { Keyboard, Linking, Modal, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import HomeScreen from '../src/screens/home/HomeScreen';
 import MapScreen from '../src/screens/map/MapScreen';
 import { sheetStops, sheetTarget } from '../src/screens/map/useMapSheet';
@@ -963,6 +963,99 @@ test('지도와 가격 비교의 사이즈 칩은 비슷한 크기끼리 묶이�
     expect(new Set(compareSizes)).toEqual(new Set(['Regular', 'Tall', 'Medium', '10oz']));
     await act(() => byId(tree, 'compare-menu').props.onPress());
     expect(sizeChips()).toEqual(['레귤러', '라지', '점보', 'Short']);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('사이즈 칩은 사이즈 선택 시트를 열고, 고른 사이즈를 표시한 뒤 바로 닫는다', async () => {
+  const offer = (cafeId: string, size: string, price: number) => ({
+    id: `${cafeId}-${size}`, cafeId, name: '아메리카노', size, temperature: 'ICE', price, caffeineMg: null, available: true,
+  });
+  mockResources['/api/cafes'] = [
+    { id: 'mega', name: '기본 사이즈 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [offer('mega', '기본', 2000), offer('mega', '왕메가', 4000)] },
+    { id: 'star', name: '톨 사이즈 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [offer('star', 'Short', 4800), offer('star', 'Tall', 4700), offer('star', 'Grande', 5300), offer('star', 'Venti', 6100)] },
+    { id: 'venti', name: '라지 사이즈 카페', address: '행신', latitude: 37.5, longitude: 127,
+      menus: [offer('venti', 'Large', 2500), offer('venti', 'Jumbo', 3500)] },
+  ];
+  mockResources['/api/cafes/options'] = ['Grande', 'Jumbo', 'Large', 'Regular', 'Short', 'Tall', 'Venti', '기본', '왕메가'];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    const content = () => tree.root.findAllByType(Text).map(node => node.props.children).flat().join('|');
+    const sheetOpen = () => tree.root.findAllByType(Modal)[0].props.visible;
+    // 선택 후에는 지도 칩 글자도 같은 이름이 되므로 시트의 행(선택 상태가 있는 버튼)만 찾는다.
+    const row = (label: string) => tree.root.findAll(node =>
+      node.props.accessibilityLabel === label && node.props.accessibilityState && typeof node.props.onPress === 'function')[0];
+    const rows = () => ['레귤러', '라지', '점보', 'Short'].map(row);
+    expect(sheetOpen()).toBe(false);
+    await act(() => byLabel(tree, '사이즈 선택').props.onPress());
+    expect(sheetOpen()).toBe(true);
+    expect(content()).toContain('사이즈 선택');
+    // 사이즈 칩은 비교 조건 창이 아니라 사이즈 목록만 연다.
+    expect(content()).not.toContain('비교 조건');
+    expect(content()).not.toMatch(/카페 \d+곳 보기/);
+    expect(rows().every(Boolean)).toBe(true);
+    expect(rows().map(item => item.props.accessibilityState.selected)).toEqual([false, false, false, false]);
+    expect(row('전체 사이즈').props.accessibilityState.selected).toBe(true);
+    expect(StyleSheet.flatten(tree.root.findAll(node => node.type === ScrollView && node.props.style).map(node => node.props.style)
+      .find(style => StyleSheet.flatten(style).flexShrink === 1))).toEqual({ flexGrow: 0, flexShrink: 1 });
+
+    await act(() => row('레귤러').props.onPress());
+    expect(sheetOpen()).toBe(false);
+    expect(byLabel(tree, '사이즈 레귤러')).toBeDefined();
+    expect(byId(tree, 'cafe-mega')).toBeDefined();
+    expect(byId(tree, 'cafe-star')).toBeDefined();
+    expect(byId(tree, 'cafe-venti')).toBeUndefined();
+
+    await act(() => byLabel(tree, '사이즈 레귤러').props.onPress());
+    expect(rows().map(item => item.props.accessibilityState.selected)).toEqual([true, false, false, false]);
+    await act(() => row('점보').props.onPress());
+    expect(sheetOpen()).toBe(false);
+    expect(byLabel(tree, '사이즈 점보')).toBeDefined();
+    expect(JSON.stringify(tree.toJSON())).toContain('3,500');
+
+    // 맨 위의 '전체 사이즈'로 사이즈 선택 전 상태로 돌아간다.
+    await act(() => byLabel(tree, '사이즈 점보').props.onPress());
+    expect(row('전체 사이즈').props.accessibilityState.selected).toBe(false);
+    mockResourceQuery.mockClear();
+    await act(() => row('전체 사이즈').props.onPress());
+    expect(sheetOpen()).toBe(false);
+    // 지도 조회에는 size 파라미터가 없고, 칩 라벨은 '사이즈'로 돌아온다.
+    const mapQueries = mockResourceQuery.mock.calls.filter(([path, query]) => path === '/api/cafes' && query);
+    expect(mapQueries.length).toBeGreaterThan(0);
+    for (const [, query] of mapQueries) expect(query).not.toHaveProperty('size');
+    const sizeChip = byLabel(tree, '사이즈 선택');
+    expect(sizeChip.props.label).toBe('사이즈');
+    expect(byLabel(tree, '사이즈 점보')).toBeUndefined();
+    for (const id of ['cafe-mega', 'cafe-star', 'cafe-venti']) expect(byId(tree, id)).toBeDefined();
+    await act(() => byLabel(tree, '사이즈 선택').props.onPress());
+    expect(row('전체 사이즈').props.accessibilityState.selected).toBe(true);
+    expect(rows().map(item => item.props.accessibilityState.selected)).toEqual([false, false, false, false]);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('사이즈 선택 시트는 목록을 불러오지 못하면 다시 불러오기를, 없으면 안내를 보여 준다', async () => {
+  const map = () => <MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />;
+  mockResources['/api/cafes'] = [];
+  mockSizeState.error = '사이즈 오류';
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(map()); });
+  try {
+    const content = () => tree.root.findAllByType(Text).map(node => node.props.children).flat().join('|');
+    await act(() => byLabel(tree, '사이즈 선택').props.onPress());
+    expect(content()).toContain('사이즈 목록을 불러오지 못했어요.');
+    await act(() => byLabel(tree, '사이즈 다시 불러오기').props.onPress());
+    expect(mockSizeReload).toHaveBeenCalledTimes(1);
+    mockSizeState.error = null;
+    mockResources['/api/cafes/options'] = [];
+    await act(() => tree.update(map()));
+    expect(content()).toContain('등록된 사이즈가 없어요.');
+    expect(byLabel(tree, '사이즈 다시 불러오기')).toBeUndefined();
   } finally {
     await act(() => tree.unmount());
   }

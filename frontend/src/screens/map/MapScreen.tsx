@@ -121,7 +121,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const [locationHelp, setLocationHelp] = useState(false);
   const [locating, setLocating] = useState(false);
   const [listening, setListening] = useState(false);
-  const [chooser, setChooser] = useState<'menu' | 'sort' | 'conditions' | null>(null);
+  const [chooser, setChooser] = useState<'menu' | 'sort' | 'conditions' | 'size' | null>(null);
   const [mapHeight, setMapHeight] = useState(0);
   const [lastArea, setLastArea] = useState<{
     target: Coordinate; menu: string; temperature: string; size: string | null; cafes: Cafe[];
@@ -338,7 +338,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
             <MapChip compact={compact} testID="menu-filter-AMERICANO" dark icon={CupSoda} chevron label={menu}
               accessibilityLabel={'지도 메뉴 ' + menu} onPress={() => setChooser('menu')} />
             <MapChip compact={compact} chevron label={size ? sizeChoiceLabel(size) : '사이즈'}
-              accessibilityLabel={'사이즈 ' + (size ? sizeChoiceLabel(size) : '선택')} onPress={() => setChooser('conditions')} />
+              accessibilityLabel={'사이즈 ' + (size ? sizeChoiceLabel(size) : '선택')} onPress={() => setChooser('size')} />
             <MapChip compact={compact} icon={SlidersHorizontal} label="조건" accessibilityLabel="조건" onPress={() => setChooser('conditions')} />
           </ScrollView>
         </View>
@@ -502,7 +502,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
           <View style={styles.grab} />
           <View style={styles.choiceHeader}>
             <Text style={[fonts.p800, styles.choiceTitle]}>
-              {chooser === 'conditions' ? '비교 조건' : chooser === 'menu' ? '지도에 표시할 메뉴' : '카페 정렬'}
+              {chooser === 'conditions' ? '비교 조건' : chooser === 'menu' ? '지도에 표시할 메뉴' : chooser === 'size' ? '사이즈 선택' : '카페 정렬'}
             </Text>
             {chooser === 'conditions' && (
               <Pressable accessibilityRole="button" accessibilityLabel="초기화" hitSlop={8} onPress={resetFilters}
@@ -561,6 +561,37 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
               <Button label={filterAction} onPress={response.error && !changeConditions ? response.reload : closeChooser}
                 style={styles.inkButton} textStyle={styles.inkButtonText} />
             </>
+          ) : chooser === 'size' ? (
+            sizes.length > 0 ? (
+              <ScrollView keyboardShouldPersistTaps="handled" style={styles.sizeList}>
+                <Pressable accessibilityRole="button" accessibilityLabel="전체 사이즈"
+                  accessibilityState={{ selected: size === null }} onPress={() => { setSize(null); closeChooser(); }}
+                  style={styles.choiceRow}>
+                  <Text style={[fonts.p600, styles.choiceText, size === null && styles.selectedChoice]}>전체 사이즈</Text>
+                  {size === null && <Check size={18} color={tokens.green} strokeWidth={2} />}
+                </Pressable>
+                {sizeChoices(sizes).map(item => {
+                  const selected = (size === null ? null : sizeChoiceValue(size)) === item.value;
+                  return (
+                    <Pressable key={item.value} accessibilityRole="button" accessibilityLabel={item.label}
+                      accessibilityState={{ selected }} onPress={() => { setSize(item.value); closeChooser(); }}
+                      style={styles.choiceRow}>
+                      <Text style={[fonts.p600, styles.choiceText, selected && styles.selectedChoice]}>{item.label}</Text>
+                      {selected && <Check size={18} color={tokens.green} strokeWidth={2} />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : sizeOptions.error ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeOptions.reload} style={styles.sizeRetry}>
+                <Text style={[fonts.p400, styles.sheetSubtitle]}>사이즈 목록을 불러오지 못했어요.</Text>
+                <Text style={[fonts.p700, styles.retryText]}>다시 불러오기</Text>
+              </Pressable>
+            ) : (
+              <Text style={[fonts.p400, styles.sheetSubtitle]}>
+                {sizeOptions.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
+              </Text>
+            )
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled">
               {chooser === 'menu' ? MAP_MENUS.map(label => (
@@ -686,6 +717,7 @@ const styles = StyleSheet.create({
   filterChipText: { fontSize: 15, letterSpacing: -0.18 },
   inkButton: { backgroundColor: tokens.ink, marginTop: 6 },
   inkButtonText: { letterSpacing: -0.34 },
+  sizeList: { flexGrow: 0, flexShrink: 1 },
   choiceRow: {
     minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     borderBottomWidth: 1, borderBottomColor: tokens.v2.pale,

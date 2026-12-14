@@ -2,6 +2,7 @@ import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Linking, Modal, Text } from 'react-native';
 import type { Deal, Event, Order } from '../src/app/domain';
+import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import PaymentPendingScreen from '../src/screens/order/PaymentPendingScreen';
 import OrderCompleteScreen from '../src/screens/order/OrderCompleteScreen';
 import OwnerScreen from '../src/screens/owner/OwnerScreen';
@@ -17,11 +18,12 @@ import { useAuthStore } from '../src/store/authStore';
 const mockReload = jest.fn();
 let mockData: Record<string, unknown> = {};
 let mockError: string | null = null;
+let mockLoadingDeal = false;
 jest.mock('../src/app/api', () => ({
   api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() },
   useResource: (path: string) => ({
     data: mockData[path],
-    loading: false,
+    loading: mockLoadingDeal && path.startsWith('/api/deals/'),
     error: mockError,
     reload: mockReload,
   }),
@@ -69,6 +71,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockData = { '/api/orders/order-1': { ...order } };
   mockError = null;
+  mockLoadingDeal = false;
   jest.clearAllMocks();
 });
 afterEach(() => {
@@ -117,6 +120,42 @@ test('a provider return URL only reloads server status and never approves paymen
   });
   await act(() => tree!.unmount());
 });
+test('시연 결제는 다른 화면을 덮지 않고 재진입 시 서버 확인 결과만 한 번 보여 준다', async () => {
+  let focused = false;
+  let onFocus: (() => void) | undefined;
+  const unsubscribe = jest.fn();
+  const props = {
+    navigation: {
+      ...navigation,
+      isFocused: () => focused,
+      addListener: (event: string, callback: () => void) => {
+        if (event === 'focus') onFocus = callback;
+        return unsubscribe;
+      },
+    },
+    route: { params: { orderId: 'order-1', paymentUrl: 'coffeestation://payment-return?orderId=order-1&status=success' } },
+  } as unknown as React.ComponentProps<typeof PaymentPendingScreen>;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<PaymentPendingScreen {...props} />); });
+  expect(renderedText(tree)).not.toMatch(/카카오톡|결제가 완료됐어요/);
+  act(() => { jest.advanceTimersByTime(BUSY_DELAY_MS); });
+  const retry = tree.root.findByProps({ label: '결제 상태 다시 확인' });
+  act(() => retry.props.onPress());
+  expect(mockReload).toHaveBeenCalledTimes(1);
+  mockData['/api/orders/order-1'] = { ...order, id: 'different', status: 'PAID' };
+  await act(() => tree.update(<PaymentPendingScreen {...props} />));
+  expect(onFocus).toBeUndefined();
+  expect(renderedText(tree)).toContain('주문번호가 일치하지 않아요');
+  mockData['/api/orders/order-1'] = { ...order, status: 'PAID' };
+  await act(() => tree.update(<PaymentPendingScreen {...props} />));
+  expect(navigation.replace).not.toHaveBeenCalled();
+  focused = true;
+  act(() => { onFocus?.(); onFocus?.(); });
+  expect(navigation.replace).toHaveBeenCalledTimes(1);
+  expect(navigation.replace).toHaveBeenCalledWith('OrderComplete', { orderId: 'order-1' });
+  await act(() => tree.unmount());
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+});
 test('the completed screen withholds success and pickup code until the server confirms payment', async () => {
   let tree: Renderer.ReactTestRenderer;
   const props = {
@@ -127,6 +166,9 @@ test('the completed screen withholds success and pickup code until the server co
     tree = Renderer.create(<OrderCompleteScreen {...props} />);
   });
   expect(renderedText(tree!)).not.toContain('결제가 완료됐어요');
+  mockData['/api/orders/order-1'] = { ...order, id: 'another', status: 'PAID' };
+  await act(() => tree!.update(<OrderCompleteScreen {...props} />));
+  expect(renderedText(tree!)).toContain('주문번호가 일치하지 않아요');
   expect(tree!.root.findAll(node => node.props.accessibilityLabel === '픽업 번호 A-1')).toHaveLength(0);
   mockData['/api/orders/order-1'] = { ...order, status: 'PAID' };
   await act(() => tree!.update(<OrderCompleteScreen {...props} />));
@@ -346,4 +388,57 @@ test('an event popup requires a live server event and deal and closes when reque
   expect(tree!.root.findByType(Modal).props.visible).toBe(false);
   await act(() => tree!.unmount());
   expect(native.secureGet).toHaveBeenCalled();
+});
+
+
+test('주문서는 같은 딜의 메뉴만 먼저 그리고 상세 응답 전에는 견적과 결제를 열지 않는다', async () => {
+  const session = useSessionStore.getState();
+  useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
+  mockLoadingDeal = true;
+  const preview: Deal = {
+    id: 'd1', cafeId: 'cafe', cafeName: '테스트 매장', menuId: 'menu', menuName: '타임딜 라떼', size: 'Regular',
+    temperature: 'HOT', originalPrice: 3000, price: 2200, stock: 2, active: true,
+    startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 60000).toISOString(),
+  };
+  const client = new QueryClient();
+  const screen = (dealId: string) => (
+    <QueryClientProvider client={client}>
+      <OrderScreen {...({ navigation, route: { params: { dealId, preview } } } as unknown as React.ComponentProps<typeof OrderScreen>)} />
+    </QueryClientProvider>
+  );
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => { tree = Renderer.create(screen('d1')); });
+    const content = renderedText(tree);
+    expect(content).toContain('타임딜 라떼');
+    expect(content).not.toContain('재고가 부족');
+    expect(content).not.toContain('−0');
+    expect(content).toContain('타임딜에는 쿠폰을 쓸 수 없어요');
+    expect(content).not.toMatch(/쿠폰 할인|적용됨/);
+    expect(tree.root.findAllByProps({ accessibilityLabel: '쿠폰 선택' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'checkout-pay' })[0].props.disabled).toBe(true);
+    expect(tree.root.findAllByProps({ accessibilityLabel: '수량 늘리기' })[0].props.disabled).toBe(true);
+    expect(tree.root.findAllByProps({ accessibilityRole: 'checkbox' })[0].props.disabled).toBe(true);
+    await act(() => tree.update(screen('other')));
+    expect(renderedText(tree)).not.toContain('타임딜 라떼');
+    expect(api.post).not.toHaveBeenCalled();
+    mockLoadingDeal = false;
+    mockError = '타임딜 확인 실패';
+    await act(() => tree.update(screen('d1')));
+    expect(renderedText(tree)).toContain('타임딜 확인 실패');
+    expect(renderedText(tree)).not.toContain('타임딜 라떼');
+    mockError = null;
+    mockData['/api/deals/d1'] = preview;
+    mockData['/api/coupons'] = [{ id: 'c1', status: 'ACTIVE', title: '영수증 인증 쿠폰' }];
+    jest.mocked(api.post).mockResolvedValueOnce({ total: 2200, paymentAvailable: true });
+    await act(() => tree.update(screen('d1')));
+    expect(api.post).toHaveBeenCalledWith('/api/orders/quote', { dealId: 'd1', quantity: 1 });
+    expect(jest.mocked(api.post).mock.calls[0][1]).not.toHaveProperty('couponId');
+    expect(renderedText(tree)).not.toContain('영수증 인증 쿠폰');
+    expect(tree.root.findAllByProps({ accessibilityLabel: '쿠폰 선택' })).toHaveLength(0);
+  } finally {
+    await act(() => tree?.unmount());
+    client.clear();
+    useSessionStore.setState(session);
+  }
 });

@@ -1,11 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { CircleAlert, Info, Moon, RefreshCw, Route, Sparkles } from 'lucide-react-native';
-import { api } from '../../app/api';
-import { mockExploreRecommendation } from '../../api/mocks/explore';
-import { mockConfirmRecommendation } from '../../api/mocks/recommendationChat';
+import { loadRecommendation } from './loadRecommendation';
 import { assessMenuCaffeine, type CaffeineAssessment } from '../../api/caffeine';
 import type { RecommendationItem, RecommendationResult } from '../../app/domain';
 import { Notice, Screen, V2StoreLogo, tokens } from '../../app/ui';
@@ -19,7 +17,6 @@ import { readableError } from '../community/socialModel';
 import { koreanLocalDateTime } from '../purchase/caffeineDraft';
 import { useKoreanDate } from '../purchase/useKoreanDate';
 import { recommendationHeading, requestLabels } from './recommendModel';
-import { toProductConditions } from './recommendContract';
 import {
   ActionButton,
   RecommendationEmptyDialog,
@@ -37,7 +34,9 @@ function UnknownCaffeine() {
   );
 }
 
-function MenuCaffeine({ menuId, menuLabel, onDecaf }: { menuId: string; menuLabel: string; onDecaf?: () => void }) {
+function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
+  menuId: string; menuLabel: string; onDecaf?: () => void; searching: boolean;
+}) {
   const [assessment, setAssessment] = useState<CaffeineAssessment | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +88,7 @@ function MenuCaffeine({ menuId, menuLabel, onDecaf }: { menuId: string; menuLabe
       {assessment && total === null && <UnknownCaffeine />}
       {error && <Notice>{error}</Notice>}
       {assessment?.recommendationConditions?.tastes.includes('DECAF') && onDecaf &&
-        <ActionButton label="디카페인으로 다시 찾기" variant="line" compact Icon={Moon} onPress={onDecaf} />}
+        <ActionButton label="디카페인으로 다시 찾기" variant="line" compact Icon={Moon} loading={searching} onPress={onDecaf} />}
     </View>
   );
 }
@@ -111,10 +110,24 @@ export default function RecommendationResultScreen(props: RootStackScreenProps<'
 }
 
 function SearchResults({ navigation, route }: RootStackScreenProps<'RecommendationResult'>) {
-  const [result, setResult] = useState<RecommendationResult | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { initialResult, proposalId } = route.params;
+  const [result, setResult] = useState<RecommendationResult | null>(initialResult ?? null);
+  const [loading, setLoading] = useState(!initialResult);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [filtering, setFiltering] = useState<string | null>(null);
+  const [noMatch, setNoMatch] = useState(false);
+  const filterAttempt = useRef<symbol | null>(null);
+  useEffect(() => {
+    const remove = navigation.addListener?.('blur', () => {
+      filterAttempt.current = null;
+      setFiltering(null);
+    });
+    return () => {
+      filterAttempt.current = null;
+      remove?.();
+    };
+  }, [navigation]);
   const account = useSessionStore(state => state.user?.id);
   const previewToken = useAuthStore(state => state.accessToken);
   const previewSession = useAuthStore(state => state.sessionRevision);
@@ -127,33 +140,13 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
   const summaryRequest = { ...request, travelMinutes: displayedTravelMinutes };
 
   useEffect(() => {
+    // 조건 화면에서 이미 받은 결과는 다시 요청하지 않는다. 직접 진입과 재시도만 조회한다.
+    if (attempt === 0 && initialResult) return;
     let active = true;
     setLoading(true);
     setError(null);
-    const submitted: typeof request = JSON.parse(requestKey);
-    let search: Promise<RecommendationResult>;
-    try {
-      const proposalId = route.params.proposalId;
-      if (proposalId) {
-        search = preview
-          ? mockConfirmRecommendation(proposalId, previewSession)
-          : api.post<RecommendationResult>('/api/recommendations/chat/confirm', { proposalId, confirmed: true });
-      } else if (submitted.query.trim()) {
-        search = Promise.reject(new Error('자연어 조건을 먼저 확인해 주세요.'));
-      } else {
-        const conditions = toProductConditions(submitted);
-        search = preview
-          ? mockExploreRecommendation(conditions)
-          : api.post<RecommendationResult>('/api/recommendations/search', { conditions });
-      }
-    } catch (reason) {
-      search = Promise.reject(reason);
-    }
-    search.then(value => {
+    loadRecommendation(JSON.parse(requestKey), proposalId, preview ? previewSession : undefined).then(value => {
       if (!active) return;
-      if (!value || !Array.isArray(value.items) || !['ai', 'rules'].includes(value.mode)) {
-        throw new Error('추천 응답을 확인하지 못했습니다. 다시 시도해 주세요.');
-      }
       setResult(value);
     }).catch(reason => {
       if (active) setError(readableError(reason));
@@ -161,7 +154,7 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [requestKey, route.params.proposalId, attempt, preview, previewSession]);
+  }, [requestKey, proposalId, initialResult, attempt, preview, previewSession]);
 
   const empty = !loading && result?.items.length === 0;
   const previous = navigation.getState?.();
@@ -178,7 +171,7 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
   }, [empty, previousRoute, navigation]);
 
   const retry = () => {
-    if (!loading) setAttempt(previousAttempt => previousAttempt + 1);
+    if (!loading && !filterAttempt.current) setAttempt(previousAttempt => previousAttempt + 1);
   };
   const directions = async (item: RecommendationItem) => {
     try {
@@ -190,15 +183,34 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
   };
   const openCafe = (item: RecommendationItem) =>
     navigation.navigate('CafeDetail', { cafeId: item.cafe.id, cafe: item.cafe });
-  const openKnownCaffeineResults = (decaf = false) =>
-    navigation.push('RecommendationResult', {
-      request: {
-        ...request, query: '', knownCaffeineOnly: true,
-        tastes: decaf ? [...new Set([...request.tastes, '디카페인'])] : request.tastes,
-      },
-    });
+  // 보조 검색도 기존 결과에서 기다린다. 검색이 실패하거나 비어도 뒤로 갈 필요가 없다.
+  const openKnownCaffeineResults = async (menuId?: string) => {
+    if (loading || filterAttempt.current || navigation.isFocused?.() === false) return;
+    const id = Symbol();
+    filterAttempt.current = id;
+    setFiltering(menuId ?? 'all');
+    setError(null);
+    const next = {
+      ...request, query: '', knownCaffeineOnly: true,
+      tastes: menuId ? [...new Set([...request.tastes, '디카페인'])] : request.tastes,
+    };
+    try {
+      const value = await loadRecommendation(next, undefined, preview ? previewSession : undefined);
+      if (filterAttempt.current !== id || navigation.isFocused?.() === false) return;
+      if (!value.items.length) setNoMatch(true);
+      else navigation.push('RecommendationResult', { request: next, initialResult: value });
+    } catch (reason) {
+      if (filterAttempt.current === id) setError(readableError(reason));
+    } finally {
+      if (filterAttempt.current === id) {
+        filterAttempt.current = null;
+        setFiltering(null);
+      }
+    }
+  };
 
   // 결과·조회 중·오류에서 머리와 하단 탭은 같은 위치에 둔다.
+  const busy = loading || filtering !== null;
   const conditions = [
     ...requestLabels(request),
     ...(displayedTravelMinutes > 0 ? [(request.travelMode === 'drive' ? '차로 ' : '도보 ') + displayedTravelMinutes + '분'] : []),
@@ -208,7 +220,7 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
     <Screen title="추천 결과" navigation={navigation} tab="recommend" contentStyle={styles.content}
       headerRight={
         <Pressable accessibilityRole="button" accessibilityLabel="추천 다시 받기" hitSlop={12}
-          accessibilityState={{ busy: loading, disabled: loading }} disabled={loading} onPress={retry} style={styles.headerAction}>
+          accessibilityState={{ busy, disabled: busy }} disabled={busy} onPress={retry} style={styles.headerAction}>
           <RefreshCw size={20} color={tokens.ink} />
         </Pressable>
       }>
@@ -267,7 +279,8 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
               {item.matchedMenu?.caffeineMg === null ? <UnknownCaffeine /> : (account || preview) && item.matchedMenu && (
                 <MenuCaffeine key={(account ?? 'preview') + ':' + item.matchedMenu.id + ':' + date}
                   menuId={item.matchedMenu.id} menuLabel={item.matchedMenu.name}
-                  onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(true)} />
+                  searching={filtering === item.matchedMenu.id}
+                  onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(item.matchedMenu?.id)} />
               )}
               {index === 0 && (
                 <>
@@ -287,7 +300,7 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
             </View>
           ))}
           {(account || preview) && (request.knownCaffeineOnly ? <Notice>함량이 확인된 메뉴만 표시하고 있어요.</Notice>
-            : <ActionButton label="함량 확인된 메뉴 보기" variant="line" compact onPress={() => openKnownCaffeineResults()} />)}
+            : <ActionButton label="함량 확인된 메뉴 보기" variant="line" compact loading={filtering === 'all'} onPress={() => openKnownCaffeineResults()} />)}
           {locationUnavailable && (
             <Notice>{preview ? '위치 정보가 없어 매장까지의 직선거리를 표시할 수 없습니다.' : '현재 위치를 확인하지 못해 이동 시간 조건을 적용하지 못했어요.'}</Notice>
           )}
@@ -300,6 +313,7 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
           </View>
         </>
       )}
+      {noMatch && <RecommendationEmptyDialog visible onClose={() => setNoMatch(false)} />}
       {empty && previousRoute !== 'Recommend' && previousRoute !== 'Recommendation' && (
         <>
           <RecommendationSummary input={summaryRequest} compact />

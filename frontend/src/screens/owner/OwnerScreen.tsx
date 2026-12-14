@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import {
   Bell,
@@ -163,7 +164,7 @@ export default function OwnerScreen({
         )}
       </View>
       {resource.error && <Empty message={resource.error} onRetry={resource.reload} />}
-      {resource.loading && <Txt color={P.muted}>점주 정보를 불러오고 있어요.</Txt>}
+      {resource.loading && <CoffeeLoading label="점주 정보를 불러오고 있어요." />}
       {d && !cafe && <Empty message="관리할 수 있는 매장이 없습니다. 승인된 점주 매장을 연결해 주세요." />}
       {cafe && (<>
           <Card style={[styles.flatCard, styles.orderCard]}>

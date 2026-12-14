@@ -5,6 +5,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import { Images, Pencil, Ticket, X } from 'lucide-react-native';
 import { api } from '../../app/api';
@@ -30,6 +31,7 @@ export default function ReceiptScreen({
   const signedIn = useSessionStore(state => !!state.user);
   const { progress } = useReceiptStatistics({ enabled: signedIn, preview });
   const [busy, setBusy] = useState(false);
+  const showBusy = useDelayedBusy(busy);
   const [error, setError] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string>();
   const scan = async (camera: boolean) => {
@@ -121,7 +123,7 @@ export default function ReceiptScreen({
           />
         }
       />
-      {busy && (
+      {showBusy && (
         <View style={st.status}>
           <ActivityIndicator color={tokens.deal} />
           <Text style={st.whiteLabel}>영수증을 확인하고 있어요.</Text>

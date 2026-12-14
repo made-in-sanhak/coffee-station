@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import {
   Bell, Car, Check, ChevronDown, ChevronLeft, CupSoda, LocateFixed, Mic, RefreshCw, Search,
@@ -120,6 +121,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const [message, setMessage] = useState<string | null>(null);
   const [locationHelp, setLocationHelp] = useState(false);
   const [locating, setLocating] = useState(false);
+  const showLocating = useDelayedBusy(locating);
   const [listening, setListening] = useState(false);
   const [chooser, setChooser] = useState<'menu' | 'sort' | 'conditions' | 'size' | null>(null);
   const [mapHeight, setMapHeight] = useState(0);
@@ -274,6 +276,17 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const sizeText = size ? sizeChoiceLabel(size) : '전체 사이즈';
   const comparisonBasis = [menu, temperatureLabel(temperature), sizeText].join(' · ');
   const inlineHeading = !placeName && !compact;
+  const showSizeLoading = useDelayedBusy(sizeOptions.loading);
+  const sizeNotice = sizeOptions.error ? (
+    <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeOptions.reload} style={styles.sizeRetry}>
+      <Text style={[fonts.p400, styles.sheetSubtitle]}>사이즈 목록을 불러오지 못했어요.</Text>
+      <Text style={[fonts.p700, styles.retryText]}>다시 불러오기</Text>
+    </Pressable>
+  ) : !sizes.length && (!sizeOptions.loading || showSizeLoading) ? (
+    <Text style={[fonts.p400, styles.sheetSubtitle]}>
+      {sizeOptions.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
+    </Text>
+  ) : null;
   const filterAction = response.loading ? '카페 찾는 중'
     : changeConditions ? '조건 선택 닫기'
     : response.error ? '가격 다시 불러오기'
@@ -293,10 +306,11 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     <Screen navigation={navigation} tab="map" header={false} scroll={false} contentStyle={styles.canvas}>
       <View style={styles.map} testID="original-map-screen"
         onLayout={event => setMapHeight(event.nativeEvent.layout.height)}>
+        {/* 첫 화면의 검색창과 목록을 먼저 배치한 뒤 비용이 큰 WebView를 시작한다. */}
         <KakaoMapView
           noticeInsets={{ top: controlsBottom, bottom: sheet.dockHeight }}
           showListHint={sheetExpanded && rows.length > 0}
-          initialCenter={center} focused={focused} markers={markers} selectedId={selectedId}
+          initialCenter={center} focused={focused && mapHeight > 0} markers={markers} selectedId={selectedId}
           onMarkerPress={id => { if (!previous) toggleCafe(String(id)); }}
           onMapPress={() => { setSelectedId(null); setExpandedId(null); }}
           onCenterChange={onCenterChange} command={command} pin={pin}
@@ -363,7 +377,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
             <Pressable testID="map-location" accessibilityRole="button" accessibilityLabel="내 위치로 지도 이동"
               accessibilityState={{ busy: locating, disabled: locating }} disabled={locating}
               onPress={locate} style={placeName ? styles.locatePill : styles.locate}>
-              {locating
+              {showLocating
                 ? <ActivityIndicator size="small" color={tokens.green} />
                 : <LocateFixed size={placeName ? 16 : 20} color={tokens.ink} strokeWidth={2} />}
               {!!placeName && <Text style={[fonts.p700, styles.locateText]}>내 위치로</Text>}
@@ -531,16 +545,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                   {sizes.length > 0 && (
                     <ChoiceSegment items={sizeChoices(sizes)} value={size === null ? null : sizeChoiceValue(size)} onChange={setSize} />
                   )}
-                  {sizeOptions.error ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeOptions.reload} style={styles.sizeRetry}>
-                      <Text style={[fonts.p400, styles.sheetSubtitle]}>사이즈 목록을 불러오지 못했어요.</Text>
-                      <Text style={[fonts.p700, styles.retryText]}>다시 불러오기</Text>
-                    </Pressable>
-                  ) : !sizes.length && (
-                    <Text style={[fonts.p400, styles.sheetSubtitle]}>
-                      {sizeOptions.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
-                    </Text>
-                  )}
+                  {sizeNotice}
                 </View>
                 <View style={styles.conditionSection}>
                   <View style={styles.choiceHeader}>
@@ -582,16 +587,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                   );
                 })}
               </ScrollView>
-            ) : sizeOptions.error ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeOptions.reload} style={styles.sizeRetry}>
-                <Text style={[fonts.p400, styles.sheetSubtitle]}>사이즈 목록을 불러오지 못했어요.</Text>
-                <Text style={[fonts.p700, styles.retryText]}>다시 불러오기</Text>
-              </Pressable>
-            ) : (
-              <Text style={[fonts.p400, styles.sheetSubtitle]}>
-                {sizeOptions.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
-              </Text>
-            )
+            ) : sizeNotice
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled">
               {chooser === 'menu' ? MAP_MENUS.map(label => (

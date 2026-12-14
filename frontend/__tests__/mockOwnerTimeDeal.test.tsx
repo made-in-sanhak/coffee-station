@@ -128,7 +128,7 @@ test('모의 로그인 뒤 타임딜 팝업(15-A)이 저절로 뜨고 닫으면 
   // remainingTime은 '분:초'로 보여 주므로 약 2시간이면 120분 안팎입니다.
   expect(texts(tree)).toMatch(/\b1[12]\d:\d\d\b/);
   await act(async () => { bar.props.onPress(); });
-  expect(navigation.navigate).toHaveBeenCalledWith('Order', { dealId: 'mock-deal-1' });
+  expect(navigation.navigate).toHaveBeenCalledWith('Order', { dealId: 'mock-deal-1', preview: expect.objectContaining({ id: 'mock-deal-1' }) });
   // 거리 표시용 매장 목록(/api/cafes)만 기존처럼 서버에 묻고, 실패해도 팝업과 띠는 뜹니다.
   expect(fetchSpy.mock.calls.every(([url]) => String(url).endsWith('/api/cafes'))).toBe(true);
   tree.unmount();

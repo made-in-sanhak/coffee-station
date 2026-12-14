@@ -17,10 +17,21 @@ export type AppNotification = {
 
 export type NotificationList = { items: AppNotification[]; unreadCount: number };
 
+// 목록에 남아 있는 알림만 한 번 반영한다. 이미 반영된 응답은 개수를 또 빼지 않는다.
+export function applyNotificationChange(
+  list: NotificationList, id: string, change: { hidden?: boolean; readAt?: string | null },
+): NotificationList {
+  const current = list.items.find(item => item.id === id);
+  if (!current) return list;
+  const items = change.hidden
+    ? list.items.filter(item => item.id !== id)
+    : list.items.map(item => item.id === id ? { ...item, readAt: item.readAt ?? change.readAt ?? null } : item);
+  const removedUnread = !current.readAt && (change.hidden || change.readAt);
+  return { items, unreadCount: Math.max(0, list.unreadCount - (removedUnread ? 1 : 0)) };
+}
+
 export const readNotification = (id: string) => api.post<null>(`${notificationsPath}/${encodeURIComponent(id)}/read`);
 export const dismissNotification = (id: string) => api.post<null>(`${notificationsPath}/${encodeURIComponent(id)}/dismiss`);
-export const muteNotification = (id: string) =>
-  api.post<{ type: string; setting: string | null }>(`${notificationsPath}/${encodeURIComponent(id)}/mute`);
 
 type Target = { [K in keyof RootStackParamList]: { name: K; params: RootStackParamList[K] } }[keyof RootStackParamList];
 
@@ -34,6 +45,3 @@ export function notificationTarget(type: string): Target | null {
     default: return null;
   }
 }
-
-// 카페인 코치 알림만 "그만 받기"를 지원합니다(코치 설정과 연결).
-export const canMute = (type: string) => type.startsWith('CAFFEINE_');

@@ -1,4 +1,5 @@
 import React from 'react';
+import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import Renderer, { act } from 'react-test-renderer';
 import { Modal, Text } from 'react-native';
 import OwnerScreen from '../src/screens/owner/OwnerScreen';
@@ -127,15 +128,23 @@ test('owner menu counts appear only after the menus load', async () => {
     />
   );
   mockMenusLoading = true;
+  jest.useFakeTimers();
   let tree!: Renderer.ReactTestRenderer;
-  await act(() => { tree = Renderer.create(screen); });
-  expect(text(tree)).toContain('메뉴를 불러오는 중');
-  expect(text(tree)).not.toMatch(/전체\s+0/);
-  mockMenusLoading = false;
-  await act(() => tree.update(React.cloneElement(screen)));
-  expect(text(tree)).not.toContain('메뉴를 불러오는 중');
-  expect(text(tree)).toMatch(/전체\s+1/);
-  await act(() => tree.unmount());
+  try {
+    await act(() => { tree = Renderer.create(screen); });
+    expect(text(tree)).not.toContain('메뉴를 불러오는 중');
+    expect(text(tree)).not.toMatch(/전체\s+0/);
+    act(() => { jest.advanceTimersByTime(BUSY_DELAY_MS); });
+    expect(text(tree)).toContain('메뉴를 불러오는 중');
+    expect(text(tree)).not.toMatch(/전체\s+0/);
+    mockMenusLoading = false;
+    await act(() => tree.update(React.cloneElement(screen)));
+    expect(text(tree)).not.toContain('메뉴를 불러오는 중');
+    expect(text(tree)).toMatch(/전체\s+1/);
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+  }
 });
 
 test('owner dashboard displays recorded metrics and daily chart instead of permanent placeholders', async () => {

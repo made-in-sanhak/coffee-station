@@ -17,6 +17,8 @@ import {
 } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { SocialIcon, SocialText as Text } from '../community/SocialParts';
+import { loadRecommendation } from './loadRecommendation';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { makeRecommendationRequest } from './recommendModel';
 import { ActionButton, ChoiceChip, RecommendationEmptyDialog, RecommendationSummary } from './RecommendationUi';
 import {
@@ -60,7 +62,11 @@ export default function RecommendScreen({
   });
   // 입력 중인 빈 문자열과 제한 해제(0분)를 구분합니다.
   const [customMinutes, setCustomMinutes] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
+  const [stage, setStage] = useState<'location' | 'prepare' | 'search' | null>(null);
+  const locating = stage !== null;
+  const showCancel = useDelayedBusy(locating);
+  const attempt = useRef(0);
+  const locationRequest = useRef<Promise<Coordinate> | null>(null);
   const [empty, setEmpty] = useState(false);
   useEffect(() => {
     if (route?.params?.emptyResult) {
@@ -79,6 +85,20 @@ export default function RecommendScreen({
   useEffect(() => navigation.addListener?.('focus', () => {
     submittedProposal.current = null;
   }), [navigation]);
+  const cancel = React.useCallback(() => {
+    attempt.current++;
+    submitting.current = false;
+    submittedProposal.current = null;
+    setStage(null);
+  }, []);
+  const changeConditions = React.useCallback(() => {
+    // 위치·해석·검색 응답을 기다리지 않고 새 조건으로 다시 요청할 수 있게 한다.
+    inputVersion.current++;
+    cancel();
+    setProposal(null);
+    setHint(null);
+  }, [cancel]);
+  useEffect(() => navigation.addListener?.('blur', cancel), [navigation, cancel]);
   const appliedPreferences = useRef<string | null>(null);
   // 다른 화면이 넘긴 취향 조건. 저장된 취향이 나중에 적용돼도 지워지지 않게 따로 기억합니다.
   const requestedTastes = useRef<string[]>([]);
@@ -87,11 +107,10 @@ export default function RecommendScreen({
     if (!requested?.length) return;
     const asked = requested.filter(value => SEARCH_TASTES.includes(value));
     requestedTastes.current = [...new Set([...requestedTastes.current, ...asked])];
-    setProposal(null);
-    inputVersion.current++;
+    changeConditions();
     setRequest(previous => ({ ...previous, tastes: [...new Set([...previous.tastes, ...asked])] }));
     navigation.setParams({ tastes: undefined });
-  }, [route?.params?.tastes, navigation]);
+  }, [route?.params?.tastes, navigation, changeConditions]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -118,13 +137,12 @@ export default function RecommendScreen({
     setCustomMinutes(saved && !travelOptions.some(option =>
       option.travelMode === saved.travelMode && option.travelMinutes === saved.travelMinutes)
       ? String(saved.travelMinutes) : null);
-    setProposal(null);
-    inputVersion.current++;
+    changeConditions();
     setRequest(previous => ({
       ...previous,
       ...savedCriteria,
     }));
-  }, [preferences, personalReady, onboarded]);
+  }, [preferences, personalReady, onboarded, changeConditions]);
   const voiceInput = async () => {
     if (recording.current || submitting.current) return;
     recording.current = true;
@@ -140,12 +158,11 @@ export default function RecommendScreen({
         throw new Error(
           '음성을 확인하지 못했습니다. 다시 말하거나 글자로 입력해 주세요.',
         );
-      setProposal(null);
-      inputVersion.current++;
+      changeConditions();
       setRequest(previous => ({ ...previous, query }));
     } catch (reason) {
       if (
-        mounted.current &&
+        mounted.current && version === inputVersion.current &&
         navigation.isFocused?.() !== false &&
         (reason as { code?: string })?.code !== 'E_CANCELLED'
       )
@@ -160,8 +177,7 @@ export default function RecommendScreen({
     }
   };
   const changeList = (name: 'purposes' | 'tastes', value: string) => {
-    inputVersion.current++;
-    setProposal(null);
+    changeConditions();
     setRequest(previous => ({
       ...previous,
       [name]: previous[name].includes(value)
@@ -176,85 +192,83 @@ export default function RecommendScreen({
     ? { travelMode: travel?.travelMode ?? 'walk', travelMinutes: invalidTime ? 0 : Number(customMinutes) }
     : travel === null ? { ...defaultTravel, travelMinutes: 0 } : travel ?? defaultTravel;
   const changeTravel = (next: Travel | null, custom: string | null = null) => {
-    inputVersion.current++;
-    setProposal(null);
-    setHint(null);
+    changeConditions();
     setCustomMinutes(custom);
     setRequest(previous => ({ ...previous, travel: next }));
   };
+  const confirmedProposal = proposal?.status === 'AWAITING_CONFIRMATION' ? proposal : null;
   const submit = async () => {
-    if (submitting.current || recording.current || invalidTime) return;
-
+    if (submitting.current || recording.current || invalidTime || navigation.isFocused?.() === false) return;
+    if (confirmedProposal && submittedProposal.current === confirmedProposal.proposalId) return;
+    const id = ++attempt.current;
+    const stillCurrent = () => mounted.current && id === attempt.current &&
+      navigation.isFocused?.() !== false;
     submitting.current = true;
     Keyboard.dismiss();
-    const submittedVersion = inputVersion.current;
-    const stillCurrent = () => mounted.current && inputVersion.current === submittedVersion &&
-      navigation.isFocused?.() !== false;
     setHint(null);
-    setLocating(true);
 
-    let location: Coordinate | undefined;
-
-    try {
-      location = recommendationLocation(await (preview ? native.getLocation() : native.requestLocation()));
-    } catch {
-      // 위치 권한이 없어도 검색 가능
-    }
-
-    try {
-      // 위치 권한 대기 중 화면을 떠났거나 조건이 바뀌면 이전 요청을 전송하지 않는다.
+    // 잠깐 결과 화면에 갔다가 되돌아오지 않도록 조건 화면에서 첫 응답까지 기다린다.
+    const search = async (normalized: RecommendationRequest, proposalId?: string) => {
+      setStage('search');
+      const initialResult = await loadRecommendation(normalized, proposalId, preview ? previewSession : undefined);
       if (!stillCurrent()) return;
-      const normalizedRequest = makeRecommendationRequest({
-        ...criteria,
-        budget: budget ?? null,
-        ...effectiveTravel,
-        ...location,
+      if (!initialResult.items.length) {
+        submittedProposal.current = null;
+        setEmpty(true);
+        return;
+      }
+      navigation.navigate('RecommendationResult', { request: normalized, proposalId, initialResult });
+    };
+
+    try {
+      if (confirmedProposal) {
+        submittedProposal.current = confirmedProposal.proposalId;
+        await search(fromProductConditions(confirmedProposal.conditions, request.query), confirmedProposal.proposalId);
+        return;
+      }
+      setStage('location');
+      let location: Coordinate | undefined;
+      try {
+        // Android는 동시에 두 번 요청하면 E_BUSY로 거절한다. 아직 끝나지 않은 위치 확인만
+        // 다음 검색과 공유하고 어떤 조건으로 조회할지는 아래에서 다시 확인한다.
+        locationRequest.current ??= (preview ? native.getLocation() : native.requestLocation())
+          .finally(() => { locationRequest.current = null; });
+        location = recommendationLocation(await locationRequest.current);
+      } catch {
+        // 위치 권한이 없어도 검색 가능
+      }
+      if (!stillCurrent()) return;
+      const normalized = makeRecommendationRequest({
+        ...criteria, budget: budget ?? null, ...effectiveTravel, ...location,
       });
-
-      if (request.query.trim()) {
-        const input = {
-          message: request.query.trim(),
-          selectedConditions: toProductConditions(normalizedRequest),
-          location: location && { lat: location.latitude, lng: location.longitude },
-        };
-        const prepared = preview
-          ? mockPrepareRecommendation(input, previewSession)
-          : await api.post<ProductProposal>('/api/recommendations/chat/prepare', input);
-
-        if (stillCurrent()) {
-          submittedProposal.current = null;
-          setProposal(prepared);
-        }
-      } else {
-        navigation.navigate('RecommendationResult', {
-          request: normalizedRequest,
-        });
+      if (!request.query.trim()) {
+        await search(normalized);
+        return;
+      }
+      setStage('prepare');
+      const input = {
+        message: request.query.trim(),
+        selectedConditions: toProductConditions(normalized),
+        location: location && { lat: location.latitude, lng: location.longitude },
+      };
+      const prepared = preview
+        ? mockPrepareRecommendation(input, previewSession)
+        : await api.post<ProductProposal>('/api/recommendations/chat/prepare', input);
+      if (stillCurrent()) {
+        submittedProposal.current = null;
+        setProposal(prepared);
       }
     } catch (reason) {
       if (stillCurrent()) {
-        setHint(
-          reason instanceof Error
-            ? reason.message
-            : '조건을 분석하지 못했습니다.',
-        );
+        submittedProposal.current = null;
+        setHint(reason instanceof Error ? reason.message : '추천을 불러오지 못했어요. 다시 시도해 주세요.');
       }
     } finally {
-      submitting.current = false;
-      if (mounted.current) setLocating(false);
+      if (id === attempt.current) {
+        submitting.current = false;
+        if (mounted.current) setStage(null);
+      }
     }
-  };
-
-  const confirmedProposal =
-    proposal?.status === 'AWAITING_CONFIRMATION' ? proposal : null;
-  const confirm = () => {
-    if (!confirmedProposal || submitting.current || recording.current ||
-      submittedProposal.current === confirmedProposal.proposalId || navigation.isFocused?.() === false) return;
-    submittedProposal.current = confirmedProposal.proposalId;
-    Keyboard.dismiss();
-    navigation.navigate('RecommendationResult', {
-      request: fromProductConditions(confirmedProposal.conditions, request.query),
-      proposalId: confirmedProposal.proposalId,
-    });
   };
   const actionLabel = confirmedProposal
     ? '이 조건으로 카페 찾기'
@@ -286,11 +300,17 @@ export default function RecommendScreen({
               </Text>
             </View>
           )}
+          {showCancel && (
+            <Pressable accessibilityRole="button" accessibilityLabel="추천 취소" hitSlop={8} onPress={cancel}>
+              <Text style={styles.cancel}>취소</Text>
+            </Pressable>
+          )}
           <ActionButton
             label={actionLabel}
             Icon={Sparkles}
-            onPress={confirmedProposal ? confirm : submit}
-            loadingLabel={request.query.trim() ? '검색 조건을 정리하고 있어요' : '위치를 확인하고 있어요'}
+            onPress={submit}
+            loadingLabel={stage === 'search' ? '조건에 맞는 카페를 고르고 있어요'
+              : stage === 'prepare' ? '검색 조건을 정리하고 있어요' : '위치를 확인하고 있어요'}
             loading={locating}
             disabled={listening || invalidTime}
           />
@@ -317,8 +337,7 @@ export default function RecommendScreen({
               label={item.label}
               selected={request.budget === item.value}
               onPress={() => {
-                inputVersion.current++;
-                setProposal(null);
+                changeConditions();
                 setRequest(previous => ({ ...previous, budget: item.value }));
               }}
             />
@@ -382,15 +401,13 @@ export default function RecommendScreen({
             accessibilityLabel="추천 요청"
             value={request.query}
             onChangeText={query => {
-              inputVersion.current++;
-              setProposal(null);
-              setHint(null);
+              changeConditions();
               setRequest(previous => ({ ...previous, query }));
             }}
             placeholder="예) 5천 원 이하 디카페인 메뉴를 찾아줘"
             placeholderTextColor={tokens.v2.faint}
             multiline
-            editable={!listening && !locating}
+            editable={!listening}
             style={styles.query}
             maxLength={200}
           />
@@ -460,5 +477,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   confirmation: { paddingHorizontal: tokens.space.md, paddingVertical: 10, backgroundColor: tokens.greenLight, borderRadius: 14 },
   confirmationText: { fontFamily: tokens.fontSemibold, fontSize: 14, lineHeight: 20, color: tokens.green },
+  cancel: { textAlign: 'center', color: tokens.green, fontFamily: tokens.fontSemibold, fontSize: 15, padding: 6 },
   cta: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.md, backgroundColor: tokens.bg },
 });

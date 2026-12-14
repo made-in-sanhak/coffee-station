@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { Bell, ChevronLeft, MessageSquare, Timer } from 'lucide-react-native';
 import { useOwnerApi, useOwnerDemo, useOwnerResource } from './ownerDemoScope';
@@ -128,10 +129,7 @@ export default function OwnerOrdersScreen({
         </ScrollView>
       </View>
       {orders.loading && (
-        <ActivityIndicator
-          accessibilityLabel="주문 불러오는 중"
-          color={P.green}
-        />
+        <CoffeeLoading label="주문 불러오는 중" />
       )}
       {dashboard.error && (
         <Empty message={dashboard.error} onRetry={dashboard.reload} />

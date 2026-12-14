@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../common/CoffeeLoading';
 import { Pressable } from '../common/Pressable';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import type { Coordinate } from '../../types/store';
@@ -343,8 +343,7 @@ function MapDocument({
           pointerEvents="none"
           accessibilityLiveRegion="polite"
         >
-          <ActivityIndicator color={colors.primary} />
-          <Text style={styles.fallbackText}>지도를 불러오는 중입니다.</Text>
+          <CoffeeLoading label="지도를 불러오는 중입니다." />
         </View>
       ) : null}
     </View>

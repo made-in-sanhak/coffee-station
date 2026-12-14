@@ -6,6 +6,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
@@ -64,6 +65,7 @@ export default function CommunityScreen({
   const [newestFirst, setNewestFirst] = useState(true);
   const [nearby, setNearby] = useState<Coordinate | null>(null);
   const [locating, setLocating] = useState(false);
+  const showLocating = useDelayedBusy(locating);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
@@ -364,12 +366,12 @@ export default function CommunityScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="내 주변 1km"
-              accessibilityState={{ selected: !!nearby, disabled: locating }}
+              accessibilityState={{ selected: !!nearby, disabled: locating, busy: locating }}
               disabled={locating}
               onPress={toggleNearby}
               style={[styles.nearby, nearby && styles.nearbySelected]}
             >
-              {locating ? (
+              {showLocating ? (
                 <ActivityIndicator color={tokens.green} size="small" />
               ) : (
                 <CommunityIcon
@@ -379,7 +381,7 @@ export default function CommunityScreen({
                 />
               )}
               <Text style={styles.locationLabel}>
-                {locating
+                {showLocating
                   ? '위치 확인 중'
                   : nearby
                   ? '내 주변 1km'
@@ -603,9 +605,13 @@ export default function CommunityScreen({
             const members = meetup.members?.length
               ? meetup.members.slice(0, 3)
               : [{ id: 'host', nickname: meetup.hostNickname }];
+            const openMeetup = () => navigation.navigate('MeetupDetail', { meetupId: meetup.id });
             return (
               <Card key={meetup.id} style={styles.meetup}>
-                <View
+                <Pressable
+                  accessible={false}
+                  onPress={openMeetup}
+                  hitSlop={6}
                   style={[
                     styles.meetupDate,
                     schedule.today && styles.meetupToday,
@@ -627,16 +633,12 @@ export default function CommunityScreen({
                   >
                     {schedule.time}
                   </Text>
-                </View>
-                <View style={[s.grow, styles.meetupDetails]}>
+                </Pressable>
+                <View style={s.grow}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${meetup.title} 상세 보기`}
-                    onPress={() =>
-                      navigation.navigate('MeetupDetail', {
-                        meetupId: meetup.id,
-                      })
-                    }
+                    onPress={openMeetup}
                     style={styles.meetupText}
                   >
                     <View style={[s.row, styles.meetupBadges]}>
@@ -923,8 +925,7 @@ const styles = StyleSheet.create({
   },
   meetupTimeToday: { color: tokens.deal },
   // 시안 간격: 표시 줄 → 제목 5, 제목 → 장소 4, 장소 → 참여 줄 11.
-  meetupDetails: { gap: 11 },
-  meetupText: { gap: tokens.space.xs },
+  meetupText: { gap: tokens.space.xs, paddingBottom: 11 },
   meetupBadges: { gap: 6, marginBottom: 1 },
   meetupTitle: {
     fontFamily: tokens.fontExtrabold,

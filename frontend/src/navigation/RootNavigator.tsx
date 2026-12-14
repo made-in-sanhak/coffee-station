@@ -2,7 +2,8 @@ import React from 'react';
 import { CommonActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from './types';
-import { tokens } from '../app/ui';
+import { isTabRoute, tokens } from '../app/ui';
+import { useReducedMotion } from '../components/common/Pressable';
 import MapScreen from '../screens/map/MapScreen';
 import HomeScreen from '../screens/home/HomeScreen';
 import PlaceSearchScreen from '../screens/map/PlaceSearchScreen';
@@ -51,10 +52,13 @@ import MenuBoardReviewScreen from '../screens/owner/menuBoard/MenuBoardReviewScr
 import MenuRegisterDoneScreen from '../screens/owner/menuBoard/MenuRegisterDoneScreen';
 import MenuBoardDiffScreen from '../screens/owner/menuBoard/MenuBoardDiffScreen';
 const Stack = createNativeStackNavigator<RootStackParamList>();
-// 빠르게 왕복하는 화면은 이전 화면의 글자·지도와 새 화면이 겹쳐 보이지 않게 한다.
-const instant = { animation: 'none' } as const;
-const cafeOptions = { ...instant, contentStyle: { backgroundColor: tokens.white } };
+// 탭은 공통 Screen에서 본문만 움직인다. 상세 전환은 불투명한 화면이 옆에서 들어오게 한다.
+const noMotion = { animation: 'none' } as const;
+const detailOptions = { animation: 'slide_from_right' } as const;
 export default function RootNavigator() {
+  const reduced = useReducedMotion();
+  const detail = reduced ? noMotion : detailOptions;
+  const cafeOptions = { ...detail, contentStyle: { backgroundColor: tokens.white } };
   const isLoggedIn = useAuthStore(state => state.accessToken !== null);
   const sessionRevision = useAuthStore(state => state.sessionRevision);
   const isCompleted = usePreferenceStore(state => state.isCompleted);
@@ -62,10 +66,11 @@ export default function RootNavigator() {
   if (!hasHydrated) return null;
   return (
     <Stack.Navigator
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
+        ...((reduced || isTabRoute(route.name)) && noMotion),
         contentStyle: { backgroundColor: tokens.bg },
-      }}
+      })}
     >
       {isLoggedIn && <Stack.Group navigationKey={`app-${sessionRevision}`}>
         {!isCompleted && <Stack.Screen name="Preference">
@@ -73,7 +78,6 @@ export default function RootNavigator() {
         </Stack.Screen>}
         <Stack.Screen
           name="Home"
-          options={instant}
           component={HomeScreen}
           listeners={({ navigation }) => ({
             focus: () => {
@@ -82,38 +86,37 @@ export default function RootNavigator() {
             },
           })}
         />
-        <Stack.Screen name="Map" options={instant} component={MapScreen} />
+        <Stack.Screen name="Map" component={MapScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Preferences" component={ParkPreferencesRoute} />
-        <Stack.Screen name="Notification" options={instant} component={NotificationScreen} />
-        <Stack.Screen name="Recommendation" options={instant}>
+        <Stack.Screen name="Notification" options={detail} component={NotificationScreen} />
+        <Stack.Screen name="Recommendation">
           {props => <RecommendScreen {...props} route={{ ...props.route, name: 'Recommend' }} />}
         </Stack.Screen>
       <Stack.Screen
         name="LocationPermission"
         component={LocationPermissionScreen}
       />
-      <Stack.Screen name="PlaceSearch" options={instant} component={PlaceSearchScreen} />
+      <Stack.Screen name="PlaceSearch" options={detail} component={PlaceSearchScreen} />
       <Stack.Screen name="CafeDetail" options={cafeOptions} component={CafeDetailScreen} />
       <Stack.Screen name="MenuOrderPreview" component={MenuOrderPreviewScreen} />
       <Stack.Screen name="Compare" component={CompareScreen} />
-      <Stack.Screen name="Recommend" options={instant} component={RecommendScreen} />
+      <Stack.Screen name="Recommend" component={RecommendScreen} />
       <Stack.Screen
         name="RecommendationResult"
-        options={instant}
         component={RecommendationResultScreen}
       />
-      <Stack.Screen name="Community" options={instant} component={CommunityScreen} />
+      <Stack.Screen name="Community" component={CommunityScreen} />
       <Stack.Screen name="ReviewWrite" component={ReviewWriteScreen} />
       <Stack.Screen name="ReviewDetail" component={ReviewDetailScreen} />
       <Stack.Screen name="MeetupCreate" component={MeetupCreateScreen} />
       <Stack.Screen name="MeetupDetail" component={MeetupDetailScreen} />
       <Stack.Screen name="Receipt" component={ReceiptScreen} />
       <Stack.Screen name="ReceiptReview" component={ReceiptReviewScreen} />
-      <Stack.Screen name="Calendar" options={instant} component={CalendarScreen} />
+      <Stack.Screen name="Calendar" component={CalendarScreen} />
       <Stack.Screen name="Caffeine" component={CaffeineScreen} />
       <Stack.Screen name="CaffeineCoach" component={CaffeineCoachScreen} />
-      <Stack.Screen name="Coupons" options={instant} component={CouponsScreen} />
+      <Stack.Screen name="Coupons" options={detail} component={CouponsScreen} />
       <Stack.Screen name="Owner" component={OwnerScreen} />
       <Stack.Screen name="OwnerInvite" component={OwnerInviteScreen} />
       <Stack.Screen name="OwnerStoreConfirm" component={OwnerStoreConfirmScreen} />
@@ -138,7 +141,7 @@ export default function RootNavigator() {
       <Stack.Screen name="PaymentPending" component={PaymentPendingScreen} />
       <Stack.Screen name="OrderComplete" component={OrderCompleteScreen} />
       <Stack.Screen name="PaymentFailure" component={PaymentFailureScreen} />
-      <Stack.Screen name="Events" options={instant} component={EventsScreen} />
+      <Stack.Screen name="Events" component={EventsScreen} />
       </Stack.Group>}
 
       <Stack.Group navigationKey={isLoggedIn ? `auth-${sessionRevision}` : 'guest'}>

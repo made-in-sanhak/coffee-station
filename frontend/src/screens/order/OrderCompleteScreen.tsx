@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScreenInsets } from '../../components/common/ScreenInsets';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Bell, Check, ChevronRight, CupSoda, Pencil, Route } from 'lucide-react-native';
-import { api, useResource } from '../../app/api';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
+import { api } from '../../app/api';
+import { useOrder } from './useOrder';
 import {
   Board,
   Button,
@@ -24,15 +26,9 @@ export default function OrderCompleteScreen({
   navigation,
   route,
 }: RootStackScreenProps<'OrderComplete'>) {
-  const order = useResource<Order>(
-    `/api/orders/${encodeURIComponent(route.params.orderId)}`,
-  );
+  const order = useOrder(route.params.orderId, 4000);
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const timer = setInterval(order.reload, 4000);
-    return () => clearInterval(timer);
-  }, [order.reload]);
   useEffect(() => {
     if (order.data?.status === 'CANCELLED' || order.data?.status === 'FAILED')
       navigation.replace('PaymentFailure', {
@@ -73,11 +69,10 @@ export default function OrderCompleteScreen({
   const o = order.data;
   if (!o || paymentDestination(o.status) !== 'OrderComplete')
     return (
-      <Screen navigation={navigation} title="주문 완료">
-        <Empty
-          message={order.error ?? '서버에서 결제 승인을 확인하고 있어요.'}
-          onRetry={order.reload}
-        />
+      <Screen navigation={navigation} title="주문 확인">
+        {order.loading
+          ? <CoffeeLoading label="서버에서 결제 승인을 확인하고 있어요." />
+          : <Empty message={order.error ?? '서버에서 결제 승인을 확인하고 있어요.'} onRetry={order.reload} />}
         {o?.status === 'PENDING_PAYMENT' && (
           <Button
             label="결제 상태 확인"
@@ -99,7 +94,7 @@ export default function OrderCompleteScreen({
   const paidAt = formatOrderTime(o.paidAt);
   return (
     // 머리는 가격판과 같은 짙은 초록이라 상태 표시줄 뒤까지 같은 색으로 칠한다.
-    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+    <ScreenInsets style={styles.screen} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <View style={styles.hero}>
@@ -230,7 +225,7 @@ export default function OrderCompleteScreen({
           )}
         </View>
       </ScrollView>
-      <SafeAreaView edges={['bottom']} style={styles.footerArea}>
+      <ScreenInsets edges={['bottom']} style={styles.footerArea}>
         <View style={orderStyles.footer}>
           <View style={styles.actions}>
             <OrderButton label="주문 취소" tone="outline"
@@ -243,8 +238,8 @@ export default function OrderCompleteScreen({
             주문 취소는 매장이 수락하기 전까지만 돼요
           </OText>
         </View>
-      </SafeAreaView>
-    </SafeAreaView>
+      </ScreenInsets>
+    </ScreenInsets>
   );
 }
 

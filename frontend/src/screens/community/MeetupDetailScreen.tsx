@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   ScrollView,
@@ -8,6 +7,9 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
+import { useMessageDraft } from './useMessageDraft';
+import { useMessageScroll } from '../../components/common/useMessageScroll';
 import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
@@ -86,6 +88,8 @@ export default function MeetupDetailScreen({
   const accessError =
     messages.errorStatus === 403 || messages.errorStatus === 404;
   const chatAvailable = accessAllowed && !accessError;
+  const conversation = useMessageScroll(navigation);
+  const typing = chatAvailable && conversation.keyboardOpen;
   const messageScope = JSON.stringify([
     id,
     baseUrl,
@@ -102,7 +106,8 @@ export default function MeetupDetailScreen({
   const [catchingUp, setCatchingUp] = useState(false);
   const [gapRetry, setGapRetry] = useState(0);
   const messageGeneration = useRef(0);
-  const [text, setText] = useState('');
+  const draft = useMessageDraft();
+  const resetDraft = draft.reset;
   const [busy, setBusy] = useState<'join' | 'message' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,6 +118,7 @@ export default function MeetupDetailScreen({
   const lastMessageId = allMessages[allMessages.length - 1]?.id;
   useEffect(() => {
     messageGeneration.current += 1;
+    resetDraft();
     setMessageHistory(current =>
       current.scope === messageScope
         ? current
@@ -124,7 +130,7 @@ export default function MeetupDetailScreen({
     return () => {
       messageGeneration.current += 1;
     };
-  }, [messageScope]);
+  }, [messageScope, resetDraft]);
   const revokeChat = useCallback(() => {
     messageGeneration.current += 1;
     setBlockedScope(accessScope);
@@ -132,7 +138,7 @@ export default function MeetupDetailScreen({
     setLoadingOlder(false);
     setCatchingUp(false);
     setGapError(null);
-    setText('');
+    resetDraft();
     setError('모임 대화 접근이 종료되었습니다. 모임 상태를 확인해 주세요.');
     const queryKey = [
       'coffee-api',
@@ -147,6 +153,7 @@ export default function MeetupDetailScreen({
   }, [
     accessScope,
     messageScope,
+    resetDraft,
     baseUrl,
     userId,
     id,
@@ -363,24 +370,27 @@ export default function MeetupDetailScreen({
       ],
     );
   const send = async () => {
-    if (!text.trim()) {
+    if (!chatAvailable || mutation.current) return;
+    if (!draft.text.trim()) {
       setError('대화 내용을 입력해 주세요.');
       return;
     }
-    if (!chatAvailable || mutation.current) return;
     mutation.current = true;
     const generation = messageGeneration.current;
+    conversation.followLatest();
+    draft.begin();
     setBusy('message');
     setError(null);
     try {
       await api.post<MeetupMessage>(`/api/meetups/${id}/messages`, {
-        text: text.trim(),
+        text: draft.text.trim(),
       });
       if (generation !== messageGeneration.current) return;
-      setText('');
       messages.reload();
     } catch (reason) {
-      if (generation === messageGeneration.current) handleChatError(reason);
+      if (generation !== messageGeneration.current) return;
+      draft.restore();
+      handleChatError(reason);
     } finally {
       mutation.current = false;
       setBusy(null);
@@ -438,7 +448,23 @@ export default function MeetupDetailScreen({
         .join('\n'),
     }).catch(reason => setError(readableError(reason)));
   };
+  const sendAction = (
+    <>
+      {error && <Notice>{error}</Notice>}
+      {draft.swap && <Button label="보관한 글과 바꾸기" variant="quiet" onPress={draft.swap} />}
+      <Button
+        label="대화 보내기"
+        variant="outline"
+        onPress={send}
+        loading={busy === 'message'}
+        disabled={busy === 'join'}
+      />
+    </>
+  );
   const latest = allMessages[allMessages.length - 1];
+  // 권한 확인 후 첫 페이지가 도착하기 전에는 대화가 없다고 단정하지 않는다.
+  const emptyChat = chatAvailable && !latest && !messages.loading && !messages.error && messages.data?.length === 0;
+  const hasChatPreview = !!latest || emptyChat;
   const canFind =
     meetup?.cafeId ||
     (meetup?.latitude !== undefined && meetup.longitude !== undefined);
@@ -448,10 +474,11 @@ export default function MeetupDetailScreen({
       navigation={navigation}
       header={false}
       scroll={false}
+      avoidKeyboard
       surface="white"
       contentStyle={styles.surface}
       footer={
-        meetup && (
+        typing ? <View style={styles.sendBar}>{sendAction}</View> : meetup && (
           <View style={styles.bottom}>
             <Pressable
               accessibilityRole="button"
@@ -534,11 +561,12 @@ export default function MeetupDetailScreen({
         </View>
       </View>
       <ScrollView
+        {...conversation.listProps}
         style={s.grow}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        {resource.loading && <ActivityIndicator color={tokens.green} />}
+        {resource.loading && <CoffeeLoading label="모임 정보를 불러오고 있어요." />}
         {resource.error && (
           <Empty message={resource.error} onRetry={resource.reload} />
         )}
@@ -699,23 +727,36 @@ export default function MeetupDetailScreen({
               <CommunityIcon name="message-square" size={20} />
               <View style={s.grow}>
                 <Text style={styles.chatTitle}>
-                  모임 대화{chatAvailable ? ` ${allMessages.length}` : ''}
+                  모임 대화{hasChatPreview ? ` ${allMessages.length}` : ''}
                 </Text>
                 <Text numberOfLines={1} style={styles.chatPreview}>
                   {chatAvailable
                     ? latest
                       ? `${latest.authorNickname} · ${latest.text}`
-                      : '참여자와 대화를 나눠 보세요.'
+                      : emptyChat ? '참여자와 대화를 나눠 보세요.' : ''
                     : '모임에 참여하면 볼 수 있어요.'}
                 </Text>
               </View>
               <CommunityIcon name="chevron-right" size={18} />
             </Pressable>
+            <View style={[s.row, styles.safety]}>
+              <CommunityIcon
+                name="shield-check"
+                size={16}
+                color={tokens.muted}
+              />
+              <Text style={[styles.safetyText, s.grow]}>
+                처음 만나는 사람과는 카페처럼 사람이 많은 곳에서 만나요. 불편한
+                일이 있으면 신고해 주세요.
+              </Text>
+            </View>
+            {error && !chatAvailable && <Notice>{error}</Notice>}
+            {saved.error && (
+              <Empty message={saved.error} onRetry={saved.reload} />
+            )}
             {chatAvailable ? (
               <>
-                {(messages.loading || catchingUp) && (
-                  <ActivityIndicator color={tokens.green} />
-                )}
+                {messages.loading && !latest && <CoffeeLoading label="대화를 불러오고 있어요." />}
                 {gapError && (
                   <Empty
                     message={gapError}
@@ -725,9 +766,7 @@ export default function MeetupDetailScreen({
                 {messages.error && (
                   <Empty message={messages.error} onRetry={messages.reload} />
                 )}
-                {!messages.loading &&
-                  !messages.error &&
-                  messages.data?.length === 0 && (
+                {emptyChat && (
                     <Text style={s.muted}>
                       아직 대화가 없습니다. 인사를 남겨 보세요.
                     </Text>
@@ -760,36 +799,18 @@ export default function MeetupDetailScreen({
                 )}
                 <Field
                   label="모임 대화"
-                  value={text}
-                  onChangeText={setText}
+                  value={draft.text}
+                  onChangeText={draft.edit}
+                  onPressIn={conversation.followLatest}
+                  onFocus={conversation.followLatest}
+                  style={styles.message}
                   placeholder="참여자에게 메시지 남기기"
                   multiline
                   maxLength={1000}
                 />
-                <Button
-                  label="대화 보내기"
-                  variant="outline"
-                  onPress={send}
-                  loading={busy === 'message'}
-                  disabled={busy === 'join'}
-                />
+                {!typing && sendAction}
               </>
             ) : null}
-            <View style={[s.row, styles.safety]}>
-              <CommunityIcon
-                name="shield-check"
-                size={16}
-                color={tokens.muted}
-              />
-              <Text style={[styles.safetyText, s.grow]}>
-                처음 만나는 사람과는 카페처럼 사람이 많은 곳에서 만나요. 불편한
-                일이 있으면 신고해 주세요.
-              </Text>
-            </View>
-            {error && <Notice>{error}</Notice>}
-            {saved.error && (
-              <Empty message={saved.error} onRetry={saved.reload} />
-            )}
           </>
         )}
       </ScrollView>
@@ -798,6 +819,8 @@ export default function MeetupDetailScreen({
 }
 
 const styles = StyleSheet.create({
+  message: { maxHeight: 96 },
+  sendBar: { paddingHorizontal: tokens.space.page, paddingVertical: tokens.space.sm, gap: tokens.space.sm },
   surface: { backgroundColor: tokens.white, padding: 0, gap: 0 },
   header: {
     height: tokens.size.header,

@@ -6,6 +6,7 @@ import HomeScreen from '../src/screens/home/HomeScreen';
 import { native } from '../src/app/native';
 import TimeDealPromotion from '../src/screens/events/TimeDealPromotion';
 import { usePromotionPreferences } from '../src/screens/events/promotionPreferences';
+import { useSessionStore } from '../src/store/sessionStore';
 import type { Deal } from '../src/app/domain';
 
 let mockData: Record<string, unknown> = {};
@@ -100,7 +101,7 @@ test('an unusable first event does not hide the next live deal and the order bar
     ancestor = ancestor.parent;
   }
   await act(() => bar.props.onPress());
-  expect(nav.navigate).toHaveBeenCalledWith('Order', { dealId: deal.id });
+  expect(nav.navigate).toHaveBeenCalledWith('Order', { dealId: deal.id, preview: deal });
   expect(text(tree!)).toContain('영수증 3번 인증');
   await act(() => tree!.unmount());
 });
@@ -227,4 +228,26 @@ test('a stale countdown tap after expiry cannot open checkout before the next ti
   expect(nav.navigate).not.toHaveBeenCalled();
   expect(tree.root.findByType(Modal).props.visible).toBe(false);
   await act(() => tree.unmount());
+});
+
+
+test('홈의 종은 현재 사용자의 읽지 않은 알림만 세고 0개면 숫자를 숨긴다', async () => {
+  const before = useSessionStore.getState();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    useSessionStore.setState({ user: { id: '77', nickname: '테스트', profileImageUrl: null, role: 'USER' } });
+    mockData['/api/notifications'] = { items: [], unreadCount: 2 };
+    await act(async () => { tree = Renderer.create(<HomeScreen {...props} />); });
+    const count = () => tree.root.findAllByProps({ testID: 'home-unread-count' })[0]?.props.children;
+    expect(count()).toBe(2);
+    mockData['/api/notifications'] = { items: [], unreadCount: 0 };
+    await act(() => tree.update(<HomeScreen {...props} />));
+    expect(count()).toBeUndefined();
+    mockData['/api/notifications'] = { items: [], unreadCount: 2 };
+    await act(() => useSessionStore.setState({ user: null }));
+    expect(count()).toBeUndefined();
+  } finally {
+    await act(() => tree?.unmount());
+    useSessionStore.setState(before);
+  }
 });

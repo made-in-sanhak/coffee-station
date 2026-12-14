@@ -1,18 +1,21 @@
 import { api } from '../app/api';
 import { queryClient } from '../app/queryClient';
 
-// 기록을 바꾸면 이 기록으로 계산하는 화면(구매 캘린더 카페인 보기, 코치 조언·리포트, 알림)만 다시 불러옵니다.
-// useResource 키는 ['coffee-api', baseUrl, account, path, query]라 네 번째 값(경로)으로 고릅니다.
+const path = '/api/caffeine';
+export const caffeineDailyPath = path + '/daily';
+export const caffeineMonthlyPath = path + '/monthly';
+
+// 조회 키는 ['coffee-api', baseUrl, account, path, query].
+// 코치의 대화 이력까지 다시 읽으면 현재 화면에서 작성한 대화가 두 번 나타난다.
+const intakeViews = new Set([caffeineDailyPath, caffeineMonthlyPath, path + '/assessment', path + '/coach/advice']);
 export const affectsCaffeine = (queryKey: readonly unknown[]) =>
   queryKey[0] === 'coffee-api' && typeof queryKey[3] === 'string'
-  && (queryKey[3].startsWith('/api/caffeine') || queryKey[3].startsWith('/api/notifications'));
+  && (intakeViews.has(queryKey[3]) || queryKey[3].startsWith('/api/notifications'));
+
 const refreshCaffeineViews = <T,>(value: T) => {
   queryClient.invalidateQueries({ predicate: query => affectsCaffeine(query.queryKey) }).catch(() => undefined);
   return value;
 };
-
-const path = '/api/caffeine';
-export const caffeineDailyPath = path + '/daily';
 
 type Summary = {
   date: string;
@@ -61,8 +64,6 @@ export const deleteIntake = (intakeId: string) =>
 
 export const assessMenuCaffeine = (menuId: string) =>
   api.get<CaffeineAssessment>(path + '/assessment', { menuId });
-
-export const caffeineMonthlyPath = path + '/monthly';
 
 export type CaffeineMonth = {
   month: string;

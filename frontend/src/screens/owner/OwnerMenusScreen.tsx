@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Modal,
   ScrollView,
@@ -8,6 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { native } from '../../app/native';
 import { koreanDealTime, parseDealTime } from './dealForm';
@@ -373,12 +373,7 @@ export default function OwnerMenusScreen({
         />
       )}
       <View style={styles.listGroup}>
-        {menusLoading && (
-          <Row style={styles.loading}>
-            <ActivityIndicator accessibilityRole="progressbar" color={tokens.ink} />
-            <Txt color={tokens.muted}>메뉴를 불러오는 중</Txt>
-          </Row>
-        )}
+        {menusLoading && <CoffeeLoading label="메뉴를 불러오는 중" />}
         {menus.data && (
           <ScrollView
             horizontal
@@ -937,7 +932,6 @@ const styles = StyleSheet.create({
     color: tokens.ink,
   },
   listGroup: { gap: tokens.space.sm },
-  loading: { gap: tokens.space.sm, paddingVertical: tokens.space.sm },
   chips: { marginHorizontal: -tokens.space.page },
   filters: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page },
   filter: {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScreenInsets } from '../../components/common/ScreenInsets';
 import { Coffee, MapPin, MessageCircle, Receipt, Sparkles } from 'lucide-react-native';
 import { Board, BoardDigits, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -26,7 +26,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
   }
 
   return (
-    <SafeAreaView style={s.container}>
+    <ScreenInsets style={s.container}>
       <StatusBar barStyle="light-content" />
       <ScrollView contentContainerStyle={s.main} showsVerticalScrollIndicator={false}>
         <View style={[s.row, s.brandRow]}>
@@ -82,7 +82,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
           </Text>
         </View>
       </View>
-    </SafeAreaView>
+    </ScreenInsets>
   );
 }
 

@@ -205,7 +205,7 @@ test('일별 기록 갱신에 실패하면 이전 잔여량과 삭제 버튼을 
   total = -1;
   await act(async () => { await client.invalidateQueries(); });
   expect(text(CaffeineScreen)).toContain('섭취 기록을 불러오지 못했어요.');
-  expect(tree.root.findAllByProps({ testID: 'caffeine-remaining' })).toHaveLength(0);
+  expect(text(CaffeineScreen)).not.toMatch(/200\s*mg/);
   expect(buttons('아메리카노 기록 지우기')).toHaveLength(0);
   total = 150;
   await act(async () => { buttons('다시 시도')[0].props.onPress(); });

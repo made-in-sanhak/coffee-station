@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Animated, Easing, StyleSheet, Text, useAnimatedValue, View } from 'react-native';
 import { Coffee } from 'lucide-react-native';
 import { tokens } from '../../app/ui';
 import { useReducedMotion } from './Pressable';
+import { useDelayedBusy } from './useDelayedBusy';
 
 // 응답을 늦추지 않는다. 짧은 요청에는 원이 한두 프레임만 나타났다 사라지지 않게 한다.
 function CoffeeRing() {
@@ -29,11 +30,7 @@ function CoffeeRing() {
 }
 
 export function CoffeeLoading({ label, children }: React.PropsWithChildren<{ label: string }>) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setVisible(true), 180);
-    return () => clearTimeout(timer);
-  }, []);
+  const visible = useDelayedBusy(true);
 
   return (
     <>

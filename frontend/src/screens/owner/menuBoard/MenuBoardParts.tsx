@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../../../components/common/Pressable';
+import { useDelayedBusy } from '../../../components/common/useDelayedBusy';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronLeft } from 'lucide-react-native';
@@ -237,6 +238,8 @@ export function ActionButton({
       ? tokens.white
       : tokens.ink;
   const inactive = !!disabled || !!loading;
+  const showProgress = useDelayedBusy(!!loading);
+  const labelColor = showProgress ? 'transparent' : color;
   return (
     <Pressable
       testID={testID}
@@ -249,18 +252,13 @@ export function ActionButton({
         styles.action,
         size === 'medium' && styles.actionMedium,
         styles[tone],
-        inactive && styles.dim,
+        (loading ? showProgress : disabled) && styles.dim,
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={color} />
-      ) : (
-        <>
-          {Icon && <Icon size={size === 'medium' ? 18 : 20} color={color} />}
-          <Text style={[styles.actionLabel, size === 'medium' && styles.actionLabelMedium, { color }]}>{label}</Text>
-        </>
-      )}
+      {Icon && <Icon size={size === 'medium' ? 18 : 20} color={labelColor} />}
+      <Text style={[styles.actionLabel, size === 'medium' && styles.actionLabelMedium, { color: labelColor }]}>{label}</Text>
+      {showProgress && <ActivityIndicator style={StyleSheet.absoluteFill} color={color} />}
     </Pressable>
   );
 }

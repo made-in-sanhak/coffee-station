@@ -2,8 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Easing, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { Check, MessageCircle } from 'lucide-react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { api, useResource } from '../../app/api';
-import { Empty, Screen, tokens } from '../../app/ui';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
+import { useReducedMotion } from '../../components/common/Pressable';
+import { api } from '../../app/api';
+import { useOrder } from './useOrder';
+import { Button, Empty, Screen, tokens } from '../../app/ui';
 import type { Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import {
@@ -34,14 +37,15 @@ export default function PaymentPendingScreen({
   navigation,
   route,
 }: RootStackScreenProps<'PaymentPending'>) {
-  const { orderId } = route.params;
-  const order = useResource<Order>(
-    `/api/orders/${encodeURIComponent(orderId)}`,
-  );
+  const { orderId, paymentUrl } = route.params;
+  const returned = !!paymentUrl && isPaymentReturn(paymentUrl, orderId);
+  const reduced = useReducedMotion();
+  const order = useOrder(orderId, 2500);
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
   const rotation = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    if (returned || reduced) return;
     const animation = Animated.loop(
       Animated.timing(rotation, {
         toValue: 1,
@@ -52,10 +56,9 @@ export default function PaymentPendingScreen({
     );
     animation.start();
     return () => animation.stop();
-  }, [rotation]);
+  }, [rotation, returned, reduced]);
   const reload = order.reload;
   useEffect(() => {
-    const timer = setInterval(reload, 2500);
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') reload();
     });
@@ -63,26 +66,33 @@ export default function PaymentPendingScreen({
       if (isPaymentReturn(event.url, orderId)) reload();
     });
     return () => {
-      clearInterval(timer);
       subscription.remove();
       links.remove();
     };
   }, [reload, orderId]);
+  const finished = useRef<string | null>(null);
+  const status = order.data?.status;
   useEffect(() => {
-    if (!order.data) return;
-    const destination = paymentDestination(order.data.status);
-    if (destination === 'OrderComplete')
-      navigation.replace('OrderComplete', { orderId });
-    if (destination === 'PaymentFailure')
-      navigation.replace('PaymentFailure', {
-        orderId,
-        paymentRequestKey: route.params.paymentRequestKey,
-        reason:
-          order.data.status === 'CANCELLED'
-            ? '결제가 취소되었어요.'
-            : '결제가 승인되지 않았어요.',
-      });
-  }, [navigation, order.data, orderId, route.params.paymentRequestKey]);
+    if (!status) return;
+    const destination = paymentDestination(status);
+    if (!destination) return;
+    const finish = () => {
+      if (finished.current === orderId || navigation.isFocused?.() === false) return;
+      finished.current = orderId;
+      if (destination === 'OrderComplete') {
+        navigation.replace('OrderComplete', { orderId });
+      } else {
+        navigation.replace('PaymentFailure', {
+          orderId,
+          paymentRequestKey: route.params.paymentRequestKey,
+          reason: status === 'CANCELLED' ? '결제가 취소되었어요.' : '결제가 승인되지 않았어요.',
+        });
+      }
+    };
+    // 다른 화면을 보고 있을 때 도착한 최종 결과도 이 주문이 다시 보일 때 한 번만 반영한다.
+    if (navigation.isFocused?.() === false) return navigation.addListener?.('focus', finish);
+    finish();
+  }, [navigation, status, orderId, route.params.paymentRequestKey]);
   async function reopen() {
     const url = order.data?.paymentUrl ?? route.params.paymentUrl;
     if (!url || !trustedPaymentUrl(url)) {
@@ -108,6 +118,19 @@ export default function PaymentPendingScreen({
     } finally {
       setBusy(false);
     }
+  }
+  if (returned || (!order.data && order.error)) {
+    return (
+      <Screen title="결제 상태 확인" navigation={navigation}>
+        {order.error
+          ? <Empty message={order.error} onRetry={order.reload} />
+          : (
+              <CoffeeLoading label="서버에서 주문 상태를 확인하고 있어요.">
+                <Button label="결제 상태 다시 확인" variant="outline" onPress={order.reload} />
+              </CoffeeLoading>
+            )}
+      </Screen>
+    );
   }
   return (
     <Screen

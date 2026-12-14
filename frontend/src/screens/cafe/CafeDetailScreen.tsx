@@ -11,6 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import {
   BadgeCheck, Car, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Heart, Info, Megaphone, Plus, Route,
@@ -39,7 +40,7 @@ import { withAlpha } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { relativeTime } from '../community/socialModel';
 import {
-  distanceLabel, dottedDate, isDemoSource, optionName, sizeLabel,
+  distanceLabel, dottedDate, isDemoSource, optionName, sizeLabel, temperatureLabel,
 } from '../map/exploreLogic';
 import { remainingTime } from '../order/orderFlow';
 import { env } from '../../utils/env';
@@ -189,6 +190,7 @@ export default function CafeDetailScreen({
   );
 
   const [opening, setOpening] = useState(false);
+  const showOpening = useDelayedBusy(opening);
   const token = useSessionStore(state => state.accessToken);
   const trackedCafe = useRef<string | null>(null);
   const registered = detail.data?.id === cafeId;
@@ -395,8 +397,8 @@ export default function CafeDetailScreen({
         <View style={styles.footer}>
           <Pressable accessibilityRole="button" accessibilityLabel="경유 길찾기"
             accessibilityState={{ disabled: opening, busy: opening }} disabled={opening} onPress={directions}
-            style={[styles.routeButton, opening && styles.dim]}>
-            {opening
+            style={[styles.routeButton, showOpening && styles.dim]}>
+            {showOpening
               ? <ActivityIndicator size="small" color={tokens.green} />
               : <Route size={20} color={tokens.ink} strokeWidth={2} />}
             <Text style={[fonts.p700, styles.routeText]}>경유 길찾기</Text>
@@ -576,7 +578,7 @@ export default function CafeDetailScreen({
               )}
               {deal && (
                 <Pressable accessibilityRole="button" accessibilityLabel="타임딜 주문하기" style={styles.deal}
-                  onPress={() => navigation.navigate('Order', { dealId: deal.id })}>
+                  onPress={() => navigation.navigate('Order', { dealId: deal.id, preview: deal })}>
                   <Timer size={24} color={tokens.ink} strokeWidth={2} />
                   <View style={styles.flex}>
                     <Text numberOfLines={1} style={[fonts.p800, styles.dealTitle]}>
@@ -706,7 +708,7 @@ export default function CafeDetailScreen({
               {menus.map(menu => (
                 <Chip
                   key={menu.id}
-                  label={`${menu.name} · ${menu.size} · ${menu.temperature}`}
+                  label={`${menu.name} · ${sizeLabel(menu.size)} · ${temperatureLabel(menu.temperature)}`}
                   selected={menu.id === reportMenu?.id}
                   onPress={() => {
                     if (!reportBusy) setReportMenu(menu);

@@ -1,4 +1,6 @@
 import { api } from '../app/api';
+import { queryClient } from '../app/queryClient';
+import { caffeineMonthlyPath } from './caffeine';
 
 // 카페인 코치(/api/caffeine/coach). 숫자는 모두 서버가 계산한 값입니다.
 const path = '/api/caffeine/coach';
@@ -92,5 +94,14 @@ export type CoachSettings = {
 export const sendCoachChat = (message: string, location?: { lat: number; lng: number }) =>
   api.post<CoachReply>(path + '/chat', { message, ...location });
 
-export const updateCoachSettings = (patch: Partial<CoachSettings>) =>
-  api.patch<CoachSettings>(coachSettingsPath, patch);
+export async function updateCoachSettings(patch: Partial<CoachSettings>) {
+  const saved = await api.patch<CoachSettings>(coachSettingsPath, patch);
+  // 개인 기준은 월간 기록과 조언에만 적용된다. 일일 계기판은 일반 성인 기준을 사용한다.
+  const paths = patch.dailyLimitMg === undefined
+    ? [coachSettingsPath]
+    : [coachSettingsPath, coachAdvicePath, caffeineMonthlyPath];
+  queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === 'coffee-api' && typeof queryKey[3] === 'string' && paths.includes(queryKey[3]),
+  }).catch(() => undefined);
+  return saved;
+}

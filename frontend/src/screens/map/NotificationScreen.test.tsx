@@ -2,22 +2,22 @@ import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 import NotificationScreen, { timeLabel } from './NotificationScreen';
-import { notificationTarget } from '../../api/notifications';
+import { applyNotificationChange, notificationTarget } from '../../api/notifications';
 
 const mockEnv = { useMockApi: false };
 jest.mock('../../utils/env', () => ({ get env() { return mockEnv; } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('react-native').View }));
 const mockResource: { data?: unknown; error: string | null; errorStatus: number | null } = { error: null, errorStatus: null };
 const mockReload = jest.fn();
+const mockUpdate = jest.fn();
 jest.mock('../../app/api', () => ({
-  useResource: () => ({ ...mockResource, loading: false, reload: mockReload }),
+  useResource: () => ({ ...mockResource, loading: false, reload: mockReload, updateData: mockUpdate }),
 }));
-const mockRead = jest.fn(), mockDismiss = jest.fn(), mockMute = jest.fn();
+const mockRead = jest.fn(), mockDismiss = jest.fn();
 jest.mock('../../api/notifications', () => ({
   ...jest.requireActual('../../api/notifications'),
   readNotification: (...args: unknown[]) => mockRead(...args),
   dismissNotification: (...args: unknown[]) => mockDismiss(...args),
-  muteNotification: (...args: unknown[]) => mockMute(...args),
 }));
 
 type Node = Renderer.ReactTestInstance;
@@ -43,7 +43,7 @@ afterEach(() => {
   delete mockResource.data;
   mockResource.error = null;
   mockResource.errorStatus = null;
-  [mockRead, mockDismiss, mockMute, mockReload].forEach(fn => fn.mockReset());
+  [mockRead, mockDismiss, mockReload, mockUpdate].forEach(fn => fn.mockReset());
 });
 
 test('알림 종류마다 갈 화면이 정해져 있다', () => {
@@ -77,19 +77,34 @@ test('서버 알림을 보여 주고, 누르면 읽음 처리 후 해당 화면�
   act(() => tree.unmount());
 });
 
-test('그만 받기와 닫기는 바로 반영하고, 실패하면 되돌린다', async () => {
+test('읽음 저장이 늦어도 같은 알림을 다시 열 수 있고 저장은 한 번만 한다', async () => {
+  mockResource.data = { unreadCount: 1, items: [item('1', 'CAFFEINE_LIMIT', '알림', 1)] };
+  let finish!: () => void;
+  mockRead.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+  const { tree, navigation } = render();
+  const open = () => act(() => press(tree, '알림. 알림 본문').props.onPress());
+  open();
+  open();
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  expect(navigation.navigate).toHaveBeenCalledTimes(2);
+  await act(async () => { finish(); });
+  act(() => tree.unmount());
+});
+
+test('닫기는 한 건만 숨기고 수신 변경은 코치 설정에서 한다. 닫기 실패는 되돌린다', async () => {
   mockResource.data = { unreadCount: 2, items: [item('2', 'CAFFEINE_LATE', '오후 5시 이후 카페인이에요', 1), item('1', 'CAFFEINE_LIMIT', '오늘 기준의 80%를 넘었어요', 2)] };
-  mockMute.mockResolvedValue({ type: 'CAFFEINE_LATE', setting: 'lateAlert' });
-  const { tree } = render();
-  await act(async () => { press(tree, '오후 5시 이후 카페인이에요 그만 받기').props.onPress(); });
-  expect(mockMute).toHaveBeenCalledWith('2');
-  expect(texts(tree)).toContain('이 알림은 더 받지 않아요');
+  const { tree, navigation } = render();
+  expect(texts(tree)).not.toContain('그만 받기');
+  await act(async () => press(tree, '카페인 코치 알림 설정').props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('CaffeineCoach', { view: 'settings' });
   mockDismiss.mockRejectedValueOnce(new Error('알림을 찾을 수 없어요.'));
   await act(async () => { press(tree, '오늘 기준의 80%를 넘었어요 닫기').props.onPress(); });
   expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 기준의 80%를 넘었어요', '알림을 찾을 수 없어요.']));
   mockDismiss.mockResolvedValueOnce(null);
   await act(async () => { press(tree, '오늘 기준의 80%를 넘었어요 닫기').props.onPress(); });
   expect(texts(tree)).not.toContain('오늘 기준의 80%를 넘었어요');
+  expect(mockUpdate).toHaveBeenCalledTimes(1);
+  expect(mockUpdate.mock.calls[0][0](mockResource.data)).toMatchObject({ unreadCount: 1, items: [{ id: '2' }] });
   act(() => tree.unmount());
 });
 
@@ -118,4 +133,16 @@ test('모의 모드는 서버를 부르지 않고 시연 알림을 보여 준다
   const { tree } = render();
   expect(texts(tree)).toEqual(expect.arrayContaining(['오늘 기준 400mg을 넘었어요', '시연용 알림이에요.']));
   act(() => tree.unmount());
+});
+
+
+test('이미 읽은 알림을 다시 열거나 닫아도 미확인 개수는 한 번만 변한다', () => {
+  const list = { unreadCount: 2, items: [item('1', 'CAFFEINE_LIMIT', '기준', 2), item('2', 'CAFFEINE_LATE', '저녁', 5)] };
+  const read = applyNotificationChange(list, '1', { readAt: new Date(now).toISOString() });
+  expect(read.unreadCount).toBe(1);
+  expect(list.unreadCount).toBe(2);
+  const hidden = applyNotificationChange(read, '1', { hidden: true });
+  expect(hidden.unreadCount).toBe(1);
+  expect(applyNotificationChange(hidden, '1', { hidden: true })).toBe(hidden);
+  expect(applyNotificationChange(hidden, '2', { hidden: true }).unreadCount).toBe(0);
 });

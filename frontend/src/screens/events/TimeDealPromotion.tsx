@@ -6,6 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
 import { Pressable } from '../../components/common/Pressable';
 import { Coffee, Timer, X, Zap } from 'lucide-react-native';
 import { useResource } from '../../app/api';
@@ -84,7 +85,7 @@ export default function TimeDealPromotion({
       return;
     }
     setOpen(false);
-    navigation.navigate('Order', { dealId: deal.id });
+    navigation.navigate('Order', { dealId: deal.id, preview: deal });
   }
   async function hideToday() {
     try {
@@ -97,7 +98,7 @@ export default function TimeDealPromotion({
     }
   }
   const option = deal
-    ? [deal.temperature, deal.size].filter(Boolean).join(' · ')
+    ? [deal.temperature && temperatureLabel(deal.temperature), deal.size && sizeLabel(deal.size)].filter(Boolean).join(' · ')
     : '';
   return (
     <>

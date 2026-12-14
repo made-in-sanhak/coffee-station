@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
 import { Pressable } from '../../components/common/Pressable';
 import { CircleAlert, Clock, Search } from 'lucide-react-native';
 import type { Menu } from '../../app/domain';
@@ -55,7 +56,7 @@ export function ConfirmCard({ entry, locked, today, change, onAmount, onToggle, 
   const unknown = menu ? menu.caffeineMg === null : !sizeOptions && !draft.labelCaffeineMg.trim();
   const unit = servingUnit(draft.menuName);
   const when = (draft.date === today ? '' : monthDay(draft.date) + ' ') + meridiemTime(draft.time || draft.defaultTime);
-  const meta = [selection?.cafeName, menu && `${menu.size} ${menu.temperature}`, when].filter(Boolean).join(' · ');
+  const meta = [selection?.cafeName, menu && `${sizeLabel(menu.size)} ${temperatureLabel(menu.temperature)}`, when].filter(Boolean).join(' · ');
   const choose = (item: Menu, cafeName: string) => {
     setSelection({ menu: item, cafeName });
     setSearching(false);
@@ -163,7 +164,7 @@ export function ManualEditor({ entry, locked, today, change, onAmount, frequent 
       {selection ? (
         <View style={ed.selectedBox}>
           <Text style={ed.meta}>{selection.cafeName} · 매장 메뉴</Text>
-          <Text style={ed.cardTitle}>{selection.menu.name} · {selection.menu.size} {selection.menu.temperature}</Text>
+          <Text style={ed.cardTitle}>{selection.menu.name} · {sizeLabel(selection.menu.size)} {temperatureLabel(selection.menu.temperature)}</Text>
           <Text style={ed.selectedText}>
             {selection.menu.caffeineMg === null ? '함량을 모르는 메뉴예요' : `1${unit}당 ${selection.menu.caffeineMg}mg`}
           </Text>

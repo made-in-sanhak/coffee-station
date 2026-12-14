@@ -33,6 +33,10 @@ export function canCancelOrder(status: OrderStatus) {
 export function trustedPaymentUrl(url: string) {
   return /^https:\/\/online-payment\.kakaopay\.com\/(?!\/)[^\s\\]*$/i.test(url);
 }
+// 서버가 PAYMENT_MODE=mock이면 결제창 대신 앱 복귀 주소를 돌려준다(이미 승인됨).
+export function isMockPaymentUrl(url: string) {
+  return url.startsWith('coffeestation://payment-return?');
+}
 export function isPaymentReturn(url: string, orderId: string) {
   const match = /^coffeestation:\/\/payment-return\?([^#]*)$/.exec(url);
   if (!match) return false;
@@ -100,7 +104,13 @@ async function preparePayment(
       }-payment`,
     },
   );
-  if (result.orderId !== state.orderId || !trustedPaymentUrl(result.paymentUrl))
+  if (
+    result.orderId !== state.orderId ||
+    !(
+      trustedPaymentUrl(result.paymentUrl) ||
+      isPaymentReturn(result.paymentUrl, state.orderId)
+    )
+  )
     throw new Error('안전한 카카오페이 결제 주소를 확인하지 못했습니다.');
   return result;
 }

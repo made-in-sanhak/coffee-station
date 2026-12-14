@@ -22,7 +22,7 @@ import { useConfigStore } from '../../store/configStore';
 import type { Cafe, Coupon, Deal, OrderQuote } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
-import { beginPayment, type PaymentAttempt } from './orderFlow';
+import { beginPayment, isMockPaymentUrl, type PaymentAttempt } from './orderFlow';
 import { saveLastOrder } from './lastOrder';
 import {
   DashedRule,
@@ -136,7 +136,8 @@ export default function OrderScreen({
         ...result,
         paymentRequestKey: key.current,
       });
-      await Linking.openURL(result.paymentUrl);
+      if (!isMockPaymentUrl(result.paymentUrl))
+        await Linking.openURL(result.paymentUrl);
     } catch (e) {
       const message =
         e instanceof Error ? e.message : '결제를 준비하지 못했습니다.';

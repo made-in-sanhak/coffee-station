@@ -13,6 +13,11 @@ import {
   nowSql,
 } from "./model";
 import {
+  isMockTid,
+  MOCK_TID_PREFIX,
+  mockPaymentMode,
+  mockPaymentReturnUrl,
+  mockProviderOrder,
   paymentGateway,
   paymentSettings,
   verifyPayment,
@@ -82,6 +87,8 @@ async function refunded(conn: PoolConnection, r: RowDataPacket) {
 }
 async function reconcile(conn: PoolConnection, r: RowDataPacket) {
   if (!r.tid) return r;
+  // 모의 결제는 결제사 상태가 없으므로 DB 상태를 그대로 사용한다.
+  if (isMockTid(r.tid)) return orderRow(conn, r.id);
   const result = await paymentGateway.lookup(r.tid);
   verifyPayment(result, providerInput(r), r.tid);
   if (result.status === "CANCEL_PAYMENT") {
@@ -137,7 +144,9 @@ async function refund(conn: PoolConnection, r: RowDataPacket) {
     payment_state: "REFUNDING",
   } as RowDataPacket);
   if (checked.status === "CANCELLED") return;
-  const response = await paymentGateway.cancel(r.tid, r.total);
+  const response = isMockTid(r.tid)
+    ? mockProviderOrder(providerInput(r), r.tid, "CANCEL_PAYMENT")
+    : await paymentGateway.cancel(r.tid, r.total);
   verifyPayment(response, providerInput(r), r.tid);
   if (
     response.status !== "CANCEL_PAYMENT" ||
@@ -214,6 +223,29 @@ export async function preparePayment(
     r = await maintainOrder(conn, r);
     if (r.status !== "PENDING_PAYMENT")
       throw new AppError(409, "결제할 수 없는 주문 상태입니다.");
+    if (mockPaymentMode()) {
+      // 결제사 준비가 실패해 거래번호가 없는 주문은 승인된 적이 없으므로 모의 결제로 이어간다.
+      if (
+        !(
+          r.payment_state === "NONE" ||
+          (!r.tid && ["PREPARING", "UNKNOWN"].includes(r.payment_state))
+        )
+      )
+        throw new AppError(
+          409,
+          "이전 결제 요청 결과를 확인하고 있습니다. 주문 상태를 다시 확인해 주세요."
+        );
+      const url = mockPaymentReturnUrl(orderId);
+      await atomic(conn, async () => {
+        const fresh = await orderRow(conn, orderId, true);
+        await paid(conn, fresh);
+        await conn.query(
+          "UPDATE commerce_payments SET state='PAID',request_key=?,tid=?,payment_url=?,updated_at=? WHERE order_id=?",
+          [key, MOCK_TID_PREFIX + randomBytes(8).toString("hex"), url, new Date(), orderId]
+        );
+      });
+      return { orderId, paymentUrl: url };
+    }
     paymentSettings();
     if (r.payment_state === "READY") {
       if (r.payment_key !== key)

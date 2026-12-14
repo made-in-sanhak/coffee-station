@@ -4,6 +4,7 @@ import {
   paymentDestination,
   remainingTime,
   trustedPaymentUrl,
+  isMockPaymentUrl,
   isPaymentReturn,
 } from '../src/screens/order/orderFlow';
 
@@ -89,6 +90,64 @@ describe('server-confirmed payment flow', () => {
       }),
     ).rejects.toThrow();
     expect(calls.filter(path => path === '/api/orders')).toHaveLength(1);
+  });
+  test('isMockPaymentUrl recognises only the app return address', () => {
+    expect(
+      isMockPaymentUrl('coffeestation://payment-return?orderId=order-1'),
+    ).toBe(true);
+    for (const url of [
+      'https://online-payment.kakaopay.com/pay/mobile/token',
+      'coffeestation://payment-return.evil?orderId=order-1',
+      'coffeestation://payment-return',
+      'https://payment-return?orderId=order-1',
+      'coffeestation://owner/invite?code=x',
+    ])
+      expect(isMockPaymentUrl(url)).toBe(false);
+  });
+  test('mock payment accepts the return address of its own order', async () => {
+    const transport = {
+      post: async <T>() =>
+        ({
+          orderId: 'order-1',
+          paymentUrl: 'coffeestation://payment-return?orderId=order-1',
+        } as T),
+    };
+    await expect(
+      beginPayment(
+        transport,
+        { orderId: 'order-1' },
+        {
+          dealId: 'deal-1',
+          quantity: 1,
+          idempotencyKey: 'stable',
+          termsAccepted: true,
+        },
+      ),
+    ).resolves.toEqual({
+      orderId: 'order-1',
+      paymentUrl: 'coffeestation://payment-return?orderId=order-1',
+    });
+  });
+  test('a return address for another order number is rejected', async () => {
+    const transport = {
+      post: async <T>() =>
+        ({
+          orderId: 'order-1',
+          paymentUrl: 'coffeestation://payment-return?orderId=order-2',
+        } as T),
+    };
+    await expect(
+      beginPayment(
+        transport,
+        { orderId: 'order-1' },
+        {
+          dealId: 'deal-1',
+          quantity: 1,
+          idempotencyKey: 'stable',
+          termsAccepted: true,
+        },
+      ),
+    ).rejects.toThrow('결제 주소');
   });
   test('an untrusted provider response is never opened', async () => {
     const transport = {

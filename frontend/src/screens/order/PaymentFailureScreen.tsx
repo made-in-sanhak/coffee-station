@@ -6,7 +6,7 @@ import { native } from '../../app/native';
 import { Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Deal, Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { beginPayment, paymentDeadline, paymentDestination } from './orderFlow';
+import { beginPayment, isMockPaymentUrl, paymentDeadline, paymentDestination } from './orderFlow';
 import { saveLastOrder } from './lastOrder';
 import { useSessionStore } from '../../store/sessionStore';
 import {
@@ -92,7 +92,8 @@ export default function PaymentFailureScreen({
         ...result,
         paymentRequestKey: key.current,
       });
-      await Linking.openURL(result.paymentUrl);
+      if (!isMockPaymentUrl(result.paymentUrl))
+        await Linking.openURL(result.paymentUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : '다시 결제하지 못했습니다.');
     } finally {

@@ -19,6 +19,8 @@ export default function PlaceSearchScreen({
   const input = useRef<React.ElementRef<typeof TextInput>>(null);
   const [query, setQuery] = useState(useExploreSession.getState().placeName);
   const [error, setError] = useState<string | null>(null);
+  // 상단 뒤로가기로 취소할 때도 키보드가 지도의 목록과 하단 메뉴를 덮지 않게 한다.
+  React.useEffect(() => navigation.addListener?.('beforeRemove', () => Keyboard.dismiss()), [navigation]);
   const search = () => {
     if (!query.trim()) {
       setError('검색할 카페·메뉴·지역을 입력해 주세요.');

@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
@@ -47,7 +48,8 @@ function sampleMenus(cafe: Cafe, option: Menu) {
 }
 
 // 지도 위 칩(흰 바탕·그림자). dark 는 메뉴 칩입니다.
-function MapChip({ label, accessibilityLabel, icon: Icon, chevron, dark, onPress, testID }: {
+function MapChip({ label, accessibilityLabel, icon: Icon, chevron, dark, onPress, testID, compact }: {
+  compact: boolean;
   label: string;
   accessibilityLabel: string;
   icon?: LucideIcon;
@@ -59,7 +61,7 @@ function MapChip({ label, accessibilityLabel, icon: Icon, chevron, dark, onPress
   const color = dark ? tokens.white : tokens.v2.label;
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel}
-      onPress={onPress} style={[styles.mapChip, dark && styles.mapChipDark]}>
+      onPress={onPress} style={[styles.mapChip, compact && styles.compactChip, dark && styles.mapChipDark]}>
       {Icon ? <Icon size={16} color={color} strokeWidth={2} /> : null}
       <Text numberOfLines={1} style={[fonts.p600, styles.mapChipText, { color }]}>{label}</Text>
       {chevron ? <ChevronDown size={16} color={color} strokeWidth={2} /> : null}
@@ -91,6 +93,8 @@ function FilterChip({ label, selected = false, tone = 'ink', icon: Icon, onPress
 
 export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const focused = useIsFocused();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 360 || fontScale > 1.1;
   const preferences = usePersonalStore(state => state.preferences);
   const onboarded = usePersonalStore(state => state.onboarded);
   const preferredMenu = mapMenuChoices(preferences.menus)[0] ?? MAP_MENUS[0];
@@ -115,6 +119,9 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const [listening, setListening] = useState(false);
   const [chooser, setChooser] = useState<'menu' | 'sort' | 'conditions' | null>(null);
   const [sheetExpanded, setSheetExpanded] = useState(true);
+  // 지도 자체의 크기는 유지하고, 안내 문구만 검색창과 목록 사이에 배치한다.
+  const [controlsBottom, setControlsBottom] = useState(0);
+  const [dockHeight, setDockHeight] = useState(0);
   const sheetDrag = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, { dx, dy }) =>
       Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx),
@@ -132,7 +139,10 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     temperature,
     sort,
   }, true);
-  const cafes = useMemo(() => response.data ?? [], [response.data]);
+  // 정상 응답이 빈 배열인 경우에만 0곳으로 안내한다. 실패한 조회의 이전 가격은 지도에도 남기지 않는다.
+  const pricesReady = !response.loading && !response.error && Array.isArray(response.data);
+  const changeConditions = response.errorStatus === 422;
+  const cafes = useMemo(() => pricesReady ? response.data ?? [] : [], [pricesReady, response.data]);
   const hasDriveThrough = cafes.some(cafe => cafe.tags?.some(tag => tag === 'DT' || tag === '드라이브스루'));
   const hasOpeningHours = cafes.some(cafe => cafe.tags?.some(tag => tag === 'OPEN' || tag === '영업 중'));
   useEffect(() => useExploreSession.getState().setCafes(cafes), [cafes]);
@@ -244,6 +254,11 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   };
   const sizeText = size ? sizeChoiceLabel(size) : '전체 사이즈';
   const comparisonBasis = [menu, temperatureLabel(temperature), sizeText].join(' · ');
+  const inlineHeading = !placeName && !compact;
+  const filterAction = response.loading ? '카페 찾는 중'
+    : changeConditions ? '조건 선택 닫기'
+    : response.error ? '가격 다시 불러오기'
+    : '카페 ' + visible.length + '곳 보기';
   const sortLabel = SORTS.find(item => item.value === sort)?.label ?? '가격순';
   const resetFilters = () => {
     setMenu(preferredMenu);
@@ -259,13 +274,16 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     <Screen navigation={navigation} tab="map" header={false} scroll={false} contentStyle={styles.canvas}>
       <View style={styles.map} testID="original-map-screen">
         <KakaoMapView
+          noticeInsets={{ top: controlsBottom, bottom: dockHeight }}
+          showListHint={sheetExpanded && rows.length > 0}
           initialCenter={center} focused={focused} markers={markers} selectedId={selectedId}
           onMarkerPress={id => toggleCafe(String(id))}
           onMapPress={() => { setSelectedId(null); setExpandedId(null); }}
           onCenterChange={onCenterChange} command={command} browseNearby
           onSearchResult={onSearchResult} onSearchError={setMessage} onPlacesError={setMessage}
         />
-        <View pointerEvents="box-none" style={styles.topControls}>
+        <View testID="map-top-controls" pointerEvents="box-none" style={styles.topControls}
+          onLayout={({ nativeEvent: { layout } }) => setControlsBottom(layout.y + layout.height)}>
           <View style={styles.searchBar}>
             <Pressable
               testID="map-search" accessibilityRole="button" accessibilityLabel="카페 메뉴 지역 검색"
@@ -297,15 +315,16 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
             )}
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-            <MapChip testID="menu-filter-AMERICANO" dark icon={CupSoda} chevron label={menu}
+            <MapChip compact={compact} testID="menu-filter-AMERICANO" dark icon={CupSoda} chevron label={menu}
               accessibilityLabel={'지도 메뉴 ' + menu} onPress={() => setChooser('menu')} />
-            <MapChip chevron label={size ? sizeChoiceLabel(size) : '사이즈'}
+            <MapChip compact={compact} chevron label={size ? sizeChoiceLabel(size) : '사이즈'}
               accessibilityLabel={'사이즈 ' + (size ? sizeChoiceLabel(size) : '선택')} onPress={() => setChooser('conditions')} />
-            <MapChip icon={SlidersHorizontal} label="조건" accessibilityLabel="조건" onPress={() => setChooser('conditions')} />
+            <MapChip compact={compact} icon={SlidersHorizontal} label="조건" accessibilityLabel="조건" onPress={() => setChooser('conditions')} />
           </ScrollView>
         </View>
 
-        <View pointerEvents="box-none" style={[styles.sheetDock, expandedId && styles.sheetDockExpanded]}>
+        <View testID="map-list-dock" pointerEvents="box-none" style={[styles.sheetDock, expandedId && styles.sheetDockExpanded]}
+          onLayout={event => setDockHeight(event.nativeEvent.layout.height)}>
           <View pointerEvents="box-none" style={styles.sheetControls}>
             {message && (
               <Pressable
@@ -342,11 +361,11 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
             </View>
             <View style={styles.sheetHeading}>
               <Pressable testID="map-compare" accessibilityRole="button" accessibilityLabel="주변 메뉴 가격 비교"
-                onPress={openCompare} style={[styles.headingMain, !placeName && styles.headingInline]}>
+                onPress={openCompare} style={[styles.headingMain, inlineHeading && styles.headingInline]}>
                 <Text numberOfLines={1} style={[fonts.p800, styles.sheetTitle]}>
-                  {placeName ? placeName + ' ' : ''}주변 카페 {visible.length}곳
+                  {placeName ? placeName + ' ' : ''}주변 카페{pricesReady ? ' ' + visible.length + '곳' : ''}
                 </Text>
-                <Text numberOfLines={1} style={[fonts.p400, styles.sheetSubtitle, !placeName && styles.inlineSubtitle]}>
+                <Text numberOfLines={1} style={[fonts.p400, styles.sheetSubtitle, inlineHeading && styles.inlineSubtitle]}>
                   {placeName && size ? comparisonBasis + ' 기준' : comparisonBasis}
                 </Text>
               </Pressable>
@@ -361,13 +380,18 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 {!placeName && summary && summary.count > 0 && (
                   <View style={styles.board}><StatsBoard summary={summary} variant="map" /></View>
                 )}
-                {(response.loading || response.error) && (
-                  <Pressable accessibilityRole="button" accessibilityLabel="매장 가격 새로고침" onPress={response.reload}>
-                    <Text style={[fonts.p400, styles.emptyText]}>
-                      {response.error ? '가격 정보를 불러오지 못했어요. 눌러서 다시 시도' : '매장 가격을 불러오고 있어요.'}
+                {response.error ? (
+                  <Pressable accessibilityRole="button"
+                    accessibilityLabel={changeConditions ? '지도 조회 조건 변경' : '매장 가격 새로고침'}
+                    onPress={changeConditions ? () => setChooser('conditions') : response.reload} style={styles.priceRetry}>
+                    <Text accessibilityLiveRegion="polite" style={[fonts.p400, styles.emptyText]}>
+                      {changeConditions ? '이 조건으로는 가격을 조회할 수 없어요.' : '매장 가격을 불러오지 못했어요.'}
                     </Text>
+                    <Text style={[fonts.p700, styles.retryText]}>{changeConditions ? '조건 변경' : '다시 불러오기'}</Text>
                   </Pressable>
-                )}
+                ) : response.loading ? (
+                  <Text accessibilityLiveRegion="polite" style={[fonts.p400, styles.emptyText]}>매장 가격을 불러오고 있어요.</Text>
+                ) : null}
                 <ScrollView style={styles.cafeList} contentContainerStyle={styles.cafeListContent}
                   nestedScrollEnabled keyboardShouldPersistTaps="handled">
                   {rows.map(({ cafe, option }, index) => {
@@ -419,7 +443,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                       </View>
                     );
                   })}
-                  {!rows.length && !response.loading && !response.error && (
+                  {!rows.length && pricesReady && (
                     <View style={styles.empty}>
                       <Text style={[fonts.p400, styles.emptyText]}>
                         {driveThrough || openOnly || priceLimit
@@ -475,9 +499,19 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 </View>
                 <View style={styles.conditionSection}>
                   <Text style={[fonts.p700, styles.sectionLabel]}>사이즈</Text>
-                  {sizes.length ? (
+                  {sizes.length > 0 && (
                     <ChoiceSegment items={sizeChoices(sizes)} value={size === null ? null : sizeChoiceValue(size)} onChange={setSize} />
-                  ) : <Text style={[fonts.p400, styles.sheetSubtitle]}>등록된 사이즈를 불러오고 있어요.</Text>}
+                  )}
+                  {sizeOptions.error ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeOptions.reload} style={styles.sizeRetry}>
+                      <Text style={[fonts.p400, styles.sheetSubtitle]}>사이즈 목록을 불러오지 못했어요.</Text>
+                      <Text style={[fonts.p700, styles.retryText]}>다시 불러오기</Text>
+                    </Pressable>
+                  ) : !sizes.length && (
+                    <Text style={[fonts.p400, styles.sheetSubtitle]}>
+                      {sizeOptions.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
+                    </Text>
+                  )}
                 </View>
                 <View style={styles.conditionSection}>
                   <View style={styles.choiceHeader}>
@@ -495,7 +529,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                   </View>
                 </View>
               </ScrollView>
-              <Button label={response.loading ? '카페 찾는 중' : '카페 ' + visible.length + '곳 보기'} onPress={closeChooser}
+              <Button label={filterAction} onPress={response.error && !changeConditions ? response.reload : closeChooser}
                 style={styles.inkButton} textStyle={styles.inkButtonText} />
             </>
           ) : (
@@ -546,6 +580,7 @@ const styles = StyleSheet.create({
     height: 38, paddingHorizontal: 15, borderRadius: 19, backgroundColor: tokens.white,
     flexDirection: 'row', alignItems: 'center', gap: 6, ...chipShadow,
   },
+  compactChip: { paddingHorizontal: 9, gap: 4 },
   mapChipDark: { backgroundColor: tokens.ink },
   mapChipText: { fontSize: 15, letterSpacing: -0.18 },
   sheetDock: { position: 'absolute', bottom: 0, left: 0, right: 0, maxHeight: '55%' },
@@ -594,6 +629,9 @@ const styles = StyleSheet.create({
   actionText: { fontSize: 16, letterSpacing: -0.32 },
   actionOutlineText: { color: tokens.ink },
   empty: { paddingVertical: 12, gap: 4, alignItems: 'center' },
+  priceRetry: { alignItems: 'center', paddingVertical: 8, gap: 4 },
+  sizeRetry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, minHeight: 40 },
+  retryText: { fontSize: 14, lineHeight: 21, color: tokens.green },
   emptyText: { fontSize: 13, lineHeight: 20, textAlign: 'center', color: tokens.v2.muted },
   scrim: { flex: 1, backgroundColor: tokens.explore.sheetScrim },
   choiceSheet: {

@@ -7,23 +7,15 @@ import {
 } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
 import { Images, Pencil, Ticket, X } from 'lucide-react-native';
-import { api, useResource } from '../../app/api';
+import { api } from '../../app/api';
 import { useSessionStore } from '../../store/sessionStore';
 import type { ReceiptDraft } from '../../app/domain';
 import { native } from '../../app/native';
 import { Screen, tokens } from '../../app/ui';
-import {
-  mockReceiptDraft,
-  mockVerifiedProgress,
-  useMockRewards,
-} from '../../api/mocks/rewards';
+import { mockReceiptDraft } from '../../api/mocks/rewards';
 import type { RootStackScreenProps } from '../../navigation/types';
-import {
-  RECEIPTS_PER_COUPON,
-  receiptCouponProgress,
-  type ReceiptRewardStatistics,
-} from '../purchase/purchaseMath';
-
+import { RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
+import { useReceiptStatistics } from './useReceiptStatistics';
 import { createManualDraft } from './receiptForm';
 import { clovaReceiptDraft } from './clovaReceipt';
 import { CameraBackdrop, ReceiptViewfinder } from './RewardVisuals';
@@ -35,20 +27,8 @@ export default function ReceiptScreen({
   navigation,
 }: RootStackScreenProps<'Receipt'>) {
   const preview = useRewardPreview();
-  const previewReceiptSaved = useMockRewards(
-    state => state.purchased.length > 0,
-  );
   const signedIn = useSessionStore(state => !!state.user);
-  const statistics = useResource<ReceiptRewardStatistics>(
-    '/api/users/me/statistics',
-    undefined,
-    signedIn && !preview,
-  );
-  const progress = preview
-    ? previewReceiptSaved ? 0 : mockVerifiedProgress
-    : signedIn && !statistics.error
-    ? receiptCouponProgress(statistics.data)
-    : undefined;
+  const { progress } = useReceiptStatistics({ enabled: signedIn, preview });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string>();

@@ -80,7 +80,7 @@ test.each([
   let tree!: Renderer.ReactTestRenderer;
   try {
     await act(() => { tree = Renderer.create(<ReceiptScreen {...props} />); });
-    expect(useResource).toHaveBeenCalledWith('/api/users/me/statistics', undefined, true);
+    expect(useResource).toHaveBeenCalledWith('/api/users/me/statistics', undefined, true, 0);
     const pill = tree.root.findAll(node => node.props.accessibilityLabel === label && node.props.onPress)[0];
     expect(pill).toBeDefined();
     expect(JSON.stringify(tree.toJSON())).not.toContain('영수증 한 장이면');
@@ -104,7 +104,7 @@ test.each([false, true])('비로그인 또는 통계 실패 시 이전 인증 �
     await act(() => {
       tree = Renderer.create(<ReceiptScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
     });
-    expect(useResource).toHaveBeenLastCalledWith('/api/users/me/statistics', undefined, signedIn);
+    expect(useResource).toHaveBeenLastCalledWith('/api/users/me/statistics', undefined, signedIn, 0);
     expect(JSON.stringify(tree.toJSON())).not.toContain('2/3');
     expect(JSON.stringify(tree.toJSON())).toContain('쿠폰함 보기');
   } finally {

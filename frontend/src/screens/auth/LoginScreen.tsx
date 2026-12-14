@@ -41,7 +41,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
             <Text style={s.priceTag}>최저</Text>
           </View>
           <BoardDigits value={1800} />
-          <View style={[s.row, s.between]}>
+          <View style={[s.row, s.between, s.boardFooter]}>
             <Text style={s.boardCaption}>컴포즈커피 · 260m</Text>
             <Text style={s.boardCaption}>
               평균 <Text style={s.boardNumber}>2,720</Text>원 · 최고 <Text style={s.boardNumber}>4,700</Text>원
@@ -78,7 +78,7 @@ export default function LoginScreen({ navigation, route }: RootStackScreenProps<
             </Pressable>
           )}
           <Text style={s.legal}>
-            시작하면 서비스 이용약관, 개인정보 처리방침, 위치기반서비스 이용약관에 동의하게 돼요
+            {'시작하면 서비스 이용약관, 개인정보 처리방침,\n위치기반서비스 이용약관에 동의하게 돼요'}
           </Text>
         </View>
       </View>
@@ -97,6 +97,7 @@ const s = StyleSheet.create({
   headline: { fontFamily: tokens.fontExtrabold, color: tokens.white, fontSize: 32, lineHeight: 41, letterSpacing: -0.96, marginTop: 28 },
   subtitle: { fontFamily: tokens.font, color: tokens.onDarkBody, fontSize: 15, lineHeight: 23, letterSpacing: -0.18, marginTop: space.compact },
   priceBoard: { marginTop: space.wide, backgroundColor: tokens.boardDark },
+  boardFooter: { flexWrap: 'wrap', rowGap: 0 },
   boardHead: { marginBottom: 2 },
   boardCaption: { fontFamily: tokens.font, color: tokens.onDarkMuted, fontSize: 13, lineHeight: 19, letterSpacing: -0.18, flexShrink: 1 },
   boardTitle: { fontFamily: tokens.fontSemibold },

@@ -59,6 +59,30 @@ beforeEach(() => {
   mockUseResource.mockReturnValue({ data: undefined, error: null });
 });
 
+test('직접 입력은 예시 영수증과 촬영 안내 대신 기기 저장 안내를 보여 준다', async () => {
+  const { tree, goBack } = await render(draft);
+  try {
+    const screen = JSON.stringify(tree.toJSON());
+    expect(screen).toContain('직접 입력');
+    expect(screen).toContain('기기에 개인 기록으로 저장');
+    expect(screen).not.toMatch(/4,900|다시 찍기|읽은 내용 확인|메가MGC커피/);
+    const cancel = tree.root.findAll(node => node.props.label === '취소' && node.props.onPress)[0];
+    await act(() => cancel.props.onPress());
+    expect(goBack).toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  } finally { await act(() => tree.unmount()); }
+});
+
+test('인식할 때 선택한 사진이 있으면 원본을 그대로 표시한다', async () => {
+  const { tree } = await render({ ...draft, scanned: true, imageUri: 'file:///receipt.jpg' });
+  try {
+    expect(control(tree, 'receipt-save')).toBeDefined();
+    const photo = tree.root.findAllByProps({ accessibilityLabel: '영수증 원본' })[0];
+    expect(photo.props.source.uri).toBe('file:///receipt.jpg');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('메가MGC커피');
+  } finally { await act(() => tree.unmount()); }
+});
+
 test('an OCR sample cannot be saved as a purchase', async () => {
   const { tree } = await render({ ...draft, sample: true });
   expect(control(tree, 'receipt-save')).toBeUndefined();
@@ -83,11 +107,38 @@ test('shows the matched menu and clears the match when the receipt store is edit
   }
 });
 
+test.each(['store', 'item'])('서버 저장 전에 100자를 넘긴 이름을 알려 주고 원문을 보존한다 (%s)', async field => {
+  useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const store = field === 'store';
+  const name = '가'.repeat(101);
+  const { tree } = await render({
+    ...draft,
+    scanned: true,
+    ...(store ? { storeName: name } : { items: [{ ...draft.items[0], menuName: name }] }),
+  });
+  try {
+    const save = () => control(tree, 'receipt-save');
+    expect(save().props.disabled).toBe(true);
+    expect(JSON.stringify(tree.toJSON())).toContain(store ? '매장명은 100자' : '1번째 메뉴명은 100자');
+    await act(async () => save().props.onPress());
+    expect(api.post).not.toHaveBeenCalled();
+    expect(native.randomHex).not.toHaveBeenCalled();
+    await act(() => control(tree, store ? 'receipt-edit-store' : 'receipt-edit-item-0').props.onPress());
+    const input = control(tree, store ? 'receipt-store-field' : 'receipt-menu-field');
+    expect(input.props.value).toBe(name);
+    await act(() => input.props.onChangeText(name.slice(0, 100)));
+    await act(() => control(tree, 'receipt-editor-done').props.onPress());
+    expect(save().props.disabled).toBe(false);
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('a rejected input unlocks editing and uses a new key for the corrected batch', async () => {
   useSessionStore.setState({ user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   (native.randomHex as jest.Mock).mockResolvedValueOnce('rejected-key').mockResolvedValueOnce('corrected-key');
   (api.post as jest.Mock).mockRejectedValue(new ApiError(400, '입력값 확인'));
-  const { tree } = await render({ ...draft, scanned: true, storeName: '가'.repeat(101) });
+  const { tree } = await render({ ...draft, scanned: true, storeName: '가'.repeat(100) });
   try {
     await act(async () => control(tree, 'receipt-save').props.onPress());
     expect(control(tree, 'receipt-edit-store').props.disabled).toBe(false);

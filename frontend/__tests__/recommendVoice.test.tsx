@@ -306,6 +306,25 @@ test('saved preferences preselect recommendation chips and later edits retain th
   expect(input().props.value).toBe('입력 중인 문장');
 });
 
+test('가격과 취향, 이동 시간과 드라이브스루를 끊어 읽을 수 있게 안내한다', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(
+      <RecommendationSummary input={{
+        budget: 5000, purposes: ['드라이브스루'], tastes: ['디카페인', '우유 들어간'],
+        travelMode: 'drive', travelMinutes: 17,
+      }} />,
+    );
+  });
+  trees.push(tree);
+  const read = (node: Renderer.ReactTestRendererJSON | string): string =>
+    typeof node === 'string' ? node : (node.children ?? []).map(read)
+      .join(node.type === 'Text' ? '' : ' ');
+  expect(read(tree.toJSON() as Renderer.ReactTestRendererJSON)).toContain(
+    '5천 원 이하 우유를 넣은 디카페인 메뉴가 있는 차로 17분 이내의 드라이브스루 카페',
+  );
+});
+
 test('pressing the selected travel time removes the limit from the recommendation', async () => {
   jest.mocked(native.requestLocation).mockResolvedValueOnce({ latitude: 37.5, longitude: 127 });
   const { tree, navigation } = await render();

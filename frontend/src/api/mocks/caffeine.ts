@@ -1,5 +1,6 @@
 import type { CaffeineDay, IntakeInput } from '../caffeine';
 import { create } from 'zustand';
+import { koreanLocalDateTime } from '../../screens/purchase/caffeineDraft';
 
 type MockIntakes = {
   items: CaffeineDay['items'];
@@ -42,11 +43,40 @@ export const useMockCaffeine = create<MockIntakes>(set => ({
 
 export const sampleCaffeineOrder = { orderId: 'sample-caffeine-order', menuName: '아이스 아메리카노', quantity: 2, cafeName: '카페 온도 OO점', perCupMg: 200 };
 export const latteSizes = [{ label: '레귤러', short: 'R', caffeineMg: 75 }, { label: '라지', short: 'L', caffeineMg: 120 }];
-export const sampleCaffeineItems = (date: string, removed = useMockCaffeine.getState().removed): CaffeineDay['items'] => [
-  { id: `sample-bottle-${date}`, source: 'manual' as const, menuName: '병커피', quantity: 1, consumedAt: `${date}T08:20:00+09:00`, totalCaffeineMg: 150 },
-  { id: `sample-latte-${date}`, source: 'naturalLanguage' as const, menuName: '카페라떼 R', quantity: 1, consumedAt: `${date}T09:10:00+09:00`, totalCaffeineMg: 75 },
-  { id: `sample-energy-${date}`, source: 'naturalLanguage' as const, menuName: '에너지드링크', quantity: 1, consumedAt: `${date}T12:30:00+09:00`, totalCaffeineMg: null },
-].filter(item => !removed.includes(item.id));
+
+// 월 달력, 날짜별 내역과 메뉴의 예상 섭취량이 같은 예시 기록을 사용한다.
+const previousAmounts = [
+  0, 420, 180, 210, 150, 260, 0, 0, 450, 200, 160, 230, 190, 0, 0, 380, 150,
+  210, 140, 240, 0, 90, 410, 175, 150, 200, 160, 0, 225,
+];
+
+export function sampleCaffeineItems(
+  date: string,
+  removed = useMockCaffeine.getState().removed,
+  today = koreanLocalDateTime().slice(0, 10),
+): CaffeineDay['items'] {
+  if (date > today) return [];
+  if (date < today) {
+    const index = Number(date.slice(8)) - 1;
+    const amount = previousAmounts[index];
+    const id = 'mock-calendar-' + date;
+    if (!amount || removed.includes(id)) return [];
+    return [{
+      id,
+      source: 'manual',
+      menuName: index % 2 ? '아이스 아메리카노 L' : '카페라떼 R',
+      consumedAt: date + 'T14:00:00+09:00',
+      quantity: amount > 260 ? 2 : 1,
+      totalCaffeineMg: amount,
+    }];
+  }
+  const items: CaffeineDay['items'] = [
+    { id: `sample-bottle-${date}`, source: 'manual', menuName: '병커피', quantity: 1, consumedAt: `${date}T08:20:00+09:00`, totalCaffeineMg: 150 },
+    { id: `sample-latte-${date}`, source: 'naturalLanguage', menuName: '카페라떼 R', quantity: 1, consumedAt: `${date}T09:10:00+09:00`, totalCaffeineMg: 75 },
+    { id: `sample-energy-${date}`, source: 'naturalLanguage', menuName: '에너지드링크', quantity: 1, consumedAt: `${date}T12:30:00+09:00`, totalCaffeineMg: null },
+  ];
+  return items.filter(item => !removed.includes(item.id));
+}
 
 export function previewCaffeineSample(input: string, date: string) {
   const items: IntakeInput[] = [];

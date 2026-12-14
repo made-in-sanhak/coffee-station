@@ -101,8 +101,9 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   const removedSamples = useMockCaffeine(state => state.removed);
   const orderId = route?.params?.orderId;
   const day = previewMode ? summarizeCaffeineSample(viewDate, [
-    ...sampleCaffeineItems(viewDate, removedSamples), ...mockItems.filter(item => item.consumedAt.startsWith(viewDate)),
-  ]) : daily.data;
+    ...sampleCaffeineItems(viewDate, removedSamples, date),
+    ...mockItems.filter(item => koreanLocalDateTime(Date.parse(item.consumedAt)).startsWith(viewDate)),
+  ]) : daily.error || daily.loading ? undefined : daily.data;
   const [entryMode, setEntryMode] = useState<'voice' | 'manual' | null>(null);
   const [recording, setRecording] = useState(false);
   const [message, setMessage] = useState('');
@@ -315,7 +316,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
       <EntryShell navigation={navigation} title="기록 확인" icon="back" onLeft={backToInput} leftDisabled={editingLocked}
         footer={(
           <View style={styles.confirmFooter}>
-            {!missingSize && (
+            {!missingSize && day && (
               <Board style={styles.projection}>
                 <View style={styles.grow}>
                   <Text style={styles.projectionLabel}>저장 후 {isToday ? '오늘' : monthDay(viewDate)} 합계</Text>

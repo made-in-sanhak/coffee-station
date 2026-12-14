@@ -133,7 +133,9 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
           <View style={styles.criteria}>
             <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{temperatureLabel(temperature)}</Text></View>
             <View style={styles.tag}><Text style={[fonts.p700, styles.tagText]}>{sizeChoiceLabel(size)}</Text></View>
-            <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
+            {(!result.error && !result.loading || items.length > 0 || unknown.length > 0) && (
+              <Text style={[fonts.p400, styles.meta]}>· 내 주변 {items.length + unknown.length}곳</Text>
+            )}
           </View>
         </View>
         <Pressable testID="compare-menu" accessibilityRole="button" accessibilityLabel="조건 변경"
@@ -172,8 +174,8 @@ export default function CompareScreen({ navigation, route }: RootStackScreenProp
             meta={[distanceLabel(cafe.distance), walkLabel(cafe.distance)].filter(Boolean).join(' · ')}
             accessibilityLabel={cafe.name + ' 가격 미등록 상세'} onPress={() => openCafe(cafe.id, false)} />
         ))}
-        {!items.length && !unknown.length && (
-          <Empty message={result.loading ? '메뉴 가격을 불러오는 중입니다.' : '아직 비교할 메뉴 가격이 없습니다.'} onRetry={result.reload} />
+        {!items.length && !unknown.length && !result.error && (
+          <Empty message={result.loading ? '메뉴 가격을 불러오는 중입니다.' : '아직 비교할 메뉴 가격이 없습니다.'} onRetry={result.loading ? undefined : result.reload} />
         )}
       </View>
       {result.error ? (

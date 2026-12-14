@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -73,17 +74,17 @@ function readPlace(value: unknown): KakaoPlace | null {
 type MapFailure = 'sdk-load' | 'sdk-timeout' | 'map-create' | 'network';
 
 const failureMessages: Record<MapFailure, string> = {
-  'sdk-load': '지도 서비스에 연결하지 못했습니다. 다시 시도해 주세요.',
-  'sdk-timeout':
-    '지도 응답 시간이 초과되었습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.',
-  'map-create': '지도를 표시하는 중 오류가 발생했습니다. 다시 시도해 주세요.',
-  network:
-    '지도 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.',
+  'sdk-load': '지도 서비스에 연결하지 못했습니다',
+  'sdk-timeout': '지도 응답 시간이 초과되었습니다',
+  'map-create': '지도를 표시하지 못했습니다',
+  network: '인터넷 연결을 확인해 주세요',
 };
 
 interface Props {
   initialCenter: Coordinate;
   focused?: boolean;
+  showListHint?: boolean;
+  noticeInsets?: { top: number; bottom: number };
   markers: MapMarker[];
   selectedId: number | string | null;
   onMarkerPress: (id: number | string) => void;
@@ -114,6 +115,8 @@ export default function KakaoMapView(props: Props) {
 function MapDocument({
   initialCenter,
   focused = true,
+  noticeInsets,
+  showListHint = false,
   markers,
   selectedId,
   onMarkerPress,
@@ -310,12 +313,14 @@ function MapDocument({
 
   if (!appKey || status === 'error') {
     return (
-      <View style={styles.fallback} accessibilityLiveRegion="polite">
-        <Text style={styles.fallbackTitle}>지도를 불러오지 못했습니다</Text>
-        <Text style={styles.fallbackText}>
-          {appKey
-            ? failureMessages[failure]
-            : '지도 서비스가 준비되지 않았습니다. 카페 이름으로 검색할 수 있습니다.'}
+      <ScrollView
+        testID="map-fallback"
+        style={[styles.fallbackViewport, noticeInsets]}
+        contentContainerStyle={styles.fallback}
+        accessibilityLiveRegion="polite"
+      >
+        <Text style={styles.fallbackTitle}>
+          {appKey ? failureMessages[failure] : '지도를 불러오지 못했습니다'}
         </Text>
         {appKey ? (
           <Pressable
@@ -327,8 +332,10 @@ function MapDocument({
           >
             <Text style={styles.retryLabel}>다시 시도</Text>
           </Pressable>
-        ) : null}
-      </View>
+        ) : (
+          showListHint && <Text style={styles.fallbackText}>아래 매장 목록을 확인해 주세요.</Text>
+        )}
+      </ScrollView>
     );
   }
 
@@ -376,7 +383,7 @@ function MapDocument({
       {status === 'loading' ? (
         <View
           testID="map-loading"
-          style={styles.loading}
+          style={[styles.loading, noticeInsets]}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
         >
@@ -394,14 +401,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     overflow: 'hidden',
   },
-  fallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
+  fallbackViewport: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     backgroundColor: colors.background,
   },
+  fallback: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 2,
+  },
   fallbackTitle: {
+    textAlign: 'center',
     fontSize: 16,
     fontWeight: '700',
     color: colors.text,
@@ -424,9 +440,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   retry: {
-    marginTop: 20,
     paddingHorizontal: 22,
-    paddingVertical: 12,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   retryLabel: { color: colors.primary, fontSize: 15, fontWeight: '600' },
   // 현재 위치(02): 파란 점에 흰 테두리 3

@@ -43,7 +43,7 @@ import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
-import { useSessionStore } from '../../store/sessionStore';
+import { useLogout } from '../../hooks/useLogout';
 import { rewardStyles as s } from '../receipt/RewardStyles';
 import {
   averagePerCup,
@@ -80,7 +80,13 @@ export default function CalendarScreen({
 }: RootStackScreenProps<'Calendar'>) {
   const today = useKoreanDate(true);
   const initialDate = route?.params?.purchaseDate ?? today;
-  const user = useSessionStore(state => state.user);
+  const {
+    user,
+    hasKakaoSession,
+    busy: logoutBusy,
+    message: logoutMessage,
+    logout,
+  } = useLogout();
   const preview = useRewardPreview();
   const [tab, setTab] = useState<'purchase' | 'caffeine'>(route?.params?.tab ?? 'purchase');
   const mockPurchased = useMockRewards(state => state.purchased);
@@ -822,10 +828,28 @@ export default function CalendarScreen({
             )}
             <Button
               label="나의 커피 취향 수정"
-              variant="quiet"
+              variant="outline"
               onPress={() => navigation.navigate('Preferences')}
             />
           </>
+        )}
+        {logoutMessage ? (
+          <Text accessibilityRole="alert" style={s.error}>{logoutMessage}</Text>
+        ) : null}
+        {user || hasKakaoSession ? (
+          <Button
+            label={user ? `${user.nickname} · 로그아웃` : '미리보기 종료'}
+            variant="outline"
+            disabled={logoutBusy}
+            onPress={logout}
+          />
+        ) : (
+          <Button
+            label="카카오 계정으로 로그인"
+            variant="outline"
+            disabled={logoutBusy}
+            onPress={() => navigation.navigate('Login', undefined, { pop: true })}
+          />
         )}
       </View>
     </Screen>

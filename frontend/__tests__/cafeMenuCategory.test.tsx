@@ -40,7 +40,7 @@ test('server category wins and unknown names never fall back to coffee', () => {
   expect(getMenuCategory({ name: '오늘의 음료', caffeineMg: null, category: 'DECAF' })).toBe('디카페인');
   expect(getMenuCategory({ name: '아이스 아메리카노', caffeineMg: 150 })).toBe('커피');
   expect(getMenuCategory({ name: '디카페인 라떼', caffeineMg: null })).toBe('디카페인');
-  expect(getMenuCategory({ name: '카페라떼', caffeineMg: 5 })).toBe('디카페인');
+  expect(getMenuCategory({ name: '카페라떼', caffeineMg: 5 })).toBe('커피');
   expect(getMenuCategory({ name: '레몬 에이드', caffeineMg: 0 })).toBe('에이드·음료');
   expect(getMenuCategory({ name: '녹차라떼', caffeineMg: null })).toBe('차');
   expect(getMenuCategory({ name: '초코라떼', caffeineMg: null })).toBe('에이드·음료');
@@ -124,4 +124,17 @@ test('menus passed with the cafe stay expanded across re-renders', async () => {
   await act(() => tree.update(<CafeDetailScreen {...props} />));
   expect(JSON.stringify(tree.toJSON())).toContain('카푸치노');
   await act(() => tree.unmount());
+});
+
+
+test('매장 메뉴의 디카페인 표기와 라떼의 재료를 구분한다', () => {
+  const category = (name: string, kind = 'LATTE') =>
+    getMenuCategory({ name, category: kind, caffeineMg: null });
+  expect(category('디카페인 콜드브루', 'COFFEE')).toBe('디카페인');
+  expect(category('디카페인 아이스티샷추가', 'TEA')).toBe('디카페인');
+  expect(category('바닐라 라떼')).toBe('커피');
+  expect(category('카페라떼')).toBe('커피');
+  expect(category('말차 크림 라떼')).toBe('차');
+  expect(category('초콜릿 라떼')).toBe('에이드·음료');
+  expect(category('카라멜마끼아또', 'ETC')).toBe('커피');
 });

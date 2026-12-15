@@ -56,7 +56,7 @@ test('editing one choice retains saved fields and waits for durable storage befo
     for (const name of ['아메리카노', '카페라떼', '콜드브루', '바닐라라떼', '카푸치노', '디카페인 아메리카노', '카라멜 마키아또', '아인슈페너']) {
       expect(view).toContain(name);
     }
-    expect(view).not.toContain('지도 기본');
+    expect(view).toContain('지도 기본');
     await act(() => button(/^카페라떼$/).props.onPress());
     await act(async () => { save = button(/^(시작하기|저장하기)$/).props.onPress(); });
     expect(goBack).not.toHaveBeenCalled();

@@ -243,7 +243,10 @@ test('지도와 비교 조건에서 지원되는 항목만 선택할 수 있고 
     expect(byLabel(tree, '핫')).toBeUndefined();
     expect(byLabel(tree, '아이스')).toBeUndefined();
     await act(() => byLabel(tree, '조건').props.onPress());
-    for (const label of ['바닐라라떼', '콜드브루', '영업 중', '드라이브스루']) {
+    await act(() => byLabel(tree, '바닐라라떼').props.onPress());
+    expect(mockResourceQuery).toHaveBeenCalledWith('/api/cafes',
+      { ...DEFAULT_MAP_CENTER, radius: 1000 }, true);
+    for (const label of ['영업 중', '드라이브스루']) {
       const option = tree.root.findAll(node => node.props.accessibilityLabel === label && node.props.accessibilityRole === 'button')[0];
       expect(option.props.accessibilityState.disabled).toBe(true);
       expect(option.props.onPress).toBeUndefined();
@@ -260,8 +263,8 @@ test('지도와 비교 조건에서 지원되는 항목만 선택할 수 있고 
 });
 
 test.each([
-  [['바닐라라떼', '카페라떼'], '카페라떼'],
-  [['콜드브루'], '아메리카노'],
+  [['알 수 없는 메뉴', '카페라떼'], '카페라떼'],
+  [['예전 메뉴'], '아메리카노'],
   [['아이스 아메리카노'], '아메리카노'],
 ] as const)('구버전 취향 %j으로도 요청을 생략하지 않고 지원 메뉴와 온도로 조회한다', async (menus, expected) => {
   usePersonalStore.setState({
@@ -276,13 +279,73 @@ test.each([
       expect.objectContaining({ menu: expected, temperature: 'HOT' }), true);
     await act(() => byId(tree, 'menu-filter-AMERICANO').props.onPress());
     const ui = JSON.stringify(tree.toJSON());
-    expect(ui).not.toMatch(/준비 중|콜드브루|바닐라라떼|JavaScript 키/);
+    expect(ui).not.toMatch(/준비 중|JavaScript 키/);
     expect(byLabel(tree, '지도 설정')).toBeUndefined();
     expect(ui).toContain('카페라떼');
     expect(usePersonalStore.getState().preferences.menus).toEqual(menus);
   } finally {
     await act(() => tree.unmount());
   }
+});
+
+test('선호 메뉴를 먼저 표시하고 상단에서 바꿀 때 같은 온도의 판매 옵션만 지도에 남긴다', async () => {
+  const menus = ['바닐라라떼', '콜드브루', '디카페인 아메리카노'];
+  usePersonalStore.setState({ preferences: { ...DEFAULT_PREFERENCES, menus, temperatures: ['ICE'] } });
+  const offers = [
+    ['바닐라 라떼', 'ICE', true], ['콜드브루', 'HOT', true], ['콜드 브루', 'ICE', true],
+    ['콜드브루', 'ICE', false], ['아메리카노', 'ICE', true], ['디카페인 아메리카노', 'ICE', true],
+    ['바닐라빈라떼', 'ICE', true], ['콜드브루 라떼', 'ICE', true],
+  ];
+  mockResources['/api/cafes'] = offers.map(([name, temperature, available], i) => ({
+    id: String(i), name: '매장 ' + i, latitude: 37.61, longitude: 126.83, tags: [], distance: 50,
+    menus: [{ id: String(i), name, size: 'Regular', temperature, available, price: 2000 + i * 100 }],
+  }));
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    const ids = () => useExploreSession.getState().cafes.map(cafe => cafe.id);
+    expect(byLabel(tree, '지도 메뉴 바닐라라떼')).toBeDefined();
+    expect(ids()).toEqual(['0']);
+    await act(() => byLabel(tree, '선호 메뉴 콜드브루').props.onPress());
+    expect(ids()).toEqual(['2']);
+    await act(() => byLabel(tree, '선호 메뉴 디카페인 아메리카노').props.onPress());
+    expect(ids()).toEqual(['5']);
+    expect(mockResourceQuery.mock.calls.some(([path, q, enabled]) =>
+      path === '/api/cafes' && enabled && menus.includes(q?.menu))).toBe(false);
+  } finally { await act(() => tree.unmount()); }
+});
+
+test('지도 옵션에서 추가 메뉴 지원을 알리면 매장 전체 목록을 받지 않고 해당 메뉴 가격과 DT를 쓴다', async () => {
+  usePersonalStore.setState({ preferences: { ...DEFAULT_PREFERENCES, menus: ['바닐라라떼'], temperatures: ['ICE'] } });
+  mockResources['/api/cafes/options'] = { sizes: ['Regular'], menus: ['바닐라라떼'] };
+  mockResources['/api/cafes'] = [{ ...cachedCafe, tags: ['DT'], menus: [{ ...cachedCafe.menus[0], name: '바닐라라떼' }] }];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    await act(() => byLabel(tree, '조건').props.onPress());
+    await act(() => byLabel(tree, '드라이브스루').props.onPress());
+    expect(byLabel(tree, '카페 1곳 보기')).toBeDefined();
+    expect(mockResourceQuery).toHaveBeenCalledWith('/api/cafes',
+      expect.objectContaining({ menu: '바닐라라떼', temperature: 'ICE' }), true);
+    expect(mockResourceQuery).not.toHaveBeenCalledWith('/api/cafes', { ...DEFAULT_MAP_CENTER, radius: 1000 }, true);
+  } finally { await act(() => tree.unmount()); }
+});
+
+test('드라이브스루는 매장 목록에 등록된 곳만 걸러 내고 해제하면 처음 가격 조회로 복귀한다', async () => {
+  mockResources['/api/cafes'] = [
+    { ...cachedCafe, tags: ['DT'] },
+    { ...cachedCafe, id: '20', name: '시설 미확인 카페', tags: [] },
+  ];
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />); });
+  try {
+    await act(() => byLabel(tree, '조건').props.onPress());
+    expect(byLabel(tree, '카페 2곳 보기')).toBeDefined();
+    await act(() => byLabel(tree, '드라이브스루').props.onPress());
+    expect(byLabel(tree, '카페 1곳 보기')).toBeDefined();
+    await act(() => byLabel(tree, '드라이브스루').props.onPress());
+    expect(byLabel(tree, '카페 2곳 보기')).toBeDefined();
+  } finally { await act(() => tree.unmount()); }
 });
 
 test('지도 위치 버튼에서 권한이 거절되면 위치 권한 안내를 연다', async () => {
@@ -736,6 +799,19 @@ test('comparison computes its average from returned prices instead of the design
   expect(JSON.stringify(tree!.toJSON())).toContain('3,500');
   expect(JSON.stringify(tree!.toJSON())).not.toContain('2,871원');
   await act(() => tree!.unmount());
+});
+
+test('카라멜 마키아또는 기존 취향 표기와 매장의 두 표기를 같은 조건으로 비교한다', async () => {
+  const option = { menu: '카라멜 마끼아또', size: 'Large', temperature: 'ICE' };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<CompareScreen {...props<React.ComponentProps<typeof CompareScreen>>(navigation(), option)} />);
+  });
+  try {
+    const requests = mockResourceQuery.mock.calls.filter(([path, , enabled]) => path === '/api/menus/compare' && enabled);
+    expect(new Set(requests.map(([, q]) => q.menu))).toEqual(new Set(['카라멜 마키아또', '카라멜 마끼아또']));
+    expect(requests.every(([, q]) => q.temperature === 'ICE')).toBe(true);
+  } finally { await act(() => tree.unmount()); }
 });
 
 test('가격 비교에서 매장을 열면 선택한 메뉴 옵션과 반경의 평균을 상세에도 표시한다', async () => {
@@ -1264,7 +1340,9 @@ test('가격·거리 정렬은 서버 조회 조건을 유지하고 지도를 �
   const document = tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
   const send = (data: unknown) => document.props.onMessage({ nativeEvent: { data: JSON.stringify(data) } });
   const content = () => tree.root.findAllByType(Text).map(node => node.props.children).flat().join('');
-  const queries = () => mockResourceQuery.mock.calls.filter(([path]) => path === '/api/cafes').map(([, q]) => JSON.stringify(q));
+  const queries = () => mockResourceQuery.mock.calls
+    .filter(([path, , enabled]) => path === '/api/cafes' && enabled !== false)
+    .map(([, q]) => JSON.stringify(q));
   try {
     await act(() => send({ type: 'ready' }));
     expect(content().indexOf('시연 커피점')).toBeLessThan(content().indexOf('다음 카페'));

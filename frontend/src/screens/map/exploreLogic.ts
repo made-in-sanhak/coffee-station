@@ -14,10 +14,11 @@ export interface CafeFilters {
   sort: CafeSort;
 }
 
-const canonicalMenu = (value: string) =>
+export const canonicalMenu = (value: string) =>
   value
-    .replace(/^(아이스|ICE)\s*/i, '')
+    .trim().replace(/^(아이스|ICE)\s*/i, '')
     .replace(/\s/g, '')
+    .replace(/^카라멜마끼아또$/, '카라멜마키아또')
     .toLowerCase();
 export function mergeCafeSources(
   sdkCafes: Cafe[],
@@ -134,9 +135,12 @@ export const walkLabel = (distance?: number) =>
     ? ''
     : `도보 ${Math.max(1, Math.ceil(distance / 70))}분`;
 
-// /api/cafes/options는 사이즈만 반환한다. 개인 취향과 가격 비교의 메뉴는
-// 그대로 두고 지도 가격 요청에서만 /api/cafes가 지원하는 메뉴로 제한한다.
-export const MAP_MENUS = ['아메리카노', '카페라떼'] as const;
+// 취향 화면에서 저장하던 옛 표기(아이스 접두사, 마끼아또)도 같은 선택지로 복원한다.
+export const MAP_MENUS = [
+  '아메리카노', '카페라떼', '바닐라라떼', '콜드브루', '카푸치노',
+  '디카페인 아메리카노', '카라멜 마키아또', '아인슈페너',
+] as const;
+export const MENU_CHOICES = ['아이스 아메리카노', ...MAP_MENUS.slice(1)];
 
 export function mapMenuChoices(saved: readonly string[]) {
   const matches = saved.map(value =>
@@ -145,16 +149,17 @@ export function mapMenuChoices(saved: readonly string[]) {
   return [...new Set(matches.filter(value => value !== undefined))];
 }
 
-export const MENU_CHOICES = [
-  '아이스 아메리카노',
-  '카페라떼',
-  '바닐라라떼',
-  '콜드브루',
-  '카푸치노',
-  '디카페인 아메리카노',
-  '카라멜 마키아또',
-  '아인슈페너',
-];
+// 매장 목록은 판매 종료 옵션과 다른 메뉴까지 포함한다. 지도와 비교 화면에 선택한 가격만 넘긴다.
+export function directoryPrices(cafes: Cafe[], menu: string, temperature: string): Cafe[] {
+  const name = canonicalMenu(menu);
+  return cafes.flatMap(cafe => {
+    const menus = (cafe.menus ?? []).filter(item =>
+      item.available !== false && item.temperature === temperature &&
+      canonicalMenu(item.name) === name && Number.isFinite(item.price) && item.price >= 0);
+    if (!menus.length) return [];
+    return [{ ...cafe, menus, minPrice: Math.min(...menus.map(item => item.price)) }];
+  });
+}
 
 export const temperatureLabel = (value: string) =>
   value === 'ICE' ? '아이스' : value === 'HOT' ? '핫' : value;

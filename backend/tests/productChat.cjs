@@ -224,3 +224,17 @@ test('인식한 서술어의 활용 어미는 미지원 조건으로 보지 않�
   }
 });
 
+test('인식한 특징의 서술어 전체(잘 되나요·했으면)를 처리하고, 다른 조건은 계속 되묻는다',async()=>{
+  for (const [message,features] of [['와이파이가 잘 되나요?',['WIFI']],['조용했으면 좋겠어요',['QUIET']],
+    ['와이파이 잘 터지나요?',['WIFI']],['주차가 됐으면 해요',['PARKING']],['콘센트 많았으면 해요',['OUTLET']]]) {
+    const proposal=await prepareProductChat('1',message);
+    assert.equal(proposal.status,'AWAITING_CONFIRMATION',message);
+    assert.deepEqual(proposal.conditions.features,features,message);
+    assert.deepEqual(proposal.unresolved,[],message);
+  }
+  for (const message of ['와이파이가 잘 되는 창가 자리','창가 자리가 있으면 좋겠어요 조용한 곳','고기 맛있는 조용한 곳']) {
+    const proposal=await prepareProductChat('1',message);
+    assert.equal(proposal.status,'NEEDS_CLARIFICATION',message);
+    assert.throws(()=>confirmProductChat('1',proposal.proposalId),e=>e.status===409);
+  }
+});

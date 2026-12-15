@@ -93,3 +93,13 @@ test('쉼표·가운데점으로 나열한 특징도 서술어를 함께 쓰고,
   assert.deepEqual(judge('와이파이 빠르고, 주차는 안 돼요.'), { WIFI: 1, PARKING: -1 });
   assert.deepEqual(judge('콘센트 있어요, 와이파이는 없어요.'), { OUTLET: 1, WIFI: -1 });
 });
+
+test('주차장을 꾸미는 넓이 표현은 매장 넓이가 아니라 주차로 판정한다', () => {
+  assert.deepEqual(judge('주차장이 넓어요'), { PARKING: 1 });
+  assert.deepEqual(judge('주차 자리가 많아요'), { PARKING: 1 });
+  assert.deepEqual(judge('주차장이 좁아요'), { PARKING: -1 });
+  assert.deepEqual(judge('매장은 좁지만 주차장이 넓어요'), { SPACIOUS: -1, PARKING: 1 });
+  assert.deepEqual(judge('주차장도 꽤 넓고 매장도 넓어요'), { PARKING: 1, SPACIOUS: 1 });
+  assert.deepEqual(judge('매장이 넓고 주차도 가능해요'), { SPACIOUS: 1, PARKING: 1 });
+  assert.deepEqual(extractFeatures('주차장 넓은 곳').features, ['PARKING']);
+});

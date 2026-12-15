@@ -8,7 +8,7 @@ import {MysqlQuotaStore} from './mysqlQuota';
 import {createOwnedProposalSigner} from './ownedProposals';
 import {productConditions, type ProductConditions} from './productContract';
 import {createQuota} from './quota';
-import {extractFeatures, FEATURE_DEFINITIONS, FEATURES, requestMentions, type Feature} from './reviewFeatures';
+import {AFFIRMATION, extractFeatures, FEATURE_DEFINITIONS, FEATURES, requestMentions, type Feature} from './reviewFeatures';
 
 type Extraction = {conditions: ProductConditions; evidence: Record<string,string>; unresolved: string[]};
 export type Extractor = (message: string) => Promise<unknown>;
@@ -46,6 +46,8 @@ const MOCK_ENDINGS = [
   '나요', '네요', '니', '니까', '죠', '지', '지요', '습니다', '습니까', '으면', '면', '는지', '은지', '었', '았', '던', '는데', '은데', '데',
   '고', '며', '으며', '게', '기', '다', '대요', '답니다', '다고', '었으면', '았으면', '으니', '었어요', '았어요', '어야', '아야',
 ];
+// 조건을 담지 않는 서술어 어간. 특징 사전의 긍정 서술어(잘·좋·터지 …)도 포함합니다.
+const MOCK_STEMS = [...AFFIRMATION, '되', '돼', '됐', '하', '해', '했', '있었', '좋겠', '였', '이었'];
 const MOCK_PARTICLES = ['으로', '에서', '이랑', '을', '를', '이', '가', '은', '는', '도', '만', '에', '로', '와', '과', '랑', '요', '의'];
 // 금액은 숫자부터(또는 단어 경계의 '만'·'천'부터) 끝까지 한 덩어리로 읽어, '1.5만'을 '5만'으로 잘라 읽지 않습니다.
 const MOCK_BUDGET = /(?:\d|(?<![가-힣])[만천])[\d.,만천\s]*?\s*원?\s*(이하|미만|까지|안쪽|이내)/;
@@ -136,15 +138,19 @@ export const mockProductExtractor: Extractor = async message => {
     }
   }
   // 띄어 쓰지 않은 '한곳', '은카페'도 일반 표현과 조사로만 나뉘면 일반 표현으로 봅니다.
+  // 서술어 어간('되나요'의 '되', '했으면'의 '했', '잘 터지나요'의 '터지') 뒤의 활용 어미도 일반 표현으로 봅니다.
+  // 어미는 어간이나 인식한 말 바로 뒤에서만 받아, '고기'처럼 어미 글자로만 된 낱말이 통과하지 않게 합니다.
   const generic = ({token, afterUsed}: {token: string; afterUsed: boolean}) => {
-    const ok = [true, ...new Array<boolean>(token.length).fill(false)];
+    const free = [true, ...new Array<boolean>(token.length).fill(false)];
+    const predicate = [afterUsed, ...new Array<boolean>(token.length).fill(false)];
     for (let end = 1; end <= token.length; end++)
-      for (let start = 0; start < end && !ok[end]; start++) {
-        const piece = token.slice(start, end);
-        ok[end] = ok[start] && (MOCK_GENERIC.has(piece) || MOCK_PARTICLES.includes(piece)
-          || (afterUsed && start === 0 && MOCK_ENDINGS.includes(piece)));
+      for (let start = 0; start < end; start++) {
+        const piece = token.slice(start, end), any = free[start] || predicate[start];
+        if (any && (MOCK_GENERIC.has(piece) || MOCK_PARTICLES.includes(piece))) free[end] = true;
+        if (any && MOCK_STEMS.includes(piece)) predicate[end] = true;
+        if (predicate[start] && MOCK_ENDINGS.includes(piece)) predicate[end] = true;
       }
-    return ok[token.length];
+    return free[token.length] || predicate[token.length];
   };
   const unknown = [...new Set(tokens.filter(t => !generic(t) && !(t.attached && unresolved.length)).map(t => t.token))];
   if (unknown.length)

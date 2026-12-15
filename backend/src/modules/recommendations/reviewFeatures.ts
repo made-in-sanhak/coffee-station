@@ -63,9 +63,9 @@ export const FEATURE_DEFINITIONS: Record<Feature, FeatureDefinition> = {
 // 특징 표현 뒤 서술부에 오면 그 특징을 부정하는 말.
 const NEGATION = ['없', '않', '안되', '안돼', '안됨', '안잡', '안터', '안보', '못', '부족', '모자라', '별로', '어렵', '어려',
   '불편', '힘들', '힘드', '불가', '느리', '느려', '느림', '끊기', '끊겨', '끊김', '금지', '고장', '망가', '막아', '막혀',
-  '제한', '아니'];
+  '제한', '아니', '좁', '협소'];
 // 명사 표현 뒤 서술부에 오면 그 특징이 있다고 보는 말.
-const AFFIRMATION = ['있', '많', '좋', '가능', '편하', '편해', '편리', '넉넉', '충분', '빠르', '빨라', '빠름', '잘', '괜찮',
+export const AFFIRMATION = ['있', '많', '좋', '가능', '편하', '편해', '편리', '넉넉', '충분', '빠르', '빨라', '빠름', '잘', '괜찮',
   '최고', '짱', '쾌적', '딱', '되', '돼', '됨', '터지', '터져', '무료', '완비', '구비', '곳곳', '넓'];
 // 상태 표현의 서술부는 연결어미에서 끝납니다("조용해서 / 사람도 없어요").
 const STATE_PREDICATE_END = ['서', '니까', '며', '고', '는데', '지만'];
@@ -155,9 +155,17 @@ function judge(item: Occurrence, scope: string, before: string, mode: Mode): { p
   return { polarity: negation || lead ? (-base as Polarity) : base, cueEnd: negation?.end ?? 0, lead };
 }
 
+// "주차장이 (꽤) 넓어요", "주차 자리가 많아요"처럼 주차를 꾸미는 넓이 표현은 매장 넓이가 아니라 주차의 서술어입니다.
+const PARKING_SUBJECT = /^(?:장|공간|자리|장소)?(?:이|가|은|는|도)?(?:꽤|정말|진짜|되게|아주|매우|엄청|너무|좀|넘)?$/;
+
 function mentionsIn(clause: string, offset: number, mode: Mode): Mention[] {
   const { value, index } = compact(clause);
-  const found = occurrences(value);
+  const all = occurrences(value);
+  const found = all.filter(item => {
+    if (item.feature !== 'SPACIOUS') return true;
+    const previous = all.filter(other => other.end <= item.at).pop();
+    return !(previous?.feature === 'PARKING' && previous.kind === 'noun' && PARKING_SUBJECT.test(value.slice(previous.end, item.at)));
+  });
   const nextOf = (i: number) => found.findIndex((other, k) => k > i && other.at >= found[i].end);
   const mentions: Mention[] = [];
   found.forEach((item, i) => {

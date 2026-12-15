@@ -84,3 +84,12 @@ test('요청의 특징 근거는 긍정·부정을 정한 서술어까지 포함
   // 원하지 않는다고 말한 특징은 뽑지 않는다.
   assert.deepEqual(extractFeatures('콘센트는 필요 없고 조용한 곳 추천해줘'), { features: ['QUIET'], evidence: '조용' });
 });
+
+test('쉼표·가운데점으로 나열한 특징도 서술어를 함께 쓰고, 다른 절의 쉼표는 그대로 나눈다', () => {
+  assert.deepEqual(judge('콘센트, 와이파이가 있어요.'), { OUTLET: 1, WIFI: 1 });
+  assert.deepEqual(judge('콘센트·와이파이가 있어요.'), { OUTLET: 1, WIFI: 1 });
+  assert.deepEqual(judge('콘센트, 와이파이가 없어요.'), { OUTLET: -1, WIFI: -1 });
+  assert.deepEqual(judge('콘센트·와이파이가 없어요.'), { OUTLET: -1, WIFI: -1 });
+  assert.deepEqual(judge('와이파이 빠르고, 주차는 안 돼요.'), { WIFI: 1, PARKING: -1 });
+  assert.deepEqual(judge('콘센트 있어요, 와이파이는 없어요.'), { OUTLET: 1, WIFI: -1 });
+});

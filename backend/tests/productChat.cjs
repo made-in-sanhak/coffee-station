@@ -206,3 +206,21 @@ test('특징 근거는 원문의 해당 절 문맥으로 다시 판정한다',as
   assert.equal(bare.status,'NEEDS_CLARIFICATION');
   assert.throws(()=>confirmProductChat('1',bare.proposalId),e=>e.status===409);
 });
+
+test('인식한 서술어의 활용 어미는 미지원 조건으로 보지 않고, 실제로 남은 조건만 되묻는다',async()=>{
+  const wifi=await prepareProductChat('1','와이파이가 있어요?');
+  assert.equal(wifi.status,'AWAITING_CONFIRMATION');
+  assert.deepEqual(wifi.conditions.features,['WIFI']);
+  const three=await prepareProductChat('1','콘센트와 와이파이가 있어서 조용한 곳 추천해줘');
+  assert.equal(three.status,'AWAITING_CONFIRMATION');
+  assert.deepEqual(three.conditions.features,['OUTLET','QUIET','WIFI']);
+  assert.deepEqual(three.unresolved,[]);
+  for (const message of ['주차 되나요?','조용한 곳 있을까요?','노트북 하기 좋아요?','콘센트, 와이파이 있는 카페','시끄럽지 않았으면 좋겠어요'])
+    assert.equal((await prepareProductChat('1',message)).status,'AWAITING_CONFIRMATION',message);
+  for (const message of ['창가 자리 있는 조용한 카페','콘센트 있는 창가 자리 있어요?']) {
+    const proposal=await prepareProductChat('1',message);
+    assert.equal(proposal.status,'NEEDS_CLARIFICATION',message);
+    assert.ok(proposal.unresolved.some(x=>x.includes('창가')),message);
+  }
+});
+

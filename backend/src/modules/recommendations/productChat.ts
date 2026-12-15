@@ -38,8 +38,14 @@ const MOCK_GENERIC = new Set([
   '있을까', '있을까요', '있나요', '좀', '수', '하기', '좋은', '좋고', '되는', '되고', '원해', '원해요', '원하는', '싶어', '싶어요',
   '마실', '마시고', '줘', '주세요', '해줘', '어디', '혹시', '그리고', '및', '중에', '거', '것', '걸', '한', '하고', '하는', '할',
   '해서', '하면', '인', '이고', '고', '은', '는', '이', '가', '을', '를', '에', '도', '만', '의', '과', '와', '랑', '이랑', '요',
-  '정도', '분위기', '들어간', '들어가는', '포함', '포함된', '되는곳', '곳이요',
+  '정도', '분위기', '들어간', '들어가는', '포함', '포함된', '되는곳', '곳이요', '좋겠어요', '좋겠어', '좋겠다', '좋겠는데', '좋겠습니다',
 ]);
+// 인식한 서술어(있·좋·되·않 …) 바로 뒤에 붙는 활용 어미.
+const MOCK_ENDINGS = [
+  '어요', '아요', '여요', '에요', '예요', '어서', '아서', '여서', '어', '아', '여', '요', '은', '는', '을', '을까', '을까요', '을까요?',
+  '나요', '네요', '니', '니까', '죠', '지', '지요', '습니다', '습니까', '으면', '면', '는지', '은지', '었', '았', '던', '는데', '은데', '데',
+  '고', '며', '으며', '게', '기', '다', '대요', '답니다', '다고', '었으면', '았으면', '으니', '었어요', '았어요', '어야', '아야',
+];
 const MOCK_PARTICLES = ['으로', '에서', '이랑', '을', '를', '이', '가', '은', '는', '도', '만', '에', '로', '와', '과', '랑', '요', '의'];
 // 금액은 숫자부터(또는 단어 경계의 '만'·'천'부터) 끝까지 한 덩어리로 읽어, '1.5만'을 '5만'으로 잘라 읽지 않습니다.
 const MOCK_BUDGET = /(?:\d|(?<![가-힣])[만천])[\d.,만천\s]*?\s*원?\s*(이하|미만|까지|안쪽|이내)/;
@@ -116,27 +122,31 @@ export const mockProductExtractor: Extractor = async message => {
     if (compactMessage.includes(term)) { unresolved.push(`'${term}' 조건은 아직 지원하지 않아요.`); useAll(term); }
 
   // 인식한 구간을 지운 나머지에 조건처럼 보이는 말이 남으면 되묻습니다(예: '창가 자리').
-  // 이미 되물을 이유가 있으면, 인식한 말에 붙은 활용 조각('없어도'의 '어도')은 따로 알리지 않습니다.
-  const tokens: Array<{token: string; attached: boolean}> = [];
+  // 인식한 서술어 바로 뒤에 붙은 활용 어미('있어요'의 '어요', '있어서'의 '어서')는 그 서술어의 일부로 봅니다.
+  // 이미 되물을 이유가 있으면, 인식한 말에 붙은 나머지 조각('없어도'의 '어도')도 따로 알리지 않습니다.
+  const tokens: Array<{token: string; afterUsed: boolean; attached: boolean}> = [];
   for (const match of message.matchAll(/[^\s.,!?~·]+/g)) {
-    const start = match.index ?? 0;
-    let token = '', attached = false;
-    for (let i = start; i <= start + match[0].length; i++) {
-      if (i < start + match[0].length && !used[i]) { token += message[i]; continue; }
-      if (token) tokens.push({token, attached: attached || (i < start + match[0].length && used[i])});
+    const start = match.index ?? 0, end = start + match[0].length;
+    let token = '', afterUsed = false;
+    for (let i = start; i <= end; i++) {
+      if (i < end && !used[i]) { token += message[i]; continue; }
+      if (token) tokens.push({token, afterUsed, attached: afterUsed || i < end});
       token = '';
-      attached = true;
+      afterUsed = i < end;
     }
   }
   // 띄어 쓰지 않은 '한곳', '은카페'도 일반 표현과 조사로만 나뉘면 일반 표현으로 봅니다.
-  const generic = (token: string) => {
+  const generic = ({token, afterUsed}: {token: string; afterUsed: boolean}) => {
     const ok = [true, ...new Array<boolean>(token.length).fill(false)];
     for (let end = 1; end <= token.length; end++)
-      for (let start = 0; start < end && !ok[end]; start++)
-        ok[end] = ok[start] && (MOCK_GENERIC.has(token.slice(start, end)) || MOCK_PARTICLES.includes(token.slice(start, end)));
+      for (let start = 0; start < end && !ok[end]; start++) {
+        const piece = token.slice(start, end);
+        ok[end] = ok[start] && (MOCK_GENERIC.has(piece) || MOCK_PARTICLES.includes(piece)
+          || (afterUsed && start === 0 && MOCK_ENDINGS.includes(piece)));
+      }
     return ok[token.length];
   };
-  const unknown = [...new Set(tokens.filter(t => !generic(t.token) && !(t.attached && unresolved.length)).map(t => t.token))];
+  const unknown = [...new Set(tokens.filter(t => !generic(t) && !(t.attached && unresolved.length)).map(t => t.token))];
   if (unknown.length)
     unresolved.push(`${unknown.slice(0, 3).map(token => `'${token}'`).join(', ')} 조건은 확인할 수 없어요. 조건 칩으로 검색해 주세요.`);
 

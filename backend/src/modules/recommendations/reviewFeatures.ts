@@ -77,18 +77,24 @@ type Mode = 'review' | 'request';
 interface Mention { feature: Feature; polarity: Polarity; start: number; end: number }
 
 // 문장 경계와 대조·나열 연결어("~한데", "~지만", "~고 ")에서 절을 나눕니다. 위치는 원문 기준입니다.
+// 다만 "콘센트, 와이파이가 있어요"·"콘센트·와이파이"처럼 쉼표·가운데점이 특징 명사를 나열할 때는 한 절로 둡니다.
 function clauses(text: string) {
   const parts: Array<{ text: string; start: number }> = [];
   const boundary = /[.!?。\n,;~·]+|(?<=[가-힣])(?:데|지만|고)(?=\s)/g;
   let start = 0;
   for (const match of text.matchAll(boundary)) {
     const end = match.index ?? 0;
+    if (/^[,·]$/.test(match[0]) && endsWithNoun(text.slice(start, end)) && startsWithNoun(text.slice(end + match[0].length))) continue;
     if (end > start) parts.push({ text: text.slice(start, end), start });
     start = end + match[0].length;
   }
   if (start < text.length) parts.push({ text: text.slice(start), start });
   return parts.filter(part => part.text.trim());
 }
+
+const NOUNS = () => FEATURES.flatMap(feature => FEATURE_DEFINITIONS[feature].nouns);
+const endsWithNoun = (text: string) => { const value = compact(text).value; return NOUNS().some(noun => value.endsWith(noun)); };
+const startsWithNoun = (text: string) => { const value = compact(text).value; return NOUNS().some(noun => value.startsWith(noun)); };
 
 // 띄어쓰기를 지운 소문자 문자열과, 그 글자마다 원문 위치를 돌려줍니다.
 function compact(text: string) {

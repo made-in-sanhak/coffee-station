@@ -389,7 +389,7 @@ test('anonymous checkout has a working login action before private quote request
   expect(login).toHaveLength(1);
   expect(api.post).not.toHaveBeenCalled();
   await act(() => login[0].props.onPress());
-  expect(navigation.navigate).toHaveBeenCalledWith('Login');
+    expect(navigation.navigate).toHaveBeenCalledWith('Login', { returnTo: { name: 'Order', params: { dealId: 'deal-1' } } });
   await act(() => tree!.unmount());
   client.clear();
 });

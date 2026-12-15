@@ -76,7 +76,7 @@ export function mockRewardsPurchases(now = new Date()): Purchase[] {
   }).flat();
 }
 
-export function mockRewardsCoupons(now = Date.now()): Coupon[] {
+export function mockRewardsCoupons(now = Date.now(), issuedAt = useMockRewards.getState().issuedAt): Coupon[] {
   const expiry = (days: number) =>
     seoulDay(new Date(now + days * 86400000));
   const coupons: Coupon[] = [
@@ -102,14 +102,13 @@ export function mockRewardsCoupons(now = Date.now()): Coupon[] {
       code: 'DEMO-0020',
     },
   ];
-  const { purchased, issuedAt } = useMockRewards.getState();
-  if (purchased.length) {
+  if (issuedAt !== null) {
     coupons.push({
       ...coupons[0],
       id: 'mock-coupon-new-receipt',
       code: '48210937552014',
       // 서버와 같이 발급일을 1일째로 센다.
-      expiresAt: seoulDay(new Date((issuedAt ?? now) + 29 * 86400000)),
+      expiresAt: seoulDay(new Date(issuedAt + 29 * 86400000)),
     });
   }
   return coupons;

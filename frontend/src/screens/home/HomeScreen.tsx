@@ -2,8 +2,8 @@ import React, { useEffect } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
-import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
-import { mockRewardsCoupons } from '../../api/mocks/rewards';
+import { Bell, ChevronDown, ChevronRight, MapPin, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
+import { mockRewardsCoupons, useMockRewards } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
 import type { Cafe, Coupon } from '../../app/domain';
 import { Board, BoardDigits, Screen, V2StoreLogo, formatMoney, tokens } from '../../app/ui';
@@ -13,7 +13,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import TimeDealPromotion from '../events/TimeDealPromotion';
 import { distanceLabel, homePriceBoard, sizeLabel } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
-import { couponStatus, RECEIPT_COUPON_VALUE, RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
+import { couponStatus, RECEIPT_COUPON_VALUE } from '../purchase/purchaseMath';
 import { notificationsPath, type NotificationList } from '../../api/notifications';
 import { useCouponClock } from '../coupon/useCouponClock';
 import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
@@ -27,6 +27,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const nickname = useAuthStore(state => state.user?.nickname);
   const isServiceUser = useSessionStore(state => !!state.user);
   const preview = useRewardPreview();
+  const previewIssuedAt = useMockRewards(state => preview ? state.issuedAt : null);
   const center = useExploreSession(state => state.center);
   const place = useExploreSession(state => state.placeName);
   const catalog = useResource<Cafe[]>('/api/cafes', {
@@ -57,7 +58,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
     ? notifications.data?.unreadCount : undefined;
   const liveCoupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser && !preview);
   const couponList = preview
-    ? mockRewardsCoupons()
+    ? mockRewardsCoupons(Date.now(), previewIssuedAt)
     : isServiceUser && !liveCoupons.error && !liveCoupons.loading
     ? liveCoupons.data
     : undefined;
@@ -164,19 +165,11 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
       </View>
       <Pressable accessibilityRole="button" onPress={receipt} style={s.stamps}>
         <View style={s.grow}>
-          <Text style={s.stampTitle}>{progress === RECEIPTS_PER_COUPON - 1 ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
+          <Text style={s.stampTitle}>{progress != null ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
           <Text style={s.stampCaption}>
-            {progress == null ? '영수증 찍기' : progress === 0 ? `${RECEIPTS_PER_COUPON}장 인증하면 쿠폰 발급` : `벌써 ${progress}장 모았어요`}
-            {progress != null && receiptCouponValue ? ` · ${formatMoney(receiptCouponValue)} 할인` : ''}
+            {progress != null && receiptCouponValue ? `${formatMoney(receiptCouponValue)} 할인` : '영수증 찍기'}
           </Text>
         </View>
-        {progress != null && [0, 1, 2].map(index => (
-          <View key={index} style={[s.stamp, progress > index && s.stampDone]}>
-            {progress > index
-              ? <Check size={16} color={tokens.ink} strokeWidth={2.5} />
-              : <Plus size={16} color={tokens.amberInk} strokeWidth={2.5} />}
-          </View>
-        ))}
       </Pressable>
       <View style={[s.row, s.cafesHeader]}>
         <Text style={s.heading}>오늘 들르기 좋은 카페</Text>
@@ -259,8 +252,6 @@ const s = StyleSheet.create({
   grow: { flex: 1 },
   stampTitle: { fontFamily: tokens.fontExtrabold, fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18, color: tokens.ink },
   stampCaption: { fontFamily: tokens.fontSemibold, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.amberInk },
-  stamp: { width: 30, height: 30, borderRadius: radius.chip, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: tokens.deal },
-  stampDone: { backgroundColor: tokens.deal },
   cafesHeader: { marginTop: 18 },
   heading: { fontFamily: tokens.fontExtrabold, color: tokens.ink, fontSize: 19, lineHeight: 25.65, letterSpacing: -0.38 },
   more: { fontFamily: tokens.fontSemibold, color: tokens.muted, fontSize: 14, lineHeight: 20.3, letterSpacing: -0.18 },

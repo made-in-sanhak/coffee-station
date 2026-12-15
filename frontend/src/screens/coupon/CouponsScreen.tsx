@@ -15,7 +15,7 @@ import {
   formatMoney,
 } from '../../app/ui';
 import { native } from '../../app/native';
-import { mockRewardsCoupons } from '../../api/mocks/rewards';
+import { mockRewardsCoupons, useMockRewards } from '../../api/mocks/rewards';
 import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -92,6 +92,7 @@ export default function CouponsScreen({
 }: RootStackScreenProps<'Coupons'>) {
   const user = useSessionStore(state => state.user);
   const preview = useRewardPreview();
+  const previewIssuedAt = useMockRewards(state => preview ? state.issuedAt : null);
   const live = !!user && !preview;
   const resource = useResource<Coupon[]>('/api/coupons', undefined, live);
   const statistics = useReceiptStatistics({ enabled: live, preview });
@@ -104,7 +105,7 @@ export default function CouponsScreen({
   const [using, setUsing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const coupons = (
-    preview ? mockRewardsCoupons() : listReady ? resource.data ?? [] : []
+    preview ? mockRewardsCoupons(Date.now(), previewIssuedAt) : listReady ? resource.data ?? [] : []
   ).map(coupon => updates[coupon.id] ?? coupon);
   const now = useCouponClock(coupons);
   const available = coupons.filter(

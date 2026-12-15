@@ -76,11 +76,15 @@ export interface Comparison {
   max: number | null;
   items: ComparisonItem[];
 }
+// 리뷰로 확인하는 매장 특징(서버 reviewFeatures.ts와 같은 코드).
+export type RecommendationFeature = 'OUTLET' | 'QUIET' | 'WORK' | 'WIFI' | 'SPACIOUS' | 'PARKING';
 export interface RecommendationRequest {
   budget: number | null;
   knownCaffeineOnly?: boolean;
   purposes: string[];
   tastes: string[];
+  // 자연어로 확인한 매장 특징. 없으면 키를 두지 않는다.
+  features?: RecommendationFeature[];
   travelMinutes: number;
   travelMode: 'walk' | 'drive';
   query: string;

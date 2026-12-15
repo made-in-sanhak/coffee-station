@@ -48,3 +48,23 @@ test.each([[91, 127], [37, -181], [NaN, 127], [37, Infinity]])(
     });
   },
 );
+
+test('매장 특징은 검색 조건과 화면 요청 사이를 오가도 유지되고, 없으면 키를 두지 않는다', () => {
+  const conditions = toProductConditions({...request, features:['OUTLET','QUIET']});
+  expect(conditions).toEqual({maxPrice:5000,purpose:null,tastes:[],features:['OUTLET','QUIET']});
+  const back = fromProductConditions(conditions, '콘센트 있고 조용한 곳');
+  expect(back.features).toEqual(['OUTLET','QUIET']);
+  expect(toProductConditions({...back, query:''})).toEqual(conditions);
+  expect(toProductConditions({...request, features:[]})).not.toHaveProperty('features');
+  expect(fromProductConditions({maxPrice:null,purpose:null,tastes:[]}, '')).not.toHaveProperty('features');
+});
+
+test('특징이 중복되거나 모르는 값이면 서버에 보내기 전에 거절한다', () => {
+  expect(() => toProductConditions({...request, features:['OUTLET','OUTLET']})).toThrow('추천 조건');
+  expect(() => toProductConditions({...request, features:['VIEW' as never]})).toThrow('추천 조건');
+});
+
+test('결과 화면의 조건 배지에 매장 특징이 보인다', () => {
+  const {requestLabels} = require('../src/screens/recommend/recommendModel');
+  expect(requestLabels({...request, features:['OUTLET','QUIET']})).toEqual(['5천 원 이하','콘센트','조용한']);
+});

@@ -70,7 +70,7 @@
 
 | 경로 | 요청 | 처리 |
 | --- | --- | --- |
-| `POST /api/recommendations/search` | `{ "conditions": { "maxPrice": 5000, "purpose": null, "tastes": ["DECAF"], "lat": 37.62, "lng": 126.83, "travelMode": "walk", "travelMinutes": 5 } }` | AI 조건 추출 없이 DB 검색. 위치와 이동 시간은 선택 사항 |
+| `POST /api/recommendations/search` | `{ "conditions": { "maxPrice": 5000, "purpose": null, "tastes": ["DECAF"], "features": ["OUTLET", "QUIET"], "lat": 37.62, "lng": 126.83, "travelMode": "walk", "travelMinutes": 5 } }` | AI 조건 추출 없이 DB 검색. 위치, 이동 시간, `features`는 선택 사항 |
 | `POST /api/recommendations/chat/prepare` | `{ "message": "...", "selectedConditions": { "maxPrice": 3000, "purpose": null, "tastes": ["MILK"] }, "location": { "lat": 37.62, "lng": 126.83 } }` | mock 또는 Claude로 조건 추출 후 선택한 칩과 병합; 최종 조건·자연어 근거·미해결 항목·서명된 `proposalId` 반환 |
 | `POST /api/recommendations/chat/confirm` | `{ "proposalId": "...", "confirmed": true }` | 제안을 발급받은 사용자·서명·만료·미해결 여부를 확인한 뒤 토큰에 담긴 조건으로 DB 검색. 요청 본문의 추가 조건은 무시 |
 
@@ -86,7 +86,28 @@
 
 Claude 호출은 응답 수신을 포함해 10초, 재시도 없이 1번으로 제한한다. 추천 이유 호출이 시간 초과되면 DB 검색 결과와 기본 문구를 그대로 반환한다. 자연어 추출이 시간 초과되면 504와 재시도·칩 검색 안내를 반환한다. 앱 요청 제한은 20초다.
 
-지원 조건은 0 이상 정수 예산, `DRIVE_THRU`, `DECAF`, `MILK`다. 조용함·콘센트·산미·고소함·단맛, 공부·대화, 실제 이동 시간은 아직 지원하지 않는다. 정상 빈 검색은 `items: []`; DB 오류는 503이다. 응답의 `matchedMenu`는 일치한 가격 옵션이고 `isDemo: true`, `checkedAt: null`이다. 가격순 상위 매장 3곳을 반환한다(같은 가격이면 영수증 인증 리뷰 점수, 그다음 거리 순). Claude 이유 선택은 설정이 `claude`일 때만 시도하며, 검증 실패 시 DB 근거 문구로 돌아간다. 실제 MySQL·Claude·기기 연결 성공 여부는 이 명세만으로 주장하지 않는다.
+지원 조건은 다음과 같다.
+
+- 필수 조건: 0 이상 정수 예산, `DRIVE_THRU`, `DECAF`, `MILK`, 이동 시간.
+- 매장 특징 `features`: `OUTLET`(콘센트), `QUIET`(조용한), `WORK`(공부·작업), `WIFI`(와이파이), `SPACIOUS`(넓은), `PARKING`(주차). 허용 코드만, 중복 없이 받고 아니면 422다. 비어 있으면 조건과 서명된 제안에 `features` 키를 두지 않는다.
+- 지원하지 않는 조건: 산미·고소함·단맛, 대화.
+
+`features`가 없을 때의 검색은 다음과 같다.
+
+- 가격순 상위 매장 3곳을 반환한다. 같은 가격이면 영수증 인증 리뷰 점수, 그다음 거리 순이다.
+- 이유에는 영수증 인증·별점 4 이상 최신 리뷰 1건을 붙인다.
+- 리뷰 추가 조회는 없다.
+
+`features`가 있으면 상위 3곳으로 자르기 전에 후보 매장의 `community_reviews`를 조회한다.
+
+- 조회 범위: 매장별 최근 50건이다. 영수증 인증이 없는 리뷰도 포함하고 `source='GENERATED'` 예시 리뷰는 제외한다.
+- 판정: `reviewFeatures.ts` 사전으로 리뷰를 문장·절 단위로 나눠 특징별 긍정·부정을 정한다. 매장별로 특징마다 긍정 리뷰 수가 부정 리뷰 수보다 많아야 일치다.
+- 후보: 요청한 특징 중 1개 이상 일치한 매장만 남긴다. 일치한 매장이 없으면 `items: []`다.
+- 정렬: 일치한 특징 수, 그다음 가격(이후 기존 기준) 순이다.
+- 이유의 첫 문장: 일치한 리뷰 문장(DB 원문, 최대 120자)이다. 영수증 인증 리뷰는 `영수증 인증 방문자의 리뷰: "…"`, 미인증 리뷰는 `방문자 리뷰: "…"`로 표시한다.
+- 확인하지 못한 특징은 `조용한지는 아직 리뷰에서 확인되지 않았어요.`처럼 알린다.
+
+정상 빈 검색은 `items: []`이고 DB 오류는 503이다. 응답의 `matchedMenu`는 일치한 가격 옵션이고 `isDemo: true`, `checkedAt: null`이다. Claude 이유 선택은 설정이 `claude`일 때만 시도하며, 검증 실패 시 DB 근거 문구로 돌아간다. 실제 MySQL·Claude·기기 연결 성공 여부는 이 명세만으로 주장하지 않는다.
 
 ## 통합 로그인 보안·세션 계약 (PR #47)
 

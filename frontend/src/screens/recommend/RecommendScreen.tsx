@@ -22,7 +22,7 @@ import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { makeRecommendationRequest } from './recommendModel';
 import { ActionButton, ChoiceChip, RecommendationEmptyDialog, RecommendationSummary } from './RecommendationUi';
 import {
-  fromProductConditions, toProductConditions, SEARCH_PURPOSES, SEARCH_TASTES,
+  featureLabels, fromProductConditions, toProductConditions, SEARCH_PURPOSES, SEARCH_TASTES,
   recommendationLocation, validPriceLimit, validTravelMinutes, type ProductProposal,
 } from './recommendContract';
 import { TravelPicker, travelOptions, type Travel } from './TravelPicker';
@@ -294,6 +294,8 @@ export default function RecommendScreen({
                 {confirmedProposal.conditions.purpose && ' · 드라이브스루'}
                 {confirmedProposal.conditions.tastes.length > 0 &&
                 ` · ${fromProductConditions(confirmedProposal.conditions, '').tastes.join(', ')}`}
+                {!!confirmedProposal.conditions.features?.length &&
+                ` · ${featureLabels(confirmedProposal.conditions.features).join(', ')}`}
                 {confirmedProposal.conditions.travelMinutes
                   ? ` · ${confirmedProposal.conditions.travelMode === 'drive' ? '차로' : '도보'} ${confirmedProposal.conditions.travelMinutes}분`
                   : effectiveTravel.travelMinutes > 0 ? ' · 위치를 확인하지 못해 이동 시간은 제외했어요.' : ''}
@@ -404,7 +406,7 @@ export default function RecommendScreen({
               changeConditions();
               setRequest(previous => ({ ...previous, query }));
             }}
-            placeholder="예) 5천 원 이하 디카페인 메뉴를 찾아줘"
+            placeholder="예) 콘센트 있고 조용한 곳 추천해줘"
             placeholderTextColor={tokens.v2.faint}
             multiline
             editable={!listening}

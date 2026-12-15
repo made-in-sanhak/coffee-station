@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
-import { CircleAlert, Info, Moon, RefreshCw, Route, Sparkles } from 'lucide-react-native';
+import { CircleAlert, Info, Moon, RefreshCw, Sparkles } from 'lucide-react-native';
 import { loadRecommendation } from './loadRecommendation';
-import { assessMenuCaffeine, type CaffeineAssessment } from '../../api/caffeine';
+import type { CaffeineAssessment } from '../../api/caffeine';
+import { useResource } from '../../app/api';
 import type { RecommendationItem, RecommendationResult } from '../../app/domain';
 import { Notice, Screen, V2StoreLogo, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -37,22 +38,14 @@ function UnknownCaffeine() {
 function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
   menuId: string; menuLabel: string; onDecaf?: () => void; searching: boolean;
 }) {
-  const [assessment, setAssessment] = useState<CaffeineAssessment | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const check = async () => {
-    setLoading(true);
-    setError(null);
-    setAssessment(null);
-    try {
-      const response = await assessMenuCaffeine(menuId);
-      if (response.date === koreanLocalDateTime().slice(0, 10)) setAssessment(response);
-    } catch (reason) {
-      setError(readableError(reason));
-    } finally {
-      setLoading(false);
-    }
-  };
+  // 카드가 보이면 바로 조회한다. 카페인 기록이 바뀌면 같은 경로라 함께 갱신된다(affectsCaffeine).
+  const resource = useResource<CaffeineAssessment>('/api/caffeine/assessment', { menuId });
+  const today = koreanLocalDateTime().slice(0, 10);
+  // 한국 날짜로 오늘의 응답만 보여 준다. 자정이 지나 남은 어제 응답은 숨기고 다시 조회한다.
+  const stale = !!resource.data && resource.data.date !== today;
+  const { reload } = resource;
+  useEffect(() => { if (stale) reload(); }, [stale, reload]);
+  const assessment = stale ? null : resource.data ?? null;
   const total = assessment?.projectedCaffeineMg;
   const reference = assessment?.adultReferenceMg;
   const above = assessment?.status === 'ABOVE_REFERENCE';
@@ -82,22 +75,31 @@ function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
             {assessment.unknownCount > 0 ? ' · 함량 미확인 ' + assessment.unknownCount + '건 제외' : ''}
           </Text>
         </View>
-      ) : (
-        <ActionButton label="예상 카페인 확인" variant="line" compact loading={loading} onPress={check} />
-      )}
+      ) : resource.error && !assessment ? (
+        // 실패는 이 카드에만 알리고 추천 결과는 그대로 둔다.
+        <View style={styles.caffeineFailed}>
+          <Text style={styles.caffeineFailedText}>예상 카페인을 불러오지 못했어요. {resource.error}</Text>
+          <ActionButton label="다시 시도" variant="line" compact Icon={RefreshCw} onPress={reload} />
+        </View>
+      ) : !assessment ? (
+        // 카드 높이가 크게 바뀌지 않도록 같은 자리에서 작게 기다린다.
+        <View style={styles.caffeineLoading} accessibilityLabel="예상 카페인을 확인하고 있어요">
+          <ActivityIndicator size="small" color={tokens.green} />
+          <Text style={styles.caffeineLoadingText}>예상 카페인을 확인하고 있어요</Text>
+        </View>
+      ) : null}
       {assessment && total === null && <UnknownCaffeine />}
-      {error && <Notice>{error}</Notice>}
       {assessment?.recommendationConditions?.tastes.includes('DECAF') && onDecaf &&
         <ActionButton label="디카페인으로 다시 찾기" variant="line" compact Icon={Moon} loading={searching} onPress={onDecaf} />}
     </View>
   );
 }
 
-function Price({ amount, lead }: { amount: number; lead?: boolean }) {
+function Price({ amount }: { amount: number }) {
   return (
-    <Text numberOfLines={1} style={[styles.price, lead && styles.leadPrice]}>
+    <Text numberOfLines={1} style={styles.price}>
       {Math.round(amount).toLocaleString('ko-KR')}
-      <Text style={[styles.priceUnit, lead && styles.leadPriceUnit]}>{' 원'}</Text>
+      <Text style={styles.priceUnit}>{' 원'}</Text>
     </Text>
   );
 }
@@ -173,14 +175,6 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
   const retry = () => {
     if (!loading && !filterAttempt.current) setAttempt(previousAttempt => previousAttempt + 1);
   };
-  const directions = async (item: RecommendationItem) => {
-    try {
-      await Linking.openURL('https://map.kakao.com/link/to/' + encodeURIComponent(item.cafe.name) +
-        ',' + item.cafe.latitude + ',' + item.cafe.longitude);
-    } catch (reason) {
-      setError(readableError(reason));
-    }
-  };
   const openCafe = (item: RecommendationItem) =>
     navigation.navigate('CafeDetail', { cafeId: item.cafe.id, cafe: item.cafe });
   // 보조 검색도 기존 결과에서 기다린다. 검색이 실패하거나 비어도 뒤로 갈 필요가 없다.
@@ -254,48 +248,34 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
         <>
           <Text style={styles.title}>조건에 맞는 카페 {result.items.length}곳</Text>
           {result.items.map((item, index) => (
-            <View key={item.cafe.id} style={[styles.card, index === 0 && styles.leadCard]}>
+            <View key={item.cafe.id} style={styles.card}>
+              {/* 매장 정보와 추천 이유 어디를 눌러도 카페 상세로 간다. 카페인 영역의 버튼은 이 영역 밖에 둔다. */}
               <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '위 ' + item.cafe.name + ' 카페 보기'}
-                onPress={() => openCafe(item)} style={styles.resultHeading}>
-                <Text style={[styles.rank, index === 0 && styles.leadRank]}>{index + 1}</Text>
-                <View style={index === 0 && styles.leadLogo}>
-                  <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={index === 0 ? 48 : 40} />
+                onPress={() => openCafe(item)} style={styles.cardMain}>
+                <View style={styles.resultHeading}>
+                  <Text style={styles.rank}>{index + 1}</Text>
+                  <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={40} />
+                  <View style={styles.resultInfo}>
+                    <Text style={styles.cafeName}>{item.cafe.name}</Text>
+                    <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
+                      {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
+                      {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
+                    </Text>
+                  </View>
+                  {item.matchedMenu && <Price amount={item.matchedMenu.price} />}
                 </View>
-                <View style={styles.resultInfo}>
-                  <Text style={[styles.cafeName, index === 0 && styles.leadCafeName]}>{item.cafe.name}</Text>
-                  <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
-                    {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
-                    {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
-                  </Text>
-                </View>
-                {item.matchedMenu && <Price amount={item.matchedMenu.price} lead={index === 0} />}
+                {item.reasons.length > 0 && (
+                  <View style={styles.reason}>
+                    <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
+                    <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
+                  </View>
+                )}
               </Pressable>
-              {item.reasons.length > 0 && (
-                <View style={styles.reason}>
-                  <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
-                  <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
-                </View>
-              )}
               {item.matchedMenu?.caffeineMg === null ? <UnknownCaffeine /> : (account || preview) && item.matchedMenu && (
                 <MenuCaffeine key={(account ?? 'preview') + ':' + item.matchedMenu.id + ':' + date}
                   menuId={item.matchedMenu.id} menuLabel={item.matchedMenu.name}
                   searching={filtering === item.matchedMenu.id}
                   onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(item.matchedMenu?.id)} />
-              )}
-              {index === 0 && (
-                <>
-                  {!!item.cafe.tags?.length && (
-                    <View style={styles.tags}>
-                      {item.cafe.tags.map(tag => <Text key={tag} style={styles.tag}>{tag}</Text>)}
-                    </View>
-                  )}
-                  <View style={styles.buttons}>
-                    <ActionButton label="카페 보기" variant="line" compact onPress={() => openCafe(item)} style={styles.cardAction} />
-                    <ActionButton label="경유 길찾기" variant="green" compact Icon={Route}
-                      accessibilityLabel={item.cafe.name + ' 길찾기'}
-                      onPress={() => directions(item)} style={styles.cardAction} />
-                  </View>
-                </>
               )}
             </View>
           ))}
@@ -308,7 +288,9 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
             <Info size={16} color={tokens.muted} />
             <Text style={styles.explanationText}>
               {result.mode === 'ai' ? '순위는 메뉴 가격으로 정하고, AI는 확인된 사실 문구만 골랐어요. 실제 가격은 매장에서 달라질 수 있어요.'
-                : '선택한 조건에 맞는 메뉴 가격을 기준으로 정렬했어요. 실제 가격은 매장에서 달라질 수 있어요.'}
+                : request.features?.length
+                  ? '리뷰에서 요청한 매장 특징이 많이 확인된 곳을 먼저, 그다음 메뉴 가격순으로 정렬했어요. 실제 가격은 매장에서 달라질 수 있어요.'
+                  : '선택한 조건에 맞는 메뉴 가격을 기준으로 정렬했어요. 실제 가격은 매장에서 달라질 수 있어요.'}
             </Text>
           </View>
         </>
@@ -364,27 +346,14 @@ const styles = StyleSheet.create({
   errorText: { marginTop: 8, color: tokens.textSecondary, fontSize: 15, lineHeight: 22.5, letterSpacing: -0.18, textAlign: 'center' },
   detailError: { marginTop: 8, color: tokens.muted, fontSize: 13, lineHeight: 18.85, textAlign: 'center' },
   card: { padding: 16, gap: 14, borderRadius: tokens.radius.card, backgroundColor: tokens.surface },
-  leadCard: {
-    padding: 18,
-    gap: 12,
-    elevation: 3,
-    shadowColor: tokens.ink,
-    shadowOpacity: 0.06,
-    shadowRadius: 7,
-    shadowOffset: { width: 0, height: 4 },
-  },
+  cardMain: { gap: 14 },
   resultHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   resultInfo: { flex: 1 },
-  leadLogo: { borderRadius: 14, overflow: 'hidden' },
   cafeName: { color: tokens.ink, fontWeight: '800', fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18 },
-  leadCafeName: { fontSize: 17, lineHeight: 24.65 },
   resultMeta: { color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, flexShrink: 1 },
   rank: { width: 20, fontFamily: tokens.fontNumbersStrong, color: tokens.textFaint, fontSize: 32, lineHeight: 32, includeFontPadding: false },
-  leadRank: { width: 26, color: tokens.green, fontSize: 44, lineHeight: 44 },
   price: { fontFamily: tokens.fontNumbers, color: tokens.ink, fontSize: 24, lineHeight: 24, includeFontPadding: false },
-  leadPrice: { fontSize: 28, lineHeight: 28 },
   priceUnit: { ...font, fontWeight: '700', fontSize: 12, letterSpacing: -0.24 },
-  leadPriceUnit: { fontSize: 14, letterSpacing: -0.28 },
   reason: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -396,26 +365,17 @@ const styles = StyleSheet.create({
   },
   reasonIcon: { marginTop: 2 },
   reasonText: { flex: 1, color: tokens.recommend.reasonInk, fontSize: 14, lineHeight: 21.7, letterSpacing: -0.18 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tag: {
-    height: 22,
-    lineHeight: 20,
-    paddingHorizontal: 6,
-    borderWidth: 1,
-    borderColor: tokens.line,
-    borderRadius: 6,
-    overflow: 'hidden',
-    color: tokens.textSecondary,
-    fontWeight: '700',
-    fontSize: 12,
-    letterSpacing: -0.12,
-  },
-  buttons: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  cardAction: { flex: 1, paddingHorizontal: 6 },
   explanation: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   explanationText: { flex: 1, color: tokens.muted, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18 },
   caffeine: { gap: tokens.space.md },
   caffeineCard: { backgroundColor: tokens.greenLight, borderRadius: 14, padding: 14 },
+  caffeineLoading: {
+    minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 14, borderRadius: 14, backgroundColor: tokens.greenLight,
+  },
+  caffeineLoadingText: { color: tokens.textSecondary, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
+  caffeineFailed: { gap: 8, padding: 14, borderRadius: 14, backgroundColor: tokens.surfaceTint },
+  caffeineFailedText: { color: tokens.textSecondary, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18 },
   caffeineWarning: { backgroundColor: tokens.errorBg },
   caffeineHeading: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   warningTitle: { flex: 1, color: tokens.green, fontWeight: '800', fontSize: 15, lineHeight: 21.75, letterSpacing: -0.18 },

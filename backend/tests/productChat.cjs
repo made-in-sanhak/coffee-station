@@ -40,7 +40,7 @@ test('invalid selected conditions fail before invoking the provider',async()=>{
 });
 
 test('selected chips never bypass unresolved natural-language conditions',async()=>{
-  const proposal=await prepareProductChat('1','조용한 카페를 찾아줘',undefined,undefined,
+  const proposal=await prepareProductChat('1','산미 적은 커피를 찾아줘',undefined,undefined,
     {maxPrice:3000,tastes:['MILK']});
   assert.equal(proposal.conditions.maxPrice,3000);
   assert.equal(proposal.status,'NEEDS_CLARIFICATION');
@@ -55,7 +55,7 @@ test('natural language requires confirmation and preserves supported evidence',a
 });
 
 test('unsupported requests stay unresolved and never search',async()=>{
-  const proposal=await prepareProductChat('1','조용한 카페를 찾아줘');
+  const proposal=await prepareProductChat('1','산미 적은 커피를 찾아줘');
   assert.equal(proposal.status,'NEEDS_CLARIFICATION');
   assert.throws(()=>confirmProductChat('1',proposal.proposalId),e=>e.status===409);
 });
@@ -68,4 +68,54 @@ test('provider invented evidence and invalid conditions fail closed',async()=>{
   await assert.rejects(prepareProductChat('1','산미 적은',async()=>({
     conditions:{maxPrice:null,purpose:null,tastes:['LOW_ACIDITY']},evidence:{},unresolved:[],
   })),e=>e.status===502);
+});
+
+test('매장 특징 요청은 확인 대기로 가고, 확인한 뒤에도 features가 서명된 조건에 남는다',async()=>{
+  // Claude 키 없이 모의 추출(특징 사전)으로 목표 문장을 확인한다.
+  const proposal=await prepareProductChat('1','콘센트 있고 조용한 곳 있으면 추천해줘');
+  assert.equal(proposal.status,'AWAITING_CONFIRMATION');
+  assert.deepEqual(proposal.unresolved,[]);
+  assert.deepEqual(proposal.conditions.features,['OUTLET','QUIET']);
+  assert.equal(proposal.evidence.features,'콘센트 있고 조용');
+  assert.deepEqual(confirmProductChat('1',proposal.proposalId),{
+    maxPrice:null,purpose:null,tastes:[],features:['OUTLET','QUIET'],
+  });
+});
+
+test('칩으로 고른 특징과 자연어 특징을 합치고 중복은 하나로 남긴다',async()=>{
+  const proposal=await prepareProductChat('1','노트북 하기 좋은 조용한 곳',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['WORK','QUIET']},
+    evidence:{features:'노트북 하기 좋은 조용'},unresolved:[],
+  }),undefined,{maxPrice:4000,purpose:null,tastes:[],features:['QUIET','OUTLET']});
+  assert.deepEqual(confirmProductChat('1',proposal.proposalId),{
+    maxPrice:4000,purpose:null,tastes:[],features:['QUIET','OUTLET','WORK'],
+  });
+});
+
+test('특징이 없으면 조건에 features 키가 생기지 않는다',async()=>{
+  const proposal=await prepareProductChat('1','우유 포함',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:['MILK'],features:[]},evidence:{tastes:'우유 포함'},unresolved:[],
+  }));
+  assert.equal(Object.hasOwn(confirmProductChat('1',proposal.proposalId),'features'),false);
+});
+
+test('특징의 근거가 원문에 없거나 모르는 특징이면 거부한다',async()=>{
+  await assert.rejects(prepareProductChat('1','조용한 곳',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['QUIET']},evidence:{},unresolved:[],
+  })),e=>e.status===502);
+  await assert.rejects(prepareProductChat('1','조용한 곳',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['QUIET']},evidence:{features:'한적한'},unresolved:[],
+  })),e=>e.status===502);
+  await assert.rejects(prepareProductChat('1','뷰가 좋은 곳',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['VIEW']},evidence:{features:'뷰가 좋은'},unresolved:[],
+  })),e=>e.status===502);
+});
+
+test('산미처럼 지원하지 않는 조건이 섞이면 특징이 있어도 확인 단계로 가지 않는다',async()=>{
+  const proposal=await prepareProductChat('1','산미 적고 조용한 곳',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['QUIET']},
+    evidence:{features:'조용'},unresolved:['산미 적고'],
+  }));
+  assert.equal(proposal.status,'NEEDS_CLARIFICATION');
+  assert.throws(()=>confirmProductChat('1',proposal.proposalId),e=>e.status===409);
 });

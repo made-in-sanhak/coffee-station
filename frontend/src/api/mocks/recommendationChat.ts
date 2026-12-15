@@ -1,4 +1,5 @@
 import type { ProductConditions, ProductProposal } from '../../screens/recommend/recommendContract';
+import type { RecommendationFeature } from '../../app/domain';
 import { mockExploreRecommendation } from './explore';
 
 const proposalLife = 5 * 60_000;
@@ -34,6 +35,16 @@ export function mockPrepareRecommendation({
     if (!conditions.tastes.includes('DECAF')) conditions.tastes.push('DECAF');
     evidence.decaf = '디카페인';
   }
+  // 매장 특징은 서버 특징 사전의 대표 표현만 시연한다(부정 표현 판정은 서버에서만 한다).
+  const featureWords: Array<[RecommendationFeature, RegExp]> = [
+    ['OUTLET', /콘센트|충전/], ['QUIET', /조용|한적|차분/], ['WORK', /작업|공부|카공|노트북/],
+    ['WIFI', /와이파이|wifi/i], ['SPACIOUS', /넓|자리가?많|쾌적/], ['PARKING', /주차/],
+  ];
+  const features = featureWords.filter(([, pattern]) => pattern.test(compact)).map(([feature]) => feature);
+  if (features.length) {
+    conditions.features = [...new Set([...(conditions.features ?? []), ...features])];
+    evidence.features = features.join(', ');
+  }
   if (/우유|카페라떼/.test(compact)) {
     if (!conditions.tastes.includes('MILK')) conditions.tastes.push('MILK');
     evidence.milk = compact.includes('우유') ? '우유' : '카페라떼';
@@ -46,7 +57,7 @@ export function mockPrepareRecommendation({
     return {
       status: 'NEEDS_CLARIFICATION', proposalId: '',
       conditions, evidence, extractionMode: 'mock',
-      unresolved: ['모의 모드에서는 예산, 드라이브스루, 디카페인, 우유 조건을 문장으로 확인할 수 있어요.'],
+      unresolved: ['모의 모드에서는 예산, 드라이브스루, 디카페인, 우유, 매장 특징(콘센트·조용한 등) 조건을 문장으로 확인할 수 있어요.'],
     };
   }
   const proposalId = 'mock-recommendation-' + ++previewSequence;

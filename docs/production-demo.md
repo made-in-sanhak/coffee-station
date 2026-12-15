@@ -26,7 +26,9 @@
 
 `DB_SSL_CA_FILE`은 RDS CA 번들의 읽을 수 있는 경로다. 인증서 검증을 끄지 않는다. 앱도 동일한 설정으로 DB 인증서를 검증한다. 운영 시연 기능은 CA 설정이 없으면 503이다. 컨테이너의 경우 호스트 CA를 읽기 전용으로 마운트하고 **컨테이너 내부 경로**를 지정한다. CA는 서버 담당자가 신뢰할 수 있는 AWS 배포 경로로 준비한다.
 
-최종 이미지에는 적용 도구와 SQL을 포함한다. 관리 호스트의 체크아웃에서는 `cd backend && npm ci` 후 아래를 실행한다. 이미지에서 실행할 경우 동일한 DB 환경과 CA 마운트를 주고 `node scripts/production-db.cjs ...`를 실행한다. DB 준비 전 앱을 시작하지 않는다.
+최종 이미지에는 적용 도구와 SQL을 포함한다. 관리 호스트의 체크아웃에서는 `cd backend && npm ci` 후 아래를 실행한다. 이미지에서 실행할 경우 동일한 DB 환경과 CA 마운트를 주고 `node scripts/production-db.cjs ...`를 실행한다.
+
+서버 `.env`에서 `DB_PASSWORD`를 지운 뒤에는 `COFFEE_SECRETS_ID`를 주고 `node scripts/production-db-with-secrets.cjs ...`(`npm run db:production:secrets -- ...`)를 실행한다. 시크릿에서 `DB_PASSWORD`만 읽으며 인자는 아래와 같다. 앱 계정에 DDL 권한이 없으면 적용은 별도 계정의 값을 주입해 `production-db.cjs`로 한다. 컨테이너 실행 명령은 [운영 DB 관리 명령](secrets-manager.md#운영-db-관리-명령)을 따른다. DB 준비 전 앱을 시작하지 않는다.
 
 ## 3. 읽기 전용 계획
 
@@ -34,6 +36,8 @@
 cd backend
 npm run db:production -- --refresh-haengsin
 ```
+
+Secrets Manager를 쓰면 3·4번의 `db:production`을 `db:production:secrets`로 바꿔 실행한다.
 
 기본 동작은 테이블 정의와 적용 이력을 읽어 계획만 출력한다. 테이블·이력·시드를 만들거나 변경하지 않는다. `--refresh-haengsin`을 빼면 시드 단계 없이 스키마만 계획한다. 실제 TLS 연결을 확인하고 v1 적용 전에는 기준 열/타입/NULL/PK/엔진을 비교한다. v1 적용 후에는 후속 ALTER를 초기 타입으로 되돌려 비교하지 않고 적용 이력·체크섬·필수 테이블 존재를 확인한다.
 

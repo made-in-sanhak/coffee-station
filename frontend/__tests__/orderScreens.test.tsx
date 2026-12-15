@@ -336,6 +336,30 @@ test('픽업 화면에서 뒤로 나가고 서버 주문 내역에서 픽업 번
   expect(navigation.navigate).toHaveBeenCalledWith('OrderComplete', { orderId: order.id });
   await act(() => tree.unmount());
 });
+test('실제 StackRouter에서 픽업 화면의 홈 복귀를 반복해도 기존 홈만 남는다', async () => {
+  const { StackRouter, StackActions, CommonActions } = require('@react-navigation/routers');
+  const options = { routeNames: ['Home','OrderHistory','OrderComplete'], routeParamList: {}, routeGetIdList: {} };
+  const router = StackRouter({ initialRouteName: 'Home' });
+  let state = router.getInitialState(options);
+  const apply = (action: object) => { state = router.getStateForAction(state, action, options) ?? state; };
+  const nav = { ...navigation,
+    popTo: jest.fn((name: string) => apply(StackActions.popTo(name))),
+    navigate: jest.fn((name: string) => apply(CommonActions.navigate(name))),
+  };
+  mockData['/api/orders/order-1'] = { ...order, status: 'READY' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    apply(StackActions.push('OrderHistory'));
+    apply(StackActions.push('OrderComplete', { orderId: order.id }));
+    let tree!: Renderer.ReactTestRenderer;
+    await act(() => { tree = Renderer.create(<OrderCompleteScreen {...{ navigation: nav, route: { params: { orderId: order.id } } } as any} />); });
+    await act(() => tree.root.findAll(n => n.props.label === '홈으로 돌아가기' && n.props.onPress)[0].props.onPress());
+    expect(state.routes.map((route: {name: string}) => route.name)).toEqual(['Home']);
+    expect(router.getStateForAction(state,CommonActions.goBack(),options)).toBeNull();
+    await act(() => tree.unmount());
+  }
+  expect(nav.navigate).not.toHaveBeenCalled();
+});
+
 test('inline price edits send the revision and leave caffeine untouched', async () => {
   const menu = {
     id: 'menu-1',

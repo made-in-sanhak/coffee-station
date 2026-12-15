@@ -135,10 +135,18 @@ async function reconcile(conn: PoolConnection, r: RowDataPacket) {
     );
   return orderRow(conn, r.id);
 }
-async function refund(conn: PoolConnection, r: RowDataPacket) {
+async function refund(conn: PoolConnection, r: RowDataPacket, ownerActor?: number) {
   if (r.payment_state === "REFUNDED" || r.status === "CANCELLED") return;
   if (!r.tid) throw new AppError(409, "결제 거래번호를 확인해야 합니다.");
-  await mark(conn, r.id, "REFUNDING");
+  // 실제 환불을 시작하는 최초 전환과 같은 트랜잭션에만 요청 주체를 기록합니다.
+  // 이미 진행 중인 고객/자동 환불의 주체를 점주 재요청으로 덮어쓰지 않습니다.
+  await atomic(conn, async () => {
+    const fresh = await orderRow(conn, r.id, true);
+    if (fresh.payment_state === 'REFUNDING') return;
+    await mark(conn, r.id, 'REFUNDING');
+    if (ownerActor !== undefined && !fresh.owner_cancelled)
+      await history(conn, r.id, fresh.status, 'OWNER_CANCEL_REQUESTED', ownerActor);
+  });
   // A previous timeout may already have refunded this TID. Query before any retry.
   const checked = await reconcile(conn, {
     ...r,
@@ -160,12 +168,15 @@ async function closeUnpaid(
   conn: PoolConnection,
   r: RowDataPacket,
   reason: string,
-  status: "CANCELLED" | "FAILED" = "CANCELLED"
+  status: "CANCELLED" | "FAILED" = "CANCELLED",
+  ownerActor?: number
 ) {
   await atomic(conn, async () => {
     const fresh = await orderRow(conn, r.id, true);
     if (fresh.status !== "PENDING_PAYMENT")
       throw new AppError(409, "주문 상태가 변경됐습니다.");
+    if (ownerActor !== undefined && !fresh.owner_cancelled)
+      await history(conn, r.id, fresh.status, 'OWNER_CANCEL_REQUESTED', ownerActor);
     await terminal(conn, fresh, status, reason);
     await mark(conn, r.id, "CLOSED");
   });
@@ -360,10 +371,6 @@ export async function cancelOrder(
     r = await maintainOrder(conn, r);
     if (r.status === "CANCELLED" || r.status === "FAILED")
       return orderOutput(r);
-    // 환불 응답이 유실되어도 점주가 취소를 요청했다는 사실은 DB에 남깁니다.
-    if(owner && !r.owner_cancelled && ['PENDING_PAYMENT','PAID'].includes(r.status)) {
-      await atomic(conn,async()=>{await history(conn,orderId,r.status,'OWNER_CANCEL_REQUESTED',userId);});
-    }
     if (r.status === "PENDING_PAYMENT") {
       if (r.tid) {
         r = await reconcile(conn, r);
@@ -374,13 +381,13 @@ export async function cancelOrder(
           throw new AppError(409, "결제 승인 결과를 확인하고 있습니다.");
       }
       if (r.status === "PENDING_PAYMENT") {
-        await closeUnpaid(conn, r, "USER_CANCELLED");
+        await closeUnpaid(conn, r, owner ? 'OWNER_CANCELLED' : 'USER_CANCELLED', 'CANCELLED', owner ? userId : undefined);
         return orderOutput(await orderRow(conn, orderId));
       }
     }
     if (r.status !== "PAID")
       throw new AppError(409, "매장이 수락한 주문은 취소할 수 없습니다.");
-    await refund(conn, r);
+    await refund(conn, r, owner ? userId : undefined);
     return orderOutput(await orderRow(conn, orderId));
   });
 }

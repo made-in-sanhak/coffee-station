@@ -216,6 +216,40 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     Object.assign(process.env,previous);
    }
   });
+  await t.test('승인 미확정으로 거절된 점주 취소는 이력을 남기지 않고 이후 고객 취소와 구분한다',async()=>{
+   const gateway=require('../dist/modules/commerce/gateway').paymentGateway,saved={...gateway};
+   const payments=require('../dist/modules/commerce/payments'),previous={...process.env};
+   try {
+    Object.assign(process.env,{PAYMENT_MODE:'',KAKAOPAY_SECRET_KEY:'test-only',KAKAOPAY_CID:'TC0ONETIME',KAKAOPAY_CALLBACK_BASE_URL:'https://payment.example'});
+    const d=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:3,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
+    const input={dealId:d.data.id,quantity:1,expectedTotal:2500,termsAccepted:true,privacyAccepted:true};
+    const o=await call('/orders','POST',{...input,idempotencyKey:randomUUID()});assert.equal(o.status,201);
+    let state,provider;
+    gateway.ready=async(order,token)=>{state=token;provider={tid:'T'+order.id,partner_order_id:order.id,partner_user_id:order.userId,amount:{total:order.total},status:'AUTH_PASSWORD',canceled_amount:{total:0}};return {tid:provider.tid,url:'https://online-payment.kakaopay.com/test'};};
+    gateway.lookup=async()=>provider;
+    gateway.approve=async()=>{throw new Error('approval result unknown');};
+    gateway.cancel=async(_tid,total)=>{provider={...provider,status:'CANCEL_PAYMENT',canceled_amount:{total}};return provider;};
+    await payments.preparePayment(o.data.id,buyer.id,randomUUID());
+    await assert.rejects(payments.paymentCallback(o.data.id,state,'approve','test-pg'));
+    await assert.rejects(payments.cancelOrder(o.data.id,owner.id,true),error=>error.status===409);
+    const ownerCount=async id=>(await pool.query("SELECT COUNT(*) n FROM commerce_order_history WHERE order_id=? AND reason='OWNER_CANCEL_REQUESTED'",[id]))[0][0].n;
+    assert.equal(await ownerCount(o.data.id),0);
+    provider={...provider,status:'SUCCESS_PAYMENT'};
+    assert.equal((await payments.getOrder(o.data.id,buyer.id)).status,'PAID');
+    const customer=await payments.cancelOrder(o.data.id,buyer.id);
+    assert.equal(customer.status,'CANCELLED');assert.equal(customer.cancellationSource,undefined);
+    assert.equal(await ownerCount(o.data.id),0);
+    const unpaid=await call('/orders','POST',{...input,idempotencyKey:randomUUID()});assert.equal(unpaid.status,201);
+    const rejected=await payments.cancelOrder(unpaid.data.id,owner.id,true);
+    assert.equal(rejected.status,'CANCELLED');assert.equal(rejected.cancellationSource,'OWNER');
+    await payments.cancelOrder(unpaid.data.id,owner.id,true);
+    assert.equal(await ownerCount(unpaid.data.id),1);
+   } finally {
+    Object.assign(gateway,saved);
+    for(const key of Object.keys(process.env))if(!(key in previous))delete process.env[key];
+    Object.assign(process.env,previous);
+   }
+  });
   await t.test('서로 다른 타임딜 주문도 같은 쿠폰을 동시에 예약할 수 없고 미결제 취소 후 다시 쓴다',async()=>{
    const [coupon]=await pool.query("INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,coupon_code,valid_until) VALUES(?,'VERIFICATION','경쟁 테스트','coupon-race','FIXED',1000,'22345678901234',DATE_ADD(NOW(),INTERVAL 1 DAY))",[buyer.id]);
    const deals=[];

@@ -27,7 +27,7 @@ export default function OrderCompleteScreen({
   route,
 }: RootStackScreenProps<'OrderComplete'>) {
   const order = useOrder(route.params.orderId, 4000);
-  const leave = useCallback(() => navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('Home'), [navigation]);
+  const leave = useCallback(() => navigation.canGoBack?.() ? navigation.goBack() : navigation.popTo('Home'), [navigation]);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (navigation.isFocused?.() === false) return false;
@@ -251,7 +251,7 @@ export default function OrderCompleteScreen({
           <OText size={13} color={tokens.muted} lineHeight={18.85} align="center" style={styles.caption}>
             주문 취소는 매장이 수락하기 전까지만 돼요
           </OText>
-          <OrderButton label="홈으로 돌아가기" tone="quiet" onPress={() => navigation.navigate('Home')} />
+          <OrderButton label="홈으로 돌아가기" tone="quiet" onPress={() => navigation.popTo('Home')} />
         </View>
       </ScreenInsets>
     </ScreenInsets>

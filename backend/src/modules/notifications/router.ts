@@ -5,6 +5,7 @@ import { ok } from '../../common/response';
 import { pool } from '../../config/db';
 import { authOf, requireAuth } from '../../middlewares/requireAuth';
 import { settingsStore, type CoachSettings } from '../caffeineCoach/settings';
+import { orderIdOf } from './orderReady';
 
 // /api/notifications — 앱 안 알림 목록과 피드백(읽음·닫기·그만 받기). 본인 알림만 다룹니다.
 const router = Router();
@@ -24,14 +25,14 @@ router.get('/', async (_req, res) => {
   const userId = authOf(res).userId;
   // 닫은 알림은 목록에서 빼고 최근 50개만 보여 줍니다.
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT CAST(notification_id AS CHAR) AS id, type, title, body, CAST(target_id AS CHAR) AS target_id,
+    `SELECT CAST(notification_id AS CHAR) AS id, type, title, body, CAST(target_id AS CHAR) AS target_id, dedupe_key,
        UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(read_at) AS read_at, muted_type_at IS NOT NULL AS muted
      FROM notifications WHERE user_id = ? AND dismissed_at IS NULL ORDER BY notification_id DESC LIMIT 50`,
     [userId],
   );
   const items = rows.map(row => ({
     id: String(row.id), type: String(row.type), title: String(row.title), body: row.body ?? null,
-    targetId: row.target_id ?? null, createdAt: iso(row.created_at), readAt: iso(row.read_at), muted: Boolean(Number(row.muted)),
+    targetId: row.target_id ?? null, orderId: orderIdOf(String(row.type), row.dedupe_key), createdAt: iso(row.created_at), readAt: iso(row.read_at), muted: Boolean(Number(row.muted)),
   }));
   res.json(ok({ items, unreadCount: items.filter(item => !item.readAt).length }));
 });
@@ -64,6 +65,8 @@ router.post('/:id/mute', async (req, res) => {
     'SELECT type FROM notifications WHERE notification_id = ? AND user_id = ?', [id, userId],
   );
   if (!rows.length) throw new AppError(404, '알림을 찾을 수 없어요.');
+  // 주문 알림은 주문마다 한 번만 오는 거래 알림이라 그만 받을 수 없습니다(코치 설정도 건드리지 않습니다).
+  if (String(rows[0].type).startsWith('ORDER_')) throw new AppError(400, '주문 알림은 그만 받을 수 없어요.');
   await update(userId, id, 'muted_type_at = COALESCE(muted_type_at, CURRENT_TIMESTAMP)');
   const setting = coachSettingOf[String(rows[0].type)];
   if (setting) await settingsStore.update(userId, { [setting]: false });

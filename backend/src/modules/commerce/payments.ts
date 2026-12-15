@@ -23,6 +23,11 @@ import {
   verifyPayment,
   type PaymentOrder,
 } from "./gateway";
+import {
+  insertOrderReady,
+  pushOrderReady,
+  type OrderReadyNotice,
+} from "../notifications/orderReady";
 
 async function atomic<T>(conn: PoolConnection, work: () => Promise<T>) {
   await conn.beginTransaction();
@@ -384,7 +389,8 @@ export async function transitionOrder(
   userId: number,
   action: "accept" | "ready" | "complete"
 ) {
-  return withOrder(orderId, async (conn) => {
+  const ready: { notice: OrderReadyNotice | null } = { notice: null };
+  const output = await withOrder(orderId, async (conn) => {
     let r = await orderRow(conn, orderId);
     await owned(conn, String(r.cafe_id), userId);
     r = await maintainOrder(conn, r);
@@ -410,9 +416,14 @@ export async function transitionOrder(
         [to, new Date(), orderId]
       );
       await history(conn, orderId, to, "OWNER_ACTION", userId);
+      // 손님 알림은 상태 변경과 같은 트랜잭션에서 저장한다. 저장이 실패하면 READY 변경도 되돌린다.
+      if (to === "READY") ready.notice = await insertOrderReady(conn, fresh);
     });
     return orderOutput(await orderRow(conn, orderId));
   });
+  // 푸시는 커밋과 주문 잠금 해제 뒤에 보내고, 실패는 무시한다.
+  if (ready.notice) await pushOrderReady(ready.notice);
+  return output;
 }
 export async function sweepOrders() {
   const [rows] = await pool.query<RowDataPacket[]>(

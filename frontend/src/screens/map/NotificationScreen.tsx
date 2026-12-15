@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
-import { Bell, Calendar, Coffee, Moon, Settings, type LucideIcon } from 'lucide-react-native';
+import { Bell, Calendar, Coffee, Moon, Settings, ShoppingBag, type LucideIcon } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
 import { useResource } from '../../app/api';
 import {
@@ -16,6 +16,7 @@ import { env } from '../../utils/env';
 type Props = RootStackScreenProps<'Notification'>;
 const icons: Record<string, LucideIcon> = {
   CAFFEINE_LIMIT: Coffee, CAFFEINE_LATE: Moon, CAFFEINE_LOG: Coffee, CAFFEINE_REPORT: Calendar,
+  ORDER_READY: ShoppingBag,
 };
 
 export function timeLabel(iso: string, now = Date.now()) {
@@ -60,7 +61,7 @@ export default function NotificationScreen({ navigation }: Props) {
   function open(item: AppNotification) {
     if (navigation.isFocused?.() === false) return;
     if (!item.readAt) act(item, { readAt: new Date().toISOString() }, () => readNotification(item.id));
-    const target = notificationTarget(item.type);
+    const target = notificationTarget(item.type, item.orderId);
     // 대상 화면 이름과 인자는 notificationTarget이 짝을 맞춰 돌려줍니다.
     if (target) (navigation.navigate as (name: string, params?: object) => void)(target.name, target.params);
   }

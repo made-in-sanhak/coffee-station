@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -40,6 +40,8 @@ export default function OwnerLoginScreen({
   route,
 }: RootStackScreenProps<'OwnerLogin'>) {
   const [demoCode, setDemoCode] = useState('');
+  // 카카오 로그인에서 취소·오류로 돌아와도 초대 링크 코드를 다시 전달합니다.
+  const inviteCodeRef = useRef<string | null>(null);
   const [developerCode, setDeveloperCode] = useState('');
   const [busy, setBusy] = useState(false);
   const developmentLogin = async () => {
@@ -58,7 +60,8 @@ export default function OwnerLoginScreen({
       Alert.alert('카카오 로그인 연결 오류', '카카오 로그인을 시작할 수 없습니다.');
       return;
     }
-    const inviteCode = useOwnerInviteStore.getState().takePendingCode();
+    const inviteCode = useOwnerInviteStore.getState().takePendingCode() ?? inviteCodeRef.current;
+    inviteCodeRef.current = inviteCode;
     navigation.navigate('KakaoLogin', {
       returnTo: inviteCode === OWNER_DEMO_CODE ? { name: 'OwnerDemo', params: undefined } : {
         name: 'OwnerInvite',

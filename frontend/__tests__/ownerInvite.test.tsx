@@ -276,6 +276,39 @@ test('login links to the owner login, which returns to the invite screen after k
   await act(() => tree.unmount());
 });
 
+test('초대 링크로 로그인하다 취소·실패해도 재시도에 코드를 유지하고 새 링크가 오면 교체한다', async () => {
+  useOwnerInviteStore.setState({ pendingCode: 'K72MQ8' });
+  const navigation = nav();
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<OwnerLoginScreen {...({
+      navigation, route: route('OwnerLogin', undefined),
+    } as any)} />);
+  });
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+      expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+        returnTo: { name: 'OwnerInvite', params: { code: 'K72MQ8' } },
+      });
+      expect(useOwnerInviteStore.getState().pendingCode).toBeNull();
+      // 카카오 화면에서 뒤로 가면 기존 점주 로그인 화면이 다시 보입니다.
+      navigation.goBack();
+    }
+    useOwnerInviteStore.setState({ pendingCode: 'AB1234' });
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+      returnTo: { name: 'OwnerInvite', params: { code: 'AB1234' } },
+    });
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+      returnTo: { name: 'OwnerInvite', params: { code: 'AB1234' } },
+    });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('user and owner can start server Kakao login without a bundled key', async () => {
   env.useMockApi = false;
   env.kakaoRestApiKey = '';

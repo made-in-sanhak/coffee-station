@@ -94,7 +94,7 @@ export default function PaymentFailureScreen({
   const resultMessage = order.data?.cancellationPending
     ? null
     : status === 'CANCELLED'
-    ? '취소가 확인됐어요.'
+    ? order.data?.cancellationSource === 'OWNER' ? '매장에서 주문을 취소하였습니다' : '취소가 확인됐어요.'
     : status === 'FAILED' && !order.data?.paidAt
     ? '결제가 승인되지 않았어요.'
     : null;

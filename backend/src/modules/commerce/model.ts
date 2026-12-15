@@ -113,7 +113,7 @@ export function saleable(r: RowDataPacket, quantity: number, now = Date.now()) {
     throw new AppError(409, "판매 기간이 아니거나 재고가 부족한 타임딜입니다.");
 }
 export const orderSelect =
-  "SELECT o.*,d.cafe_id,d.menu_name,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=d.cafe_id LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
+  "SELECT o.*,d.cafe_id,d.menu_name,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,EXISTS(SELECT 1 FROM commerce_order_history h WHERE h.order_id=o.id AND h.reason='OWNER_CANCEL_REQUESTED') owner_cancelled,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=d.cafe_id LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
 export async function orderRow(db: Db, orderId: string, lock = false) {
   const [r] = await db.query<RowDataPacket[]>(
     orderSelect + " WHERE o.id=?" + (lock ? " FOR UPDATE" : ""),
@@ -147,6 +147,7 @@ export function orderOutput(r: RowDataPacket) {
     paymentUrl:
       r.status === "PENDING_PAYMENT" ? r.payment_url ?? undefined : undefined,
     cancellationPending: r.payment_state === "REFUNDING",
+    cancellationSource: r.owner_cancelled ? 'OWNER' : undefined,
   };
 }
 export async function history(

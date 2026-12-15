@@ -1,4 +1,3 @@
-import { Linking } from 'react-native';
 import { getApiBaseUrl } from '../../api/client';
 import { api } from '../../app/api';
 import type { Order } from '../../app/domain';
@@ -46,5 +45,4 @@ export async function continuePayment(
   }
   if (!trustedPaymentUrl(paymentUrl)) throw new Error('안전한 카카오페이 결제 주소를 확인하지 못했습니다.');
   navigation.replace('PaymentPending', { ...result, paymentRequestKey });
-  await Linking.openURL(paymentUrl);
 }

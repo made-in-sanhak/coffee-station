@@ -51,6 +51,9 @@ test('알림 종류마다 갈 화면이 정해져 있다', () => {
   expect(notificationTarget('CAFFEINE_LATE')).toEqual({ name: 'Caffeine', params: undefined });
   expect(notificationTarget('CAFFEINE_REPORT')).toEqual({ name: 'CaffeineCoach', params: { view: 'report' } });
   expect(notificationTarget('COUPON')).toBeNull();
+  expect(notificationTarget('ORDER_READY', 'order-1')).toEqual({ name: 'OrderComplete', params: { orderId: 'order-1' } });
+  expect(notificationTarget('ORDER_READY', null)).toBeNull();
+  expect(notificationTarget('CAFFEINE_LIMIT', 'order-1')).toEqual({ name: 'CaffeineCoach', params: { view: 'chat' } });
   expect(timeLabel(new Date(now - 30_000).toISOString(), now)).toBe('방금');
   expect(timeLabel(new Date(now - 5 * 60_000).toISOString(), now)).toBe('5분 전');
   expect(timeLabel(new Date(now - 3 * 3_600_000).toISOString(), now)).toBe('3시간 전');
@@ -74,6 +77,19 @@ test('서버 알림을 보여 주고, 누르면 읽음 처리 후 해당 화면�
   await act(async () => { press(tree, '지난주 카페인 리포트가 도착했어요. 지난주 카페인 리포트가 도착했어요 본문').props.onPress(); });
   expect(mockRead).toHaveBeenCalledTimes(1);
   expect(navigation.navigate).toHaveBeenLastCalledWith('CaffeineCoach', { view: 'report' });
+  act(() => tree.unmount());
+});
+
+test('픽업 준비 완료 알림을 누르면 그 주문의 완료 화면으로 가고, 그만 받기는 없다', async () => {
+  mockResource.data = { unreadCount: 1, items: [
+    { ...item('3', 'ORDER_READY', '픽업 준비가 끝났어요', 1), body: '행신 카페 · 아메리카노 · 픽업 번호 A12', orderId: 'order-9' },
+  ] };
+  mockRead.mockResolvedValue(null);
+  const { tree, navigation } = render();
+  expect(texts(tree)).not.toContain('그만 받기');
+  await act(async () => { press(tree, '픽업 준비가 끝났어요. 행신 카페 · 아메리카노 · 픽업 번호 A12').props.onPress(); });
+  expect(mockRead).toHaveBeenCalledWith('3');
+  expect(navigation.navigate).toHaveBeenCalledWith('OrderComplete', { orderId: 'order-9' });
   act(() => tree.unmount());
 });
 

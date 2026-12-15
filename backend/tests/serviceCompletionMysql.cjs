@@ -107,6 +107,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
    const list=await call('/notifications');const ready=list.data.items.filter(r=>r.type==='ORDER_READY');
    assert.equal(ready.length,1);assert.equal(ready[0].targetId,orderId);assert.equal(ready[0].orderId,orderId);
+   assert.equal((await call('/notifications/'+ready[0].id+'/mute','POST',{})).status,400);
    assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,409);
   });
   await t.test('설정에 따라 새 알림을 끄고 목록 50개 밖 미확인 알림까지 집계한다',async()=>{

@@ -84,6 +84,8 @@ router.post('/:id/mute', async (req, res) => {
     'SELECT type FROM notifications WHERE notification_id = ? AND user_id = ?', [id, userId],
   );
   if (!rows.length) throw new AppError(404, '알림을 찾을 수 없어요.');
+  // 주문 알림은 그만 받기 대상이 아닙니다. 끄려면 알림 설정(orderAlert)을 씁니다.
+  if (String(rows[0].type).startsWith('ORDER_')) throw new AppError(400, '주문 알림은 그만 받기를 할 수 없어요.');
   await update(userId, id, 'muted_type_at = COALESCE(muted_type_at, CURRENT_TIMESTAMP)');
   const setting = coachSettingOf[String(rows[0].type)];
   if (setting) await settingsStore.update(userId, { [setting]: false });

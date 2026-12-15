@@ -298,8 +298,9 @@ test('코치 API: 설정 기본값, 조언, 대화(메뉴 후보·제외 사유�
     }
     if (sql.startsWith('INSERT INTO caffeine_coach_messages')) {
       // 질문과 답변을 한 문장(두 행)으로 저장합니다.
-      assert.match(sql, /VALUES \(\?, 'USER', \?, NULL\), \(\?, 'COACH', \?, \?\)/);
-      const [userId, question, , answer, context] = params;
+      assert.match(sql, /VALUES \(\?, 'USER', \?, NULL, FROM_UNIXTIME\(\?\)\), \(\?, 'COACH', \?, \?, FROM_UNIXTIME\(\?\)\)/);
+      const [userId, question, createdAt, , answer, context, answerAt] = params;
+      assert.equal(createdAt, answerAt);
       for (const [role, content, ctx] of [['USER', question, null], ['COACH', answer, JSON.parse(context)]]) {
         messages.push({ id: String(messages.length + 1), userId, role, content, context: ctx, created_at: Math.floor(now / 1000) });
       }

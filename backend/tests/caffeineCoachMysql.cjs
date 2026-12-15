@@ -18,7 +18,8 @@ test(
     try {
       // 013은 두 번 적용해도 같아야 합니다(CREATE TABLE IF NOT EXISTS).
       for (const name of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_caffeine_intakes.sql',
-        'migrations/013_caffeine_coach.sql', 'migrations/013_caffeine_coach.sql']) {
+        'migrations/013_caffeine_coach.sql', 'migrations/013_caffeine_coach.sql',
+        'migrations/011_commerce.sql','migrations/014_receipt_coupons.sql','migrations/015_service_completion.sql']) {
         const sql = fs.readFileSync(path.join(__dirname, '../sql', name), 'utf8');
         for (const statement of sql.replace(/^\s*--.*$/gm, '').split(';').filter(s => s.trim())) await pool.query(statement);
       }
@@ -99,6 +100,7 @@ test(
       assert.equal(history[0].content, '오늘 기록 보기');
       assert.equal(history[1].context.remainingMg, 50);
       assert.ok(Math.abs(Date.parse(history[0].createdAt) - Date.now()) < 5 * 60_000);
+      assert.equal(history[0].createdAt, today.createdAt);
       assert.deepEqual((await call('/coach/messages', 'GET', undefined, bob)).data, []);
 
       // 주간 리포트: 지난주 기록으로 통계를 계산해 저장하고, 다시 읽어도 새로 만들지 않습니다.

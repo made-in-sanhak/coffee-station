@@ -68,7 +68,7 @@ for (const route of ['review', 'like'])
             },
             body: JSON.stringify(
               route === 'review'
-                ? { cafeId: '1', rating: 5, text: 'review', category: '리뷰' }
+                ? { cafeId: '1', rating: 5, text: 'review', category: '리뷰', receiptId: '11111111-1111-4111-8111-111111111111' }
                 : {},
             ),
           },

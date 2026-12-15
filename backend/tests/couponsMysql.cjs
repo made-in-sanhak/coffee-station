@@ -21,6 +21,9 @@ test(
         "migrations/010_user_purchases.sql",
         "migrations/014_receipt_coupons.sql",
         "migrations/014_receipt_coupons.sql", // 다시 실행해도 안전해야 합니다.
+        "migrations/011_commerce.sql",
+        "migrations/013_caffeine_coach.sql",
+        "migrations/015_service_completion.sql",
       ]) {
         const sql = fs.readFileSync(path.join(__dirname, "../sql", name), "utf8");
         for (const statement of sql

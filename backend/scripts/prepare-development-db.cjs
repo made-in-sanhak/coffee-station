@@ -235,6 +235,8 @@ async function prepareDevelopmentDatabase({
     const needsCoach = coachTables.some(t => !initial.has(t)) || !(await seen(coachId));
     const couponsId = '014_receipt_coupons';
     const needsCoupons = ['receipts','coupons'].some(t => !initial.has(t)) || !(await seen(couponsId));
+    const completionId = '015_service_completion';
+    const needsCompletion = !(await seen(completionId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
@@ -256,6 +258,7 @@ async function prepareDevelopmentDatabase({
         needsOcrBudget ||
         needsCoach ||
         needsCoupons ||
+        needsCompletion ||
         !authReady ||
         needsPrices ||
         needsCaffeineOptions ||
@@ -300,6 +303,7 @@ async function prepareDevelopmentDatabase({
     await run('012_ocr_budget', await file('migrations/012_ocr_budget.sql'), needsOcrBudget);
     await run(coachId, await file('migrations/013_caffeine_coach.sql'), needsCoach);
     await run(couponsId, await file('migrations/014_receipt_coupons.sql'), needsCoupons);
+    await run(completionId, await file('migrations/015_service_completion.sql'), needsCompletion);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

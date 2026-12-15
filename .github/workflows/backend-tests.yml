@@ -42,6 +42,11 @@ jobs:
         env:
           PRODUCTION_DEMO_TEST_PORT: '3306'
         run: node --test tests/productionDemo.cjs tests/productionDemoMysql.cjs tests/productionDeploymentReviewsMysql.cjs
+      - name: Receipt reviews, coupon races and refund recovery, pickup notifications
+        env:
+          SERVICE_COMPLETION_TEST_PORT: '3306'
+          SERVICE_COMPLETION_TEST_PASSWORD: production-demo-test-only
+        run: node --test tests/serviceCompletionMysql.cjs
 
   test:
     runs-on: ubuntu-latest

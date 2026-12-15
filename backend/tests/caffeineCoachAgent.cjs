@@ -220,7 +220,7 @@ function stubDb({ records = [], menuRows = [] } = {}) {
     if (sql.startsWith('SELECT daily_limit_mg')) return [[]];
     if (sql.startsWith('SELECT id, intake FROM caffeine_intakes')) return [records.map((item, index) => ({ id: 'i' + index, intake: item }))];
     if (sql.startsWith('INSERT INTO caffeine_coach_messages')) {
-      const [, question, , answer, context] = params;
+      const [, question, , , answer, context] = params;
       messages.push({ role: 'USER', content: question, context: null }, { role: 'COACH', content: answer, context: JSON.parse(context) });
       return [[]];
     }

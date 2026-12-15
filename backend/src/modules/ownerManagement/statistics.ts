@@ -88,6 +88,7 @@ export async function ownerStatistics(
   }
   return {
     cafeId,
+    ...(await receiptStatistics(cafeId, period)),
     period: { from: period.from, to: period.to, timeZone: "Asia/Seoul" },
     previousPeriod: { from: period.previousFrom, to: period.previousTo },
     detailViews: views,
@@ -100,4 +101,20 @@ export async function ownerStatistics(
       count,
     })),
   };
+}
+
+async function receiptStatistics(cafeId: string, period: ReturnType<typeof statisticsPeriod>) {
+  const [rows] = await pool.execute<RowDataPacket[]>(`SELECT
+    DATE_FORMAT(r.confirmed_at,'%Y-%m-%d') day,COUNT(*) count FROM receipts r
+    JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
+    WHERE rc.cafe_id=? AND r.status='CONFIRMED' AND r.confirmed_at>=? AND r.confirmed_at<?
+    GROUP BY day`, [cafeId, new Date(period.previousStart), new Date(period.end)]);
+  const current = rows.filter(r => r.day >= period.from);
+  const total = current.reduce((n, r) => n + Number(r.count), 0);
+  const previous = rows.filter(r => r.day < period.from).reduce((n, r) => n + Number(r.count), 0);
+  return { verifiedReceipts: total, verifiedReceiptsChange: percentageChange(total, previous),
+    dailyVerifiedReceipts: Array.from({ length: period.days }, (_, i) => {
+      const date = dateOf(period.start + i * DAY);
+      return { date, count: Number(current.find(r => r.day === date)?.count ?? 0) };
+    }) };
 }

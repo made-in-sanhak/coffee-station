@@ -82,7 +82,7 @@ export async function scanReceipt(
 async function receiptVerification(
   req: Parameters<typeof authenticatedUser>[0],
   signedInUserId: number | undefined,
-  draft: Awaited<ReturnType<typeof scanReceipt>>,
+  draft: Awaited<ReturnType<typeof scanReceipt>> & { matchedCafeId?: string },
   base64: string,
 ): Promise<ScanVerification> {
   try {
@@ -132,9 +132,11 @@ router.post('/scan', (req, res, next) => {
       budget: { month, limit, directory: env.nodeEnv === 'production' ? '' : ocrUsageDirectory(), userId: String(res.locals.auth?.userId ?? '') },
     }).then(async draft => {
       // 인증 판단은 사용자가 고치기 전의 OCR 값으로 합니다. 실패해도 이미 읽은 결과는 돌려줍니다.
-      const verification = await receiptVerification(req, res.locals.user?.id, draft, String(req.body.base64));
+      const matched = await matchReceiptMenusWithinDeadline(draft);
+      const verification = await receiptVerification(req, res.locals.user?.id,
+        { ...draft, matchedCafeId: matched.matchedCafeId }, String(req.body.base64));
       const { storeAddresses: _storeAddresses, transactionRef: _transactionRef, ...publicDraft } =
-        await matchReceiptMenusWithinDeadline(draft);
+        matched;
       res.set('Cache-Control', 'no-store').json(ok({ ...publicDraft, ...verification }));
     }).catch(next);
   });

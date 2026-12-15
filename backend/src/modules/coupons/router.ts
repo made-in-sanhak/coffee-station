@@ -10,7 +10,8 @@ import { requireAuth } from '../../middlewares/requireAuth';
 // 만료는 따로 스케줄 작업을 두지 않고, 읽을 때 유효기간으로 EXPIRED를 계산합니다.
 const columns = `c.coupon_id id, c.title, c.cafe_id cafeId, f.name cafeName, c.discount_type type,
   c.discount_value value, c.min_spend minSpend, c.coupon_code code, c.status, c.used_at usedAt,
-  c.valid_until validUntil, c.issued_at issuedAt`;
+  c.valid_until validUntil, c.issued_at issuedAt,
+  EXISTS(SELECT 1 FROM coupon_order_claims cl WHERE cl.coupon_id=c.coupon_id) reserved`;
 
 const iso = (value: unknown) =>
   value == null ? undefined : new Date(value as string | Date).toISOString();
@@ -25,6 +26,8 @@ export function couponOutput(row: RowDataPacket, now = new Date()) {
     type: row.type,
     value: Number(row.value),
     minSpend: Number(row.minSpend),
+    reserved: Boolean(Number(row.reserved ?? 0)),
+    benefit: row.type === 'FIXED' ? `${Number(row.value).toLocaleString('ko-KR')}원 할인` : row.type === 'PERCENT' ? `${Number(row.value)}% 할인` : '상품 교환',
     expiresAt: validUntil.toISOString(),
     status,
     code: row.code,
@@ -70,6 +73,8 @@ router.post('/:couponId/use', async (req, res) => {
     );
     const row = rows[0];
     if (!row) throw new AppError(404, '쿠폰을 찾을 수 없어요.');
+    const [claims] = await conn.query<RowDataPacket[]>('SELECT order_id FROM coupon_order_claims WHERE coupon_id=?', [couponId]);
+    if (claims.length) throw new AppError(409, '주문에 적용 중인 쿠폰이에요.');
     if (row.status === 'USED') throw new AppError(409, '이미 사용한 쿠폰이에요.');
     const now = new Date();
     if (new Date(row.validUntil).getTime() <= now.getTime()) throw new AppError(409, '유효기간이 지난 쿠폰이에요.');

@@ -25,6 +25,9 @@ test(
         "migrations/008_owner_management.sql", "migrations/011_commerce.sql",
         "migrations/007_caffeine_intakes.sql",
         "migrations/010_owner_option_caffeine.sql",
+        "migrations/013_caffeine_coach.sql",
+        "migrations/014_receipt_coupons.sql",
+        "migrations/015_service_completion.sql",
       ]) {
         const sql = await fs.readFile(
           path.join(__dirname, "../sql", file),
@@ -638,7 +641,7 @@ test(
           assert.equal(empty.data.priceRequests.length, 0);
           assert.equal(empty.data.priceRequestCount, 0);
           assert.equal(empty.data.weeklyViews.length, 7);
-          assert.equal(empty.data.verifiedReceipts, undefined);
+          assert.equal(empty.data.verifiedReceipts, 0);
           assert.equal(
             (await request("/api/owner/statistics?from=2026-02-30")).status,
             400

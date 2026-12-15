@@ -1,7 +1,8 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
+import { notify } from '../notifications/service';
 
 // 영수증 인증 보상 규칙. 앱의 RECEIPTS_PER_COUPON(3)과 같은 값을 써야 진행도 표시가 맞습니다.
 export const RECEIPTS_PER_COUPON = 3;
@@ -16,6 +17,7 @@ type ScannedReceipt = {
   purchasedAt: string;
   total: number | null;
   transactionRef?: string;
+  matchedCafeId?: string;
 };
 export type ScanVerification = { id: string } | { verificationNote: string };
 
@@ -67,6 +69,7 @@ export async function registerReceiptScan(
     'INSERT INTO receipts(receipt_id,user_id,image_hash,store_name_raw,paid_at,total_amount,transaction_ref,dedupe_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
     [id, userId, imageHash, receipt.storeName.slice(0, 100), paidAt, receipt.total, receipt.transactionRef || null, dedupeHash, now],
   );
+  if (receipt.matchedCafeId) await db.query('INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,?)', [id, receipt.matchedCafeId]);
   return { id };
 }
 
@@ -121,10 +124,11 @@ async function issueReceiptCoupon(conn: PoolConnection, userId: number, nth: num
   for (let attempt = 0; ; attempt++) {
     const code = String(randomInt(1e6, 1e7)) + String(randomInt(1e6, 1e7)); // 14자리 숫자(바코드)
     try {
-      await conn.query(
+      const [inserted] = await conn.query<ResultSetHeader>(
         "INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,min_spend,coupon_code,issued_at,valid_until) VALUES(?,'VERIFICATION',?,?,'FIXED',?,0,?,?,?)",
         [userId, RECEIPT_COUPON.title, issueKey, RECEIPT_COUPON.value, code, now, validUntil],
       );
+      await notify(conn, userId, 'COUPON_ISSUED', String(inserted.insertId), '영수증 인증 쿠폰이 도착했어요', '영수증 3회 인증으로 1,000원 할인 쿠폰을 받았어요.');
       return;
     } catch (error) {
       if (!isDuplicate(error) || attempt >= 4) throw error;

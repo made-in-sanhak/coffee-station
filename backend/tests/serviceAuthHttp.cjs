@@ -156,7 +156,11 @@ test(
             text: '실제 서비스 세션으로 작성한 테스트 리뷰',
             category: '리뷰',
           };
-          const review = await post('/api/reviews', input, session.accessToken);
+          const receiptId='22222222-2222-4222-8222-222222222222';
+          const signed=await me(session.accessToken);
+          await pool.query("INSERT INTO receipts(receipt_id,user_id,image_hash,store_name_raw,paid_at,total_amount,dedupe_hash,confirmed_hash,request_key,status,confirmed_at) VALUES(?,?,REPEAT('e',64),'카페',NOW(),3000,REPEAT('f',64),REPEAT('f',64),'auth-test','CONFIRMED',NOW())",[receiptId,signed.body.data.id]);
+          await pool.query('INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,?)',[receiptId,input.cafeId]);
+          const review = await post('/api/reviews', {...input,receiptId}, session.accessToken);
           assert.equal(review.status, 201);
           const id = review.body.data.id;
           assert.equal(

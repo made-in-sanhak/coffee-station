@@ -26,7 +26,7 @@ test('MySQL HTTP workflows: compare, report, analytics, reviews, photos, likes, 
  assert.match(process.env.DB_NAME||'',/^coffee_features_test_\d+$/);
  const {app}=require('../dist/app');const {pool}=require('../dist/config/db');
  // This destructive reset is confined to an explicitly opted-in disposable DB.
- for(const table of ['community_review_images','community_review_comments','community_review_likes','cafe_price_requests','cafe_interactions','community_reviews'])await pool.query('DELETE FROM '+table);
+ for(const table of ['review_receipts','community_review_images','community_review_comments','community_review_likes','cafe_price_requests','cafe_interactions','community_reviews'])await pool.query('DELETE FROM '+table);
  await pool.query('UPDATE cafes SET review_count=0,rating_avg=0');
  await pool.query("INSERT INTO refresh_tokens(session_id,user_id,token_hash,expires_at) VALUES('11111111-1111-4111-8111-111111111111',1,REPEAT('a',64),DATE_ADD(NOW(),INTERVAL 1 DAY)) ON DUPLICATE KEY UPDATE revoked_at=NULL,expires_at=DATE_ADD(NOW(),INTERVAL 1 DAY)");
  const server=app.listen(0,'127.0.0.1');await once(server,'listening');
@@ -61,12 +61,15 @@ test('MySQL HTTP workflows: compare, report, analytics, reviews, photos, likes, 
  });
  await t.test('review creation authenticates author, persists images and updates cafe rating atomically',async()=>{
   const image={type:'image/png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5XcAAAAASUVORK5CYII='};
-  const input={cafeId:'1',rating:4,text:'라떼가 고소하고 맛있어요',category:'리뷰',images:[image],authorId:'2',verified:true};
+  const receiptId='11111111-1111-4111-8111-111111111111';
+  await pool.query("INSERT INTO receipts(receipt_id,user_id,image_hash,store_name_raw,paid_at,total_amount,dedupe_hash,confirmed_hash,request_key,status,confirmed_at) VALUES(?,1,REPEAT('c',64),'카페',NOW(),3000,REPEAT('d',64),REPEAT('d',64),'community-test','CONFIRMED',NOW())",[receiptId]);
+  await pool.query('INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,1)',[receiptId]);
+  const input={cafeId:'1',receiptId,rating:4,text:'라떼가 고소하고 맛있어요',category:'리뷰',images:[image],authorId:'2',verified:true};
   assert.equal((await call('/api/reviews','POST',input)).status,401);
   assert.equal((await call('/api/reviews','POST',{...input,rating:6},token)).status,400);
   assert.equal((await call('/api/reviews','POST',{...input,images:[{...image,base64:'YWJj'}]},token)).status,400);
   const r=await call('/api/reviews','POST',input,token);assert.equal(r.status,201);review=r.body.data;
-  assert.equal(review.authorNickname,'테스트사용자');assert.equal(review.verified,false);assert.equal(review.rating,4);assert.equal(review.imageUrls.length,1);
+  assert.equal(review.authorNickname,'테스트사용자');assert.equal(review.verified,true);assert.equal(review.rating,4);assert.equal(review.imageUrls.length,1);
   const img=await fetch(base+review.imageUrls[0]);assert.equal(img.status,200);assert.equal(img.headers.get('content-type'),'image/png');
   const [rows]=await pool.query('SELECT review_count,rating_avg FROM cafes WHERE cafe_id=1');assert.equal(rows[0].review_count,1);assert.equal(Number(rows[0].rating_avg),4);
  });

@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { pool } from "../../config/db";
 import { AppError } from "../../common/AppError";
+import { notify } from '../notifications/service';
 import {
   fingerprint,
   history,
@@ -410,6 +411,8 @@ export async function transitionOrder(
         [to, new Date(), orderId]
       );
       await history(conn, orderId, to, "OWNER_ACTION", userId);
+      if (to === 'READY') await notify(conn, Number(fresh.user_id), 'ORDER_READY', orderId,
+        '주문하신 음료가 준비됐어요', `${fresh.cafe_name}에서 픽업해 주세요. 픽업 번호: ${fresh.pickup_code}`);
     });
     return orderOutput(await orderRow(conn, orderId));
   });

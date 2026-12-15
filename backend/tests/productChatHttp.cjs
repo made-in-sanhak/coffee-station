@@ -110,7 +110,11 @@ test('two backend processes share live sessions, proposal signing and the MySQL 
       }
     } finally { await db.end(); }
   });
-  for (const file of ['schema.sql', 'migrations/001_recommendation_quota.sql']) {
+  // 실제 검색 SQL은 인증 리뷰도 조회합니다. 두 프로세스 모두 운영과 같은 스키마를 사용합니다.
+  for (const file of ['schema.sql', 'migrations/001_recommendation_quota.sql',
+    'migrations/006_community_schema.sql', 'migrations/011_commerce.sql',
+    'migrations/013_caffeine_coach.sql', 'migrations/014_receipt_coupons.sql',
+    'migrations/015_service_completion.sql']) {
     await db.query(await readFile(join(__dirname, '../sql', file), 'utf8'));
   }
   const session = async () => {

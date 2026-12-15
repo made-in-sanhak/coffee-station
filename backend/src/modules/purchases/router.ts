@@ -236,7 +236,7 @@ purchaseStatisticsRouter.get(
   requireAuth,
   async (_req, res) => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT COUNT(*) reviewCount FROM community_reviews WHERE author_id=?",
+      "SELECT COUNT(*) reviewCount FROM community_reviews WHERE author_id=? AND deleted_at IS NULL",
       [res.locals.user.id]
     );
     // 진행도는 서버 OCR로 인증(CONFIRMED)된 영수증 수로만 계산합니다.

@@ -50,7 +50,7 @@ export default function ReceiptReviewScreen({
   navigation,
   route,
 }: RootStackScreenProps<'ReceiptReview'>) {
-  const { draft: scannedDraft, localPurchaseId } = route.params;
+  const { draft: scannedDraft, localPurchaseId, reviewCafeId } = route.params;
   const preview = useRewardPreview();
   const mockScan =
     preview && scannedDraft.sample && scannedDraft.id === mockReceiptId;
@@ -144,6 +144,10 @@ export default function ReceiptReviewScreen({
     openCalendar(items[0].consumedAt, 'caffeine');
   };
   const save = async (local: boolean) => {
+    if (reviewCafeId && (local || !draft.id || draft.matchedCafeId !== reviewCafeId)) {
+      setError('선택한 매장과 일치하는 영수증을 다시 인증해 주세요. 미인증 기록으로는 리뷰를 쓸 수 없어요.');
+      return;
+    }
     if (
       (draft.sample && !mockScan) ||
       busyRef.current ||
@@ -215,6 +219,12 @@ export default function ReceiptReviewScreen({
       }
       if (localPurchaseId) await updateLocalPurchase(records[0]);
       else await addPurchases(records);
+      if (reviewCafeId) {
+        const verified = records.find(item => item.verified && item.cafeId === reviewCafeId && item.receiptId === draft.id);
+        if (!verified) throw new Error('서버에서 해당 매장의 영수증 인증을 확인하지 못했어요.');
+        navigation.popTo('ReviewWrite', { cafeId: reviewCafeId, receiptId: verified.receiptId });
+        return;
+      }
       if (localPurchaseId) navigation.goBack();
       else if (!local && (draft.scanned || draft.id) && records.length)
         setIntakeDrinks(inputs.map((input, index) => {

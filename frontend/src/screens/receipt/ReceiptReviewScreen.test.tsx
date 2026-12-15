@@ -31,23 +31,25 @@ const draft: ReceiptDraft = {
 };
 const control = (tree: Renderer.ReactTestRenderer, id: string) =>
   tree.root.findAll(node => node.props.testID === id)[0];
-const render = async (value = draft, localPurchaseId?: string) => {
+const render = async (value = draft, localPurchaseId?: string, reviewCafeId?: string) => {
   const replace = jest.fn();
+  const popTo = jest.fn();
   const goBack = jest.fn();
   let tree!: Renderer.ReactTestRenderer;
   const props = {
     navigation: {
       replace,
+      popTo,
       navigate: jest.fn(),
       goBack,
       canGoBack: () => true,
     },
-    route: { params: { draft: value, localPurchaseId } },
+    route: { params: { draft: value, localPurchaseId, reviewCafeId } },
   } as unknown as React.ComponentProps<typeof ReceiptReviewScreen>;
   await act(() => {
     tree = Renderer.create(<ReceiptReviewScreen {...props} />);
   });
-  return { tree, replace, goBack };
+  return { tree, replace, goBack, popTo };
 };
 
 beforeEach(() => {
@@ -57,6 +59,25 @@ beforeEach(() => {
   usePersonalStore.setState({ purchases: [], hydrated: true, error: null });
   useSessionStore.setState({ user: null, accessToken: null });
   mockUseResource.mockReturnValue({ data: undefined, error: null });
+});
+
+test('리뷰용 영수증은 서버 인증 후 선택한 매장 리뷰로 돌아가고 미인증·다른 매장은 차단한다', async () => {
+  useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const receipt: ReceiptDraft = { ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', purchasedAt: '2026-12-15T08:42:00Z' };
+  (api.post as jest.Mock).mockResolvedValue([{ ...receipt.items[0], source: 'ocr', id: 'purchase-id', cafeId: '101', cafeName: receipt.storeName, menuName: '아메리카노', purchasedAt: receipt.purchasedAt, total: 2000, verified: true, receiptId: receipt.id }]);
+  const first = await render(receipt, undefined, '101');
+  await act(async () => control(first.tree, 'receipt-save').props.onPress());
+  expect(first.popTo).toHaveBeenCalledWith('ReviewWrite', { cafeId: '101', receiptId: 'receipt-id' });
+  await act(() => first.tree.unmount());
+  jest.mocked(api.post).mockClear();
+  for (const invalid of [{ ...receipt, id: undefined }, { ...receipt, matchedCafeId: '102' }]) {
+    const current = await render(invalid, undefined, '101');
+    await act(async () => control(current.tree, 'receipt-save').props.onPress());
+    expect(current.popTo).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+    expect(JSON.stringify(current.tree.toJSON())).toContain('선택한 매장과 일치하는 영수증');
+    await act(() => current.tree.unmount());
+  }
 });
 
 test('직접 입력은 예시 영수증과 촬영 안내 대신 기기 저장 안내를 보여 준다', async () => {

@@ -25,6 +25,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='015_service_completion'"))[0][0].n,1);
   assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='016_commerce_deal_closure'"))[0][0].n,1);
   assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='017_regular_orders'"))[0][0].n,1);
+  assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='018_review_deletion'"))[0][0].n,1);
   const {userStore}=require('../dist/modules/auth/userStore');
   const {newRefreshToken,signAccessToken}=require('../dist/modules/auth/tokens');
   async function login(name){
@@ -63,6 +64,13 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    for (const action of ['accept','ready','complete'])
     assert.equal((await call('/owner/orders/'+order.id+'/'+action,'POST',{},owner)).status,200);
    assert.equal((await call('/orders/'+order.id)).data.status,'PICKED_UP');
+   const second = await call('/orders','POST',{...input,idempotencyKey:randomUUID()});
+   assert.equal(second.status,201);
+   assert.equal((await call('/orders/'+second.data.id+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
+   assert.equal((await call('/owner/orders/'+second.data.id+'/reject','POST',{},owner)).status,200);
+   const rejected = (await call('/orders/'+second.data.id)).data;
+   assert.equal(rejected.status,'CANCELLED');
+   assert.equal(rejected.cancellationSource,'OWNER');
   });
   await t.test('타임딜 종료는 양쪽 목록에서 제외하고 진행 중인 주문과 비공개 타임딜을 보존한다', async () => {
    const dealInput = {
@@ -121,16 +129,24 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   });
   await t.test('인증한 본인 매장 영수증만 인증 리뷰가 되고 재사용·다른 매장·다른 계정은 막는다',async()=>{
    const input={cafeId:'101',receiptId:receiptIds[0],rating:5,text:'커피가 고소하고 매장이 쾌적해요',category:'리뷰'};
-   // 앱이 영수증 선택을 붙이기 전까지 영수증 없는 리뷰는 미인증으로 저장한다(다른 매장에 써서 인증 집계와 분리).
    const plain=await call('/reviews','POST',{...input,cafeId:'102',receiptId:undefined});
-   assert.equal(plain.status,201,JSON.stringify(plain));assert.equal(plain.data.verified,false);
+   assert.equal(plain.status,400,JSON.stringify(plain));
    assert.equal((await call('/reviews','POST',{...input,receiptId:'not-a-receipt'})).status,400);
    assert.equal((await call('/reviews','POST',input,other)).status,403);
    assert.equal((await call('/reviews','POST',{...input,cafeId:'102'})).status,403);
-   const reviews=await Promise.all([call('/reviews','POST',input),call('/reviews','POST',input)]);
+   const pending=await registerReceiptScan(buyer.id,{storeName:'Made_In_Sanhak',matchedCafeId:'101',purchasedAt:new Date(Date.now()-600000).toISOString(),total:4000},randomUUID());
+   assert.equal((await call('/reviews','POST',{...input,receiptId:pending.id})).status,403);
+   const reviews=await Promise.all([call('/reviews','POST',input),call('/reviews','POST',{...input,receiptId:receiptIds[1]})]);
    assert.deepEqual(reviews.map(r=>r.status).sort(),[201,409]);
    assert.equal(reviews.find(r=>r.status===201).data.verified,true);
-   assert.equal((await call('/reviews/eligibility?cafeId=101')).data.receipts.length,2);
+   const limited=await call('/reviews/eligibility?cafeId=101');
+   assert.equal(limited.data.reviewedToday,true);assert.equal(limited.data.canReview,false);
+   assert.equal((await call('/reviews','POST',{...input,receiptId:receiptIds[1]})).status,409);
+   // 한국 자정 직전 기록은 오늘 제한에 포함하지 않습니다.
+   await pool.query('UPDATE community_reviews SET created_at=FROM_UNIXTIME(FLOOR((UNIX_TIMESTAMP()+32400)/86400)*86400-32400-1) WHERE cafe_id=101');
+   const nextDay=await call('/reviews/eligibility?cafeId=101');
+   assert.equal(nextDay.data.receipts.length,2);
+   assert.equal((await call('/reviews','POST',{...input,receiptId:nextDay.data.receipts[0].receiptId})).status,201);
    const result=await call('/recommendations/search','POST',{conditions:{maxPrice:3500}});
    assert.equal(result.status,200,JSON.stringify(result));
    assert.equal(result.data.items[0].cafe.id,'101');
@@ -156,13 +172,21 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal(edited.data.text,update.text);
    assert.equal(edited.data.verified,true);
    const [[cafe]] = await pool.query('SELECT rating_avg,review_count FROM cafes WHERE cafe_id=101');
-   assert.equal(Number(cafe.rating_avg),2);
-   assert.equal(cafe.review_count,1);
-   const plain = (await call('/reviews?cafeId=102')).data[0];
-   const plainPath = '/reviews/'+plain.id;
-   assert.equal((await call(plainPath,'DELETE',null)).status,200);
-   assert.equal((await call(plainPath)).status,404);
-   assert.deepEqual((await call('/reviews?cafeId=102')).data,[]);
+   assert.equal(Number(cafe.rating_avg),3.5);
+   assert.equal(cafe.review_count,2);
+   const [[used]] = await pool.query('SELECT receipt_id FROM review_receipts WHERE review_id=?',[review.id]);
+   assert.equal((await call(path+'/comments','POST',{text:'댓글'})).status,201);
+   assert.equal((await call(path,'DELETE',null)).status,200);
+   assert.equal((await call(path)).status,404);
+   assert.equal((await call(path+'/comments','POST',{text:'다른 댓글'})).status,404);
+   assert.equal((await call('/reviews?cafeId=101')).data.length,1);
+   assert.equal((await call('/users/me/statistics')).data.reviewCount,1);
+   const [[deleted]] = await pool.query('SELECT content FROM community_reviews WHERE id=?',[review.id]);
+   assert.equal(deleted.content,'');
+   assert.equal((await call('/reviews/eligibility?cafeId=101')).data.reviewedToday,true);
+   await pool.query('UPDATE community_reviews SET created_at=DATE_SUB(created_at,INTERVAL 1 DAY) WHERE id=?',[review.id]);
+   assert.equal((await call('/reviews/eligibility?cafeId=101')).data.receipts.some(r=>r.receiptId===used.receipt_id),false);
+   assert.equal((await call('/reviews','POST',{...update,cafeId:'101',receiptId:used.receipt_id})).status,409);
   });
   let couponId,dealId,orderId;
   await t.test('동일 쿠폰을 다른 주문이 경쟁하면 하나만 예약하고 동일 요청은 원 주문을 복구한다',async()=>{
@@ -221,6 +245,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   });
   await t.test('기존 기록에 마이그레이션을 재실행해도 주문·인증·리뷰·쿠폰을 보존한다',async()=>{
    await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/015_service_completion.sql'),'utf8'));
+   await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/018_review_deletion.sql'),'utf8'));
    assert.equal((await call('/owner/statistics?cafeId=101','GET',null,owner)).data.verifiedReceipts,3);
    assert.equal((await call('/reviews?cafeId=101')).data.length,1);
   });
@@ -242,11 +267,46 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     await payments.preparePayment(o.data.id,buyer.id,randomUUID());
     await assert.rejects(payments.paymentCallback(o.data.id,state,'approve','test-pg'));
     assert.equal((await call('/orders/'+o.data.id)).data.status,'PAID');
-    await assert.rejects(payments.cancelOrder(o.data.id,buyer.id));
+    await assert.rejects(payments.cancelOrder(o.data.id,owner.id,true));
     const [[held]]=await pool.query('SELECT status FROM coupons WHERE coupon_id=?',[issued.insertId]);assert.equal(held.status,'USED');
-    assert.equal((await call('/orders/'+o.data.id)).data.status,'CANCELLED');
+    const cancelled=await call('/orders/'+o.data.id);
+    assert.equal(cancelled.data.status,'CANCELLED');assert.equal(cancelled.data.cancellationSource,'OWNER');
     assert.equal((await call('/orders/'+o.data.id)).data.status,'CANCELLED');
     const [[restored]]=await pool.query('SELECT status FROM coupons WHERE coupon_id=?',[issued.insertId]);assert.equal(restored.status,'ACTIVE');assert.equal(cancelCalls,1);
+   } finally {
+    Object.assign(gateway,saved);
+    for(const key of Object.keys(process.env))if(!(key in previous))delete process.env[key];
+    Object.assign(process.env,previous);
+   }
+  });
+  await t.test('승인 미확정으로 거절된 점주 취소는 이력을 남기지 않고 이후 고객 취소와 구분한다',async()=>{
+   const gateway=require('../dist/modules/commerce/gateway').paymentGateway,saved={...gateway};
+   const payments=require('../dist/modules/commerce/payments'),previous={...process.env};
+   try {
+    Object.assign(process.env,{PAYMENT_MODE:'',KAKAOPAY_SECRET_KEY:'test-only',KAKAOPAY_CID:'TC0ONETIME',KAKAOPAY_CALLBACK_BASE_URL:'https://payment.example'});
+    const d=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:3,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
+    const input={dealId:d.data.id,quantity:1,expectedTotal:2500,termsAccepted:true,privacyAccepted:true};
+    const o=await call('/orders','POST',{...input,idempotencyKey:randomUUID()});assert.equal(o.status,201);
+    let state,provider;
+    gateway.ready=async(order,token)=>{state=token;provider={tid:'T'+order.id,partner_order_id:order.id,partner_user_id:order.userId,amount:{total:order.total},status:'AUTH_PASSWORD',canceled_amount:{total:0}};return {tid:provider.tid,url:'https://online-payment.kakaopay.com/test'};};
+    gateway.lookup=async()=>provider;
+    gateway.approve=async()=>{throw new Error('approval result unknown');};
+    gateway.cancel=async(_tid,total)=>{provider={...provider,status:'CANCEL_PAYMENT',canceled_amount:{total}};return provider;};
+    await payments.preparePayment(o.data.id,buyer.id,randomUUID());
+    await assert.rejects(payments.paymentCallback(o.data.id,state,'approve','test-pg'));
+    await assert.rejects(payments.cancelOrder(o.data.id,owner.id,true),error=>error.status===409);
+    const ownerCount=async id=>(await pool.query("SELECT COUNT(*) n FROM commerce_order_history WHERE order_id=? AND reason='OWNER_CANCEL_REQUESTED'",[id]))[0][0].n;
+    assert.equal(await ownerCount(o.data.id),0);
+    provider={...provider,status:'SUCCESS_PAYMENT'};
+    assert.equal((await payments.getOrder(o.data.id,buyer.id)).status,'PAID');
+    const customer=await payments.cancelOrder(o.data.id,buyer.id);
+    assert.equal(customer.status,'CANCELLED');assert.equal(customer.cancellationSource,undefined);
+    assert.equal(await ownerCount(o.data.id),0);
+    const unpaid=await call('/orders','POST',{...input,idempotencyKey:randomUUID()});assert.equal(unpaid.status,201);
+    const rejected=await payments.cancelOrder(unpaid.data.id,owner.id,true);
+    assert.equal(rejected.status,'CANCELLED');assert.equal(rejected.cancellationSource,'OWNER');
+    await payments.cancelOrder(unpaid.data.id,owner.id,true);
+    assert.equal(await ownerCount(unpaid.data.id),1);
    } finally {
     Object.assign(gateway,saved);
     for(const key of Object.keys(process.env))if(!(key in previous))delete process.env[key];
@@ -282,6 +342,8 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     await admin.query(await read('migrations/016_commerce_deal_closure.sql'));
     await admin.query(await read('migrations/017_regular_orders.sql'));
     await admin.query(await read('migrations/017_regular_orders.sql'));
+    await admin.query(await read('migrations/018_review_deletion.sql'));
+    await admin.query(await read('migrations/018_review_deletion.sql'));
     const [[existingDeal]] = await admin.query('SELECT id,active,closed_at FROM commerce_deals');
     assert.deepEqual(existingDeal, { id: deal, active: 1, closed_at: null });
     const [[row]]=await admin.query('SELECT id,deal_id,total,coupon_discount,regular_cafe_id FROM commerce_orders');

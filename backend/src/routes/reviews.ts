@@ -8,6 +8,7 @@ import { ok } from '../common/response';
 import { AppError } from '../common/AppError';
 import { actor } from '../modules/community/auth';
 import { receiptIdOf } from '../modules/coupons/rewards';
+import { reviewedToday, DAILY_REVIEW_MESSAGE } from '../modules/community/reviewPolicy';
 import { object, text, id, integer, category, bad } from '../modules/community/validation';
 
 const router = Router();
@@ -31,7 +32,7 @@ async function serialized(rows: RowDataPacket[]) {
    imageUrls:images.filter(i=>i.review_id===r.id).map(i=>'/api/review-images/'+i.id)}));
 }
 async function detail(value: string, viewer: string | null) {
- const [rows] = await pool.execute<RowDataPacket[]>(select+' WHERE r.id=?', [viewer,viewer,value]);
+ const [rows] = await pool.execute<RowDataPacket[]>(select+' WHERE r.id=? AND r.deleted_at IS NULL', [viewer,viewer,value]);
  if (!rows.length) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
  return (await serialized(rows))[0];
 }
@@ -51,11 +52,14 @@ function photos(value: unknown): { type:string; data:Buffer }[] {
  });
 }
 async function updateCafeRating(connection: PoolConnection, cafeId: string) {
- await connection.execute(`UPDATE cafes SET review_count=(SELECT COUNT(*) FROM community_reviews WHERE cafe_id=?),rating_avg=(SELECT COALESCE(AVG(rating),0) FROM community_reviews WHERE cafe_id=?) WHERE cafe_id=?`,
+ await connection.execute(`UPDATE cafes SET
+   review_count=(SELECT COUNT(*) FROM community_reviews WHERE cafe_id=? AND deleted_at IS NULL),
+   rating_avg=(SELECT COALESCE(AVG(rating),0) FROM community_reviews WHERE cafe_id=? AND deleted_at IS NULL)
+   WHERE cafe_id=?`,
    [cafeId,cafeId,cafeId]);
 }
 router.get('/',async(req,res)=>{
- const user=await actor(req); const where:string[]=[]; const args:(string|null)[]=[user?.id??null,user?.id??null];
+ const user=await actor(req); const where=['r.deleted_at IS NULL']; const args:(string|null)[]=[user?.id??null,user?.id??null];
  if(req.query.cafeId!==undefined){where.push('r.cafe_id=?');args.push(id(req.query.cafeId,'매장 ID'));}
  if(req.query.authorId!==undefined){
    const author=id(req.query.authorId,'작성자 ID');
@@ -63,39 +67,41 @@ router.get('/',async(req,res)=>{
    where.push('r.author_id=?');args.push(author);
  }
  if(req.query.category!==undefined && req.query.category!=='전체'){where.push('r.category=?');args.push(category(req.query.category));}
- const [rows]=await pool.execute<RowDataPacket[]>(select+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY r.created_at DESC,r.id DESC',args);
+ const [rows]=await pool.execute<RowDataPacket[]>(select+' WHERE '+where.join(' AND ')+' ORDER BY r.created_at DESC,r.id DESC',args);
  res.json(ok(await serialized(rows)));
 });
 router.get('/eligibility',async(req,res)=>{
  const user=(await actor(req,true))!;
  const cafeId=id(req.query.cafeId,'매장 ID');
+ const dailyLimit=await reviewedToday(pool,user.id,cafeId);
+ if(dailyLimit){res.set('Cache-Control','no-store').json(ok({canReview:false,reviewedToday:true,message:DAILY_REVIEW_MESSAGE,receipts:[]}));return;}
  const [rows]=await pool.execute<RowDataPacket[]>(`SELECT r.receipt_id receiptId,r.paid_at purchasedAt,r.total_amount total
    FROM receipts r JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
    WHERE r.user_id=? AND rc.cafe_id=? AND r.status='CONFIRMED'
    AND NOT EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.receipt_id=r.receipt_id)
    ORDER BY r.paid_at DESC LIMIT 50`,[user.id,cafeId]);
- res.json(ok({canReview:rows.length>0,receipts:rows}));
+ res.set('Cache-Control','no-store').json(ok({canReview:rows.length>0,reviewedToday:false,
+   message:rows.length?null:'이 매장의 사용하지 않은 인증 영수증이 필요해요.',receipts:rows}));
 });
 router.post('/',async(req,res)=>{
  const user=(await actor(req,true))!;const body=object(req.body);
  const cafeId=id(body.cafeId,'매장 ID'),rating=integer(body.rating,'별점',1,5),content=text(body.text,'리뷰',2000),cat=category(body.category),images=photos(body.images);
  const review=randomUUID();
- // 영수증을 함께 보내면 인증 리뷰로 저장합니다. 앱이 영수증 선택을 붙이기 전까지는 영수증 없는 리뷰도
- // 미인증(verified=false)으로 받습니다. 인증 여부는 언제나 서버가 판단합니다.
- const receiptId=body.receiptId==null?null:receiptIdOf(body.receiptId);
+ const receiptId=receiptIdOf(body.receiptId);
  await transaction(async connection=>{
+   // 구매 인증도 사용자 행부터 잠급니다. 인증 저장과 리뷰 작성의 잠금 순서를 맞춥니다.
+   await connection.execute('SELECT user_id FROM users WHERE user_id=? FOR UPDATE',[user.id]);
    const [cafes]=await connection.execute<RowDataPacket[]>('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE',[cafeId]);
    if(!cafes.length)throw new AppError(404,'매장을 찾을 수 없습니다.');
-   if(receiptId){
+   if(await reviewedToday(connection,user.id,cafeId))throw new AppError(409,DAILY_REVIEW_MESSAGE);
    const [receipts]=await connection.execute<RowDataPacket[]>(`SELECT r.receipt_id FROM receipts r
      JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
      WHERE r.receipt_id=? AND r.user_id=? AND r.status='CONFIRMED' AND rc.cafe_id=? FOR UPDATE`,[receiptId,user.id,cafeId]);
    if(!receipts.length)throw new AppError(403,'이 매장에서 인증한 본인 영수증이 필요합니다.');
    const [used]=await connection.execute<RowDataPacket[]>('SELECT review_id FROM review_receipts WHERE receipt_id=?',[receiptId]);
    if(used.length)throw new AppError(409,'이미 리뷰를 작성한 영수증입니다.');
-   }
    await connection.execute('INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content,category) VALUES(?,?,?,?,?,?,?)',[review,cafeId,user.id,user.nickname,rating,content,cat]);
-   if(receiptId)await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
+   await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
    for(let i=0;i<images.length;i++)await connection.execute('INSERT INTO community_review_images(id,review_id,position,mime_type,image_data) VALUES(?,?,?,?,?)',[randomUUID(),review,i,images[i].type,images[i].data]);
    await updateCafeRating(connection,cafeId);
  });
@@ -108,15 +114,20 @@ router.get('/:id/comments',async(req,res)=>{
 });
 router.post('/:id/comments',async(req,res)=>{
  const user=(await actor(req,true))!;const value=reviewId(req.params.id),content=text(object(req.body).text,'댓글',1000);
- await detail(value,user.id);const comment=randomUUID();
- await pool.execute('INSERT INTO community_review_comments(id,review_id,author_id,content) VALUES(?,?,?,?)',[comment,value,user.id,content]);
- const [rows]=await pool.execute<RowDataPacket[]>('SELECT id,content text,created_at createdAt FROM community_review_comments WHERE id=?',[comment]);
- res.status(201).json(ok({...rows[0],authorNickname:user.nickname}));
+ const comment=randomUUID();
+ const saved = await transaction(async connection => {
+   const [[review]] = await connection.execute<RowDataPacket[]>('SELECT id FROM community_reviews WHERE id=? AND deleted_at IS NULL FOR UPDATE',[value]);
+   if (!review) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
+   await connection.execute('INSERT INTO community_review_comments(id,review_id,author_id,content) VALUES(?,?,?,?)',[comment,value,user.id,content]);
+   const [[row]]=await connection.execute<RowDataPacket[]>('SELECT id,content text,created_at createdAt FROM community_review_comments WHERE id=?',[comment]);
+   return row;
+ });
+ res.status(201).json(ok({...saved,authorNickname:user.nickname}));
 });
 router.post('/:id/like',async(req,res)=>{
  const user=(await actor(req,true))!;const value=reviewId(req.params.id);
  await transaction(async connection=>{
-   const [rows]=await connection.execute<RowDataPacket[]>('SELECT id FROM community_reviews WHERE id=? FOR UPDATE',[value]);
+   const [rows]=await connection.execute<RowDataPacket[]>('SELECT id FROM community_reviews WHERE id=? AND deleted_at IS NULL FOR UPDATE',[value]);
    if(!rows.length)throw new AppError(404,'리뷰를 찾을 수 없습니다.');
    const [likes]=await connection.execute<RowDataPacket[]>('SELECT user_id FROM community_review_likes WHERE review_id=? AND user_id=?',[value,user.id]);
    await connection.execute(likes.length?'DELETE FROM community_review_likes WHERE review_id=? AND user_id=?':'INSERT INTO community_review_likes(review_id,user_id) VALUES(?,?)',[value,user.id]);
@@ -125,20 +136,25 @@ router.post('/:id/like',async(req,res)=>{
 });
 async function changeOwnReview(value: string, userId: string, update?: { rating: number; content: string; cat: string }) {
  const [[review]] = await pool.execute<RowDataPacket[]>(
-   'SELECT CAST(cafe_id AS CHAR) cafeId,CAST(author_id AS CHAR) authorId FROM community_reviews WHERE id=?', [value]);
+   'SELECT CAST(cafe_id AS CHAR) cafeId,CAST(author_id AS CHAR) authorId FROM community_reviews WHERE id=? AND deleted_at IS NULL', [value]);
  if (!review) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
  if (review.authorId !== userId) throw new AppError(403,'내 리뷰만 수정하거나 삭제할 수 있습니다.');
  await transaction(async connection => {
    // 리뷰 등록과 같은 순서로 매장을 먼저 잠급니다.
    await connection.execute('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE', [review.cafeId]);
    const [[current]] = await connection.execute<RowDataPacket[]>(
-     'SELECT id FROM community_reviews WHERE id=? AND author_id=? FOR UPDATE', [value,userId]);
+     'SELECT id FROM community_reviews WHERE id=? AND author_id=? AND deleted_at IS NULL FOR UPDATE', [value,userId]);
    if (!current) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
    if (update)
      await connection.execute('UPDATE community_reviews SET rating=?,content=?,category=? WHERE id=?',
        [update.rating,update.content,update.cat,value]);
-   else
-     await connection.execute('DELETE FROM community_reviews WHERE id=?', [value]);
+   else {
+     // 이용한 영수증과 작성 시각은 재작성 제한에 사용하고 공개 콘텐츠는 지웁니다.
+     await connection.execute("UPDATE community_reviews SET deleted_at=CURRENT_TIMESTAMP(3),content='',author_nickname='' WHERE id=?", [value]);
+     await connection.execute('DELETE FROM community_review_comments WHERE review_id=?', [value]);
+     await connection.execute('DELETE FROM community_review_likes WHERE review_id=?', [value]);
+     await connection.execute('DELETE FROM community_review_images WHERE review_id=?', [value]);
+   }
    await updateCafeRating(connection,review.cafeId);
  });
 }

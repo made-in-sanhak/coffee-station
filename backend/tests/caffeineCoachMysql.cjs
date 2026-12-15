@@ -19,7 +19,7 @@ test(
       // 013은 두 번 적용해도 같아야 합니다(CREATE TABLE IF NOT EXISTS).
       for (const name of ['schema.sql', 'migrations/006_community_schema.sql', 'migrations/007_caffeine_intakes.sql',
         'migrations/013_caffeine_coach.sql', 'migrations/013_caffeine_coach.sql',
-        'migrations/011_commerce.sql','migrations/014_receipt_coupons.sql','migrations/015_service_completion.sql']) {
+        'migrations/011_commerce.sql','migrations/014_receipt_coupons.sql','migrations/015_service_completion.sql','migrations/018_review_deletion.sql']) {
         const sql = fs.readFileSync(path.join(__dirname, '../sql', name), 'utf8');
         for (const statement of sql.replace(/^\s*--.*$/gm, '').split(';').filter(s => s.trim())) await pool.query(statement);
       }

@@ -6,7 +6,7 @@ import { Bell, ChevronDown, ChevronRight, MapPin, ScanLine, Search, Settings, Sp
 import { mockRewardsCoupons, useMockRewards } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
 import type { Cafe, Coupon } from '../../app/domain';
-import { Board, BoardDigits, Screen, V2StoreLogo, formatMoney, tokens } from '../../app/ui';
+import { Board, BoardDigits, Button, Screen, V2StoreLogo, formatMoney, tokens } from '../../app/ui';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 import { useSessionStore } from '../../store/sessionStore';
@@ -106,6 +106,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
         <Text style={s.placeholder}>카페, 메뉴, 이벤트 검색</Text>
       </Pressable>
       {isServiceUser && !preview && <ActiveOrderEntry navigation={navigation} />}
+      {isServiceUser && !preview && <Button label="주문·픽업 내역" variant="outline" onPress={() => navigation.navigate('OrderHistory')} />}
       <Board style={s.board}>
         <View style={s.row}>
           <Text style={s.boardMeta}>오늘 우리 동네 아아 최저가</Text>

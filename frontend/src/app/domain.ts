@@ -254,6 +254,7 @@ export interface OrderQuote {
   couponDiscount?: number;
 }
 export interface Order extends OrderQuote {
+  cancellationSource?: 'OWNER';
   cancellationPending?: boolean;
   id: Id;
   cafeId: Id;

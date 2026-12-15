@@ -114,7 +114,7 @@ test('two backend processes share live sessions, proposal signing and the MySQL 
   for (const file of ['schema.sql', 'migrations/001_recommendation_quota.sql',
     'migrations/006_community_schema.sql', 'migrations/011_commerce.sql',
     'migrations/013_caffeine_coach.sql', 'migrations/014_receipt_coupons.sql',
-    'migrations/015_service_completion.sql']) {
+    'migrations/015_service_completion.sql', 'migrations/018_review_deletion.sql']) {
     await db.query(await readFile(join(__dirname, '../sql', file), 'utf8'));
   }
   const session = async () => {

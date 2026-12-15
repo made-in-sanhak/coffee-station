@@ -29,6 +29,13 @@ import { MAX_REVIEW_IMAGES, reviewPhotoInput } from './reviewImages';
 import { requestCommunityLogin } from './communityLogin';
 import ReviewPhotos from './ReviewPhotos';
 
+interface ReviewEligibility {
+  canReview: boolean;
+  reviewedToday: boolean;
+  message?: string | null;
+  receipts: { receiptId: string; purchasedAt: string; total: number }[];
+}
+
 export default function ReviewWriteScreen({
   navigation,
   route,
@@ -39,6 +46,7 @@ export default function ReviewWriteScreen({
   const preview = env.useMockApi && !token;
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Cafe | null>(null);
+  const [receiptId, setReceiptId] = useState<string | null>(route.params?.receiptId ?? null);
   const [rating, setRating] = useState(edit?.rating ?? 5);
   const [text, setText] = useState(edit?.text ?? '');
   const [category, setCategory] = useState(edit?.category || '리뷰');
@@ -56,6 +64,13 @@ export default function ReviewWriteScreen({
     { query: query || undefined },
     !edit && !selected,
   );
+  const eligibility = useResource<ReviewEligibility>('/api/reviews/eligibility', { cafeId: selected?.id }, !edit && !!token && !!selected && !preview);
+  const reloadEligibility = eligibility.reload;
+  useEffect(() => {
+    if (!edit && token && selected) return navigation.addListener?.('focus', reloadEligibility);
+  }, [edit, token, selected, navigation, reloadEligibility]);
+  useEffect(() => { setReceiptId(route.params?.receiptId ?? null); }, [route.params?.receiptId, selected?.id]);
+  const selectedReceipt = eligibility.data?.receipts.find(item => item.receiptId === receiptId);
   useEffect(() => {
     if (initial.data) setSelected(initial.data);
   }, [initial.data]);
@@ -81,14 +96,22 @@ export default function ReviewWriteScreen({
     try {
       const body = makeReviewInput(edit?.cafeId ?? selected?.id ?? '', rating, text, category);
       setSaving(true);
-      const review = edit
-        ? await api.patch<Review>(`/api/reviews/${encodeURIComponent(edit.id)}`, { rating: body.rating, text: body.text, category: body.category })
-        : await api.post<Review>('/api/reviews', { ...body, images: images.map(reviewPhotoInput) });
-      await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
-      if (navigation.isFocused?.() !== false) {
-        if (edit) navigation.goBack();
-        else navigation.replace('ReviewDetail', { reviewId: review.id });
+      if (edit) {
+        await api.patch<Review>(`/api/reviews/${encodeURIComponent(edit.id)}`, { rating: body.rating, text: body.text, category: body.category });
+        await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
+        if (navigation.isFocused?.() !== false) navigation.goBack();
+        return;
       }
+      if (!selected || !selectedReceipt) throw new Error('이 매장의 영수증을 인증하고 선택해 주세요.');
+      const current = await api.get<ReviewEligibility>('/api/reviews/eligibility', { cafeId: selected.id });
+      if (!current.canReview || !current.receipts.some(item => item.receiptId === receiptId)) {
+        reloadEligibility();
+        throw new Error(current.message ?? '사용하지 않은 인증 영수증이 필요해요.');
+      }
+      const review = await api.post<Review>('/api/reviews', { ...body, receiptId, images: images.map(reviewPhotoInput) });
+      await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
+      if (navigation.isFocused?.() !== false)
+        navigation.replace('ReviewDetail', { reviewId: review.id });
     } catch (reason) {
       setError(readableError(reason));
     } finally {
@@ -150,6 +173,19 @@ export default function ReviewWriteScreen({
           )}
         </>
       )}
+      {selected && token && <Card>
+        <Text style={s.title}>방문 영수증 인증</Text>
+        <Text style={s.muted}>리뷰마다 사용하지 않은 인증 영수증이 필요하며, 하루에 같은 매장에 한 번만 작성할 수 있어요.</Text>
+        {eligibility.loading && <Notice>인증 영수증을 확인하고 있어요.</Notice>}
+        {eligibility.error && <Empty message={eligibility.error} onRetry={reloadEligibility} />}
+        {eligibility.data?.message && <Notice>{eligibility.data.message}</Notice>}
+        {eligibility.data?.receipts.map(item => <Button key={item.receiptId}
+          label={`${receiptId === item.receiptId ? '선택됨 · ' : ''}${new Date(item.purchasedAt).toLocaleDateString('ko-KR')} · ${item.total.toLocaleString('ko-KR')}원 영수증`}
+          variant={receiptId === item.receiptId ? 'primary' : 'outline'} disabled={saving}
+          onPress={() => setReceiptId(item.receiptId)} />)}
+        <Button label="영수증 인증하기" variant="outline" disabled={saving || !!eligibility.data?.reviewedToday}
+          onPress={() => navigation.navigate('Receipt', { reviewCafeId: selected.id })} />
+      </Card>}
       </>}
       <View style={s.wrap}>
         {['리뷰', '신메뉴', '질문'].map(label => (
@@ -216,7 +252,7 @@ export default function ReviewWriteScreen({
         label={edit ? '변경사항 저장' : token || preview ? '리뷰 등록' : '로그인하고 리뷰 쓰기'}
         onPress={submit}
         loading={saving}
-        disabled={picking || preview}
+        disabled={picking || preview || (!edit && !!token && (!selectedReceipt || !eligibility.data?.canReview || !!eligibility.error || eligibility.loading))}
       />
     </Screen>
   );

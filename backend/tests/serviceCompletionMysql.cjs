@@ -179,7 +179,12 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call(path,'DELETE',null)).status,200);
    assert.equal((await call(path)).status,404);
    assert.equal((await call(path+'/comments','POST',{text:'다른 댓글'})).status,404);
-   assert.equal((await call('/reviews?cafeId=101')).data.length,1);
+   const remaining = (await call('/reviews?cafeId=101')).data;
+   assert.equal(remaining.length,1);
+   assert.equal(remaining[0].rating,5);
+   const [[afterDelete]] = await pool.query('SELECT rating_avg,review_count FROM cafes WHERE cafe_id=101');
+   assert.equal(Number(afterDelete.rating_avg),5);
+   assert.equal(afterDelete.review_count,1);
    assert.equal((await call('/users/me/statistics')).data.reviewCount,1);
    const [[deleted]] = await pool.query('SELECT content FROM community_reviews WHERE id=?',[review.id]);
    assert.equal(deleted.content,'');
@@ -244,10 +249,11 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal(list.data.unreadCount,55+before.length);
   });
   await t.test('기존 기록에 마이그레이션을 재실행해도 주문·인증·리뷰·쿠폰을 보존한다',async()=>{
+   const before = (await call('/reviews?cafeId=101')).data;
    await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/015_service_completion.sql'),'utf8'));
    await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/018_review_deletion.sql'),'utf8'));
    assert.equal((await call('/owner/statistics?cafeId=101','GET',null,owner)).data.verifiedReceipts,3);
-   assert.equal((await call('/reviews?cafeId=101')).data.length,1);
+   assert.deepEqual((await call('/reviews?cafeId=101')).data,before);
   });
   await t.test('결제사 승인·환불 응답이 유실돼도 조회로 복구하기 전에는 쿠폰을 풀지 않는다',async()=>{
    const gateway=require('../dist/modules/commerce/gateway').paymentGateway, saved={...gateway};

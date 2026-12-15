@@ -112,6 +112,7 @@ test('리뷰 수정은 기존 글을 불러오고 본문과 별점·분류만 �
   try {
     const input = tree.root.findAll(node => node.props.multiline && typeof node.props.onChangeText === 'function')[0];
     expect(input.props.value).toBe(review.text);
+    expect(button(tree, '변경사항 저장').props.disabled).toBe(false);
     await act(() => input.props.onChangeText('고친 리뷰'));
     await act(async () => button(tree, '변경사항 저장').props.onPress());
     expect(api.patch).toHaveBeenCalledWith('/api/reviews/review-1', { rating: 5, text: '고친 리뷰', category: '리뷰' });

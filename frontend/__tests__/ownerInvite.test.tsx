@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Alert, Text, TextInput } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   applyInviteCodeInput,
@@ -251,6 +251,7 @@ test('developer code creates a real session and returns to the invite flow witho
 });
 
 test('login links to the owner login, which returns to the invite screen after kakao login', async () => {
+  mockCanUseDevelopmentOwner.mockReturnValue(false);
   const navigation = nav();
   let tree!: Renderer.ReactTestRenderer;
   await act(() => {
@@ -265,6 +266,7 @@ test('login links to the owner login, which returns to the invite screen after k
     tree = Renderer.create(<OwnerLoginScreen {...({ navigation, route: route('OwnerLogin', undefined) } as any)} />);
   });
   expect(hasText(tree, '점주 센터')).toBe(true);
+  expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
   await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
   expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
     returnTo: { name: 'OwnerInvite', params: { code: 'K72MQ8' } },
@@ -272,6 +274,39 @@ test('login links to the owner login, which returns to the invite screen after k
   await act(() => pressable(tree, 'owner-login-user').props.onPress());
   expect(navigation.goBack).toHaveBeenCalled();
   await act(() => tree.unmount());
+});
+
+test('초대 링크로 로그인하다 취소·실패해도 재시도에 코드를 유지하고 새 링크가 오면 교체한다', async () => {
+  useOwnerInviteStore.setState({ pendingCode: 'K72MQ8' });
+  const navigation = nav();
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<OwnerLoginScreen {...({
+      navigation, route: route('OwnerLogin', undefined),
+    } as any)} />);
+  });
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+      expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+        returnTo: { name: 'OwnerInvite', params: { code: 'K72MQ8' } },
+      });
+      expect(useOwnerInviteStore.getState().pendingCode).toBeNull();
+      // 카카오 화면에서 뒤로 가면 기존 점주 로그인 화면이 다시 보입니다.
+      navigation.goBack();
+    }
+    useOwnerInviteStore.setState({ pendingCode: 'AB1234' });
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+      returnTo: { name: 'OwnerInvite', params: { code: 'AB1234' } },
+    });
+    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
+      returnTo: { name: 'OwnerInvite', params: { code: 'AB1234' } },
+    });
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('user and owner can start server Kakao login without a bundled key', async () => {
@@ -300,34 +335,30 @@ test('user and owner can start server Kakao login without a bundled key', async 
   await act(() => tree.unmount());
 });
 
-test('the production owner login collects an invite before Kakao and carries it to verification', async () => {
+test('the production owner login collects the invite only on the screen after Kakao', async () => {
   env.useMockApi = false;
   mockCanUseDevelopmentOwner.mockReturnValue(false);
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const navigation = nav();
   let tree!: Renderer.ReactTestRenderer;
   try {
     await act(() => {
       tree = Renderer.create(<OwnerLoginScreen {...({ navigation, route: route('OwnerLogin', undefined) } as any)} />);
     });
-    const input = () => tree.root.findByType(TextInput);
-    expect(input().props.testID).toBe('owner-invite-code');
-    await act(() => input().props.onChangeText('k7'));
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
     await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
-    expect(alert).toHaveBeenCalledWith('초대 코드 확인', expect.any(String));
-    expect(navigation.navigate).not.toHaveBeenCalled();
-
-    await act(() => input().props.onChangeText(' k7-2m q8 '));
-    expect(input().props.value).toBe('K72MQ8');
-    await act(() => pressable(tree, 'owner-invite-confirm').props.onPress());
     expect(navigation.navigate).toHaveBeenCalledWith('KakaoLogin', {
-      returnTo: { name: 'OwnerInvite', params: { code: 'K72MQ8' } },
+      returnTo: { name: 'OwnerInvite', params: undefined },
     });
     expect(mockVerify).not.toHaveBeenCalled();
     expect(mockDevelopmentLogin).not.toHaveBeenCalled();
+
+    await act(() => {
+      tree.update(<OwnerInviteScreen {...({ navigation, route: route('OwnerInvite', undefined) } as any)} />);
+    });
+    await act(() => digitInputs(tree)[0].props.onChangeText(' k7-2m q8 '));
+    expect(digitInputs(tree).map(input => input.props.value).join('')).toBe('K72MQ8');
   } finally {
     await act(() => tree?.unmount());
-    alert.mockRestore();
   }
 });
 
@@ -337,7 +368,7 @@ test('DEVOWN opens only the registered demonstration cafe without an authenticat
   const { useAuthStore } = require('../src/store/authStore');
   const previousAuth = useAuthStore.getState();
   const navigation = nav();
-  const props = { navigation, route: route('OwnerLogin', undefined) };
+  const props = { navigation, route: route('OwnerLogin', { demo: true }) };
   let tree!: Renderer.ReactTestRenderer;
   const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   let respond!: (response: Response) => void;
@@ -346,16 +377,12 @@ test('DEVOWN opens only the registered demonstration cafe without an authenticat
   );
   try {
     await act(() => { tree = Renderer.create(<OwnerLoginScreen {...(props as any)} />); });
-    expect(pressable(tree, 'owner-invite-confirm').props.disabled).toBe(true);
+    expect(pressable(tree, 'owner-demo-confirm').props.disabled).toBe(true);
     await act(() => tree.root.findByType(TextInput).props.onChangeText('devown'));
-    await act(() => pressable(tree, 'owner-invite-confirm').props.onPress());
+    await act(() => pressable(tree, 'owner-demo-confirm').props.onPress());
     expect(navigation.navigate.mock.calls).toEqual([['OwnerDemo']]);
     expect(useAuthStore.getState()).toBe(previousAuth);
     expect(fetchSpy).not.toHaveBeenCalled();
-    await act(() => pressable(tree, 'owner-login-kakao').props.onPress());
-    expect(navigation.navigate).toHaveBeenLastCalledWith('KakaoLogin', {
-      returnTo: { name: 'OwnerDemo', params: undefined },
-    });
 
     await act(() => {
       tree.update(

@@ -3,7 +3,7 @@ import { pool } from "../../config/db";
 import { dealSelect, dealOutput, nowSql } from "./model";
 export async function commerceDashboard(cafeId: string) {
   const [deals] = await pool.query<RowDataPacket[]>(
-    dealSelect + " WHERE d.cafe_id=? ORDER BY d.created_at DESC LIMIT 200",
+    dealSelect + " WHERE d.cafe_id=? AND d.closed_at IS NULL ORDER BY d.created_at DESC LIMIT 200",
     [cafeId]
   );
   const [metrics] = await pool.query<RowDataPacket[]>(

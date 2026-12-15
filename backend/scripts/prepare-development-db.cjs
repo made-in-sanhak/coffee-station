@@ -237,6 +237,8 @@ async function prepareDevelopmentDatabase({
     const needsCoupons = ['receipts','coupons'].some(t => !initial.has(t)) || !(await seen(couponsId));
     const completionId = '015_service_completion';
     const needsCompletion = !(await seen(completionId));
+    const dealClosureId = '016_commerce_deal_closure';
+    const needsDealClosure = needsCommerce || !(await seen(dealClosureId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
@@ -259,6 +261,7 @@ async function prepareDevelopmentDatabase({
         needsCoach ||
         needsCoupons ||
         needsCompletion ||
+        needsDealClosure ||
         !authReady ||
         needsPrices ||
         needsCaffeineOptions ||
@@ -304,6 +307,7 @@ async function prepareDevelopmentDatabase({
     await run(coachId, await file('migrations/013_caffeine_coach.sql'), needsCoach);
     await run(couponsId, await file('migrations/014_receipt_coupons.sql'), needsCoupons);
     await run(completionId, await file('migrations/015_service_completion.sql'), needsCompletion);
+    await run(dealClosureId, await file('migrations/016_commerce_deal_closure.sql'), needsDealClosure);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

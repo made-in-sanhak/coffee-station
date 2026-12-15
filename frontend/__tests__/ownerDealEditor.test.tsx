@@ -33,6 +33,9 @@ jest.mock('../src/app/api', () => ({
     error: null,
     loading: p.endsWith('/menus') && mockMenusLoading,
     reload: mockReload,
+    updateData: (update: (deals: typeof mockDeals) => typeof mockDeals) => {
+      if (p === '/api/owner/deals') mockDeals = update(mockDeals);
+    },
   }),
 }));
 jest.mock('../src/app/native', () => ({
@@ -115,7 +118,9 @@ test('editing a deal sends its revision and allows closing it without modifying 
     },
   ];
   jest.mocked(api.patch).mockResolvedValue({} as any);
-  jest.mocked(api.delete).mockResolvedValue({} as any);
+  jest.mocked(api.delete)
+    .mockRejectedValueOnce(new Error('종료 요청에 실패했습니다.'))
+    .mockResolvedValueOnce({} as any);
   let tree!: Renderer.ReactTestRenderer;
   await act(() => {
     tree = Renderer.create(
@@ -142,7 +147,12 @@ test('editing a deal sends its revision and allows closing it without modifying 
     );
     await act(() => open().props.onPress());
     await act(async () => button(tree, '이벤트 종료').props.onPress());
+    expect(button(tree, '이벤트 종료')).toBeDefined();
+    expect(open()).toBeDefined();
+    await act(async () => button(tree, '이벤트 종료').props.onPress());
     expect(api.delete).toHaveBeenCalledWith('/api/owner/deals/deal-one');
+    expect(open()).toBeUndefined();
+    expect(action(tree, '이벤트 등록')).toBeDefined();
   } finally {
     await act(() => tree.unmount());
   }

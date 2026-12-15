@@ -23,6 +23,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   await deploy(admin,opts,()=>{});
   await deploy(admin,opts,()=>{});
   assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='015_service_completion'"))[0][0].n,1);
+  assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='016_commerce_deal_closure'"))[0][0].n,1);
   const {userStore}=require('../dist/modules/auth/userStore');
   const {newRefreshToken,signAccessToken}=require('../dist/modules/auth/tokens');
   async function login(name){
@@ -40,6 +41,42 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    const r=await fetch('http://127.0.0.1:'+server.address().port+'/api'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+user.token},...(body?{body:JSON.stringify(body)}:{})});
    return {status:r.status,...await r.json()};
   }
+  await t.test('타임딜 종료는 양쪽 목록에서 제외하고 진행 중인 주문과 비공개 타임딜을 보존한다', async () => {
+   const dealInput = {
+    cafeId: '101', menuId: '1', price: 2500, stock: 2, active: true,
+    startsAt: new Date(Date.now() - 60000).toISOString(),
+    endsAt: new Date(Date.now() + 3600000).toISOString(),
+   };
+   const live = await call('/owner/deals', 'POST', { ...dealInput, idempotencyKey: randomUUID() }, owner);
+   const draft = await call('/owner/deals', 'POST', { ...dealInput, active: false, idempotencyKey: randomUUID() }, owner);
+   assert.equal(live.status, 201);
+   assert.equal(draft.status, 201);
+   const dealId = live.data.id;
+   const ownerPath = '/owner/deals/' + dealId;
+   const orderInput = { dealId, quantity: 1, expectedTotal: 2500, termsAccepted: true, privacyAccepted: true };
+   const held = await call('/orders', 'POST', { ...orderInput, idempotencyKey: randomUUID() });
+   assert.equal(held.status, 201);
+   assert.ok((await call('/events')).data.some(event => event.dealId === dealId));
+   assert.equal((await call(ownerPath, 'DELETE', null, other)).status, 403);
+   const closed = await call(ownerPath, 'DELETE', null, owner);
+   assert.equal(closed.status, 200);
+   assert.equal(closed.data.active, false);
+   assert.deepEqual((await call(ownerPath, 'DELETE', null, owner)).data, closed.data);
+
+   const list = await call('/owner/deals?cafeId=101', 'GET', null, owner);
+   const dashboard = await call('/owner/dashboard?cafeId=101', 'GET', null, owner);
+   for (const deals of [list.data, dashboard.data.deals]) {
+    assert.ok(!deals.some(deal => deal.id === dealId));
+    assert.ok(deals.some(deal => deal.id === draft.data.id && !deal.active));
+   }
+   assert.ok(!(await call('/deals')).data.some(deal => deal.id === dealId));
+   assert.ok(!(await call('/events')).data.some(event => event.dealId === dealId));
+   assert.equal((await call('/deals/' + dealId)).status, 404);
+   assert.equal((await call(ownerPath, 'PATCH', { ...dealInput, revision: closed.data.revision }, owner)).status, 409);
+   assert.equal((await call('/orders', 'POST', { ...orderInput, idempotencyKey: randomUUID() })).status, 409);
+   assert.equal((await call('/orders/' + held.data.id)).data.status, 'PENDING_PAYMENT');
+   assert.equal((await call('/orders/' + held.data.id + '/cancel', 'POST', {})).status, 200);
+  });
   const {registerReceiptScan}=require('../dist/modules/coupons/rewards');
   const {matchReceiptMenus}=require('../dist/modules/receipts/menuMatching');
   const receiptIds=[];
@@ -182,7 +219,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    const next=await call('/orders','POST',{...input,dealId:deals[0],idempotencyKey:randomUUID()});assert.equal(next.status,201);
    assert.equal((await call('/orders/'+next.data.id+'/cancel','POST',{})).status,200);
   });
-  await t.test('015 이전 주문·인증이 있는 DB를 업그레이드해도 금액·ID를 보존한다',async()=>{
+  await t.test('기존 주문·인증이 있는 DB를 업그레이드해도 금액·ID를 보존한다',async()=>{
    const legacy=db+'_legacy';
    await admin.query('CREATE DATABASE '+legacy+' CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
    try {
@@ -195,6 +232,10 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     await admin.query("INSERT INTO commerce_orders(id,user_id,deal_id,request_key,fingerprint,quantity,unit_price,original_price,total,status,pickup_code,pickup_minutes,request_note,created_at,expires_at,updated_at) VALUES(?,1,?,'legacy',REPEAT('b',64),1,2500,3000,2500,'PENDING_PAYMENT','LEGACY',10,'',NOW(),DATE_ADD(NOW(),INTERVAL 1 HOUR),NOW())",[order,deal]);
     await admin.query("INSERT INTO receipts(receipt_id,user_id,image_hash,store_name_raw,paid_at,total_amount,dedupe_hash,confirmed_hash,request_key,status,confirmed_at) VALUES(?,1,REPEAT('a',64),'기존 매장',NOW(),3000,REPEAT('c',64),REPEAT('c',64),'legacy','CONFIRMED',NOW())",[receipt]);
     await admin.query(await read('migrations/015_service_completion.sql'));
+    await admin.query(await read('migrations/016_commerce_deal_closure.sql'));
+    await admin.query(await read('migrations/016_commerce_deal_closure.sql'));
+    const [[existingDeal]] = await admin.query('SELECT id,active,closed_at FROM commerce_deals');
+    assert.deepEqual(existingDeal, { id: deal, active: 1, closed_at: null });
     const [[row]]=await admin.query('SELECT id,total,coupon_discount FROM commerce_orders');assert.deepEqual(row,{id:order,total:2500,coupon_discount:0});
     assert.equal((await admin.query('SELECT cafe_id FROM receipt_cafes WHERE receipt_id=?',[receipt]))[0][0].cafe_id,1);
    } finally {await admin.changeUser({database:db});await admin.query('DROP DATABASE IF EXISTS '+legacy);}

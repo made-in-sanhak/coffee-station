@@ -5,6 +5,8 @@ import type { Deal, Event, Order } from '../src/app/domain';
 import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import PaymentPendingScreen from '../src/screens/order/PaymentPendingScreen';
 import OrderCompleteScreen from '../src/screens/order/OrderCompleteScreen';
+import PaymentFailureScreen from '../src/screens/order/PaymentFailureScreen';
+import OrderHistoryScreen from '../src/screens/order/OrderHistoryScreen';
 import OwnerScreen from '../src/screens/owner/OwnerScreen';
 import OwnerMenusScreen from '../src/screens/owner/OwnerMenusScreen';
 import { api } from '../src/app/api';
@@ -55,6 +57,8 @@ const order: Order = {
   pickupCode: 'A-1',
 };
 const navigation = {
+  canGoBack: jest.fn(() => true),
+  addListener: jest.fn(() => jest.fn()),
   navigate: jest.fn(),
   replace: jest.fn(),
   goBack: jest.fn(),
@@ -306,6 +310,56 @@ test('an uncertain refund is shown as pending and cannot be submitted twice', as
   expect(cancel.props.disabled).toBe(true);
   await act(() => tree!.unmount());
 });
+
+test('점주 취소가 확정된 경우에만 매장 취소 안내를 초록 영역에 표시한다', async () => {
+  for (const pending of [true, false]) {
+    mockData['/api/orders/order-1'] = { ...order, status: 'CANCELLED', cancellationSource: 'OWNER', cancellationPending: pending };
+    let tree!: Renderer.ReactTestRenderer;
+    await act(() => { tree = Renderer.create(<PaymentFailureScreen {...{ navigation, route: { params: { orderId: order.id } } } as any} />); });
+    expect(renderedText(tree).includes('매장에서 주문을 취소하였습니다')).toBe(!pending);
+    if (pending) expect(renderedText(tree)).toContain('환불 처리 결과를 확인하고 있어요.');
+    await act(() => tree.unmount());
+  }
+});
+
+test('픽업 화면에서 뒤로 나가고 서버 주문 내역에서 픽업 번호를 다시 연다', async () => {
+  mockData['/api/orders/order-1'] = { ...order, status: 'READY' };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<OrderCompleteScreen {...{ navigation, route: { params: { orderId: order.id } } } as any} />); });
+  await act(() => tree.root.findAll(n => n.props.accessibilityLabel === '이전 화면' && n.props.onPress)[0].props.onPress());
+  expect(navigation.goBack).toHaveBeenCalled();
+  await act(() => tree.unmount());
+  useSessionStore.setState({ user: { id: '1', nickname: '손님' } as any });
+  mockData['/api/orders'] = [{ ...order, status: 'READY' }];
+  await act(() => { tree = Renderer.create(<OrderHistoryScreen {...{ navigation } as any} />); });
+  await act(() => tree.root.findAll(n => n.props.label === '주문·픽업 번호 보기' && n.props.onPress)[0].props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('OrderComplete', { orderId: order.id });
+  await act(() => tree.unmount());
+});
+test('실제 StackRouter에서 픽업 화면의 홈 복귀를 반복해도 기존 홈만 남는다', async () => {
+  const { StackRouter, StackActions, CommonActions } = require('@react-navigation/routers');
+  const options = { routeNames: ['Home','OrderHistory','OrderComplete'], routeParamList: {}, routeGetIdList: {} };
+  const router = StackRouter({ initialRouteName: 'Home' });
+  let state = router.getInitialState(options);
+  const apply = (action: object) => { state = router.getStateForAction(state, action, options) ?? state; };
+  const nav = { ...navigation,
+    popTo: jest.fn((name: string) => apply(StackActions.popTo(name))),
+    navigate: jest.fn((name: string) => apply(CommonActions.navigate(name))),
+  };
+  mockData['/api/orders/order-1'] = { ...order, status: 'READY' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    apply(StackActions.push('OrderHistory'));
+    apply(StackActions.push('OrderComplete', { orderId: order.id }));
+    let tree!: Renderer.ReactTestRenderer;
+    await act(() => { tree = Renderer.create(<OrderCompleteScreen {...{ navigation: nav, route: { params: { orderId: order.id } } } as any} />); });
+    await act(() => tree.root.findAll(n => n.props.label === '홈으로 돌아가기' && n.props.onPress)[0].props.onPress());
+    expect(state.routes.map((route: {name: string}) => route.name)).toEqual(['Home']);
+    expect(router.getStateForAction(state,CommonActions.goBack(),options)).toBeNull();
+    await act(() => tree.unmount());
+  }
+  expect(nav.navigate).not.toHaveBeenCalled();
+});
+
 test('inline price edits send the revision and leave caffeine untouched', async () => {
   const menu = {
     id: 'menu-1',

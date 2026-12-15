@@ -8,7 +8,7 @@ export type ComparedMenuOption = { menu: string; size: string; temperature: 'HOT
 export type LoginReturnTarget =
   | { name: 'OwnerInvite'; params: { code?: string } | undefined }
   | { name: 'OwnerDemo'; params: undefined }
-  | { name: 'ReviewWrite'; params: { cafeId?: string } | undefined }
+  | { name: 'ReviewWrite'; params: { cafeId?: string; receiptId?: string } | undefined }
   | { name: 'ReviewDetail'; params: { reviewId: string } }
   | { name: 'MeetupCreate'; params: undefined }
   | { name: 'Caffeine'; params: undefined }
@@ -47,12 +47,12 @@ export type RootStackParamList = {
   Community:
     | { tab?: 'reviews' | 'meetups'; cafeId?: string; cafeName?: string }
     | undefined;
-  ReviewWrite: { cafeId?: string; edit?: Review } | undefined;
+  ReviewWrite: { cafeId?: string; receiptId?: string; edit?: Review } | undefined;
   ReviewDetail: { reviewId: string };
   MeetupCreate: undefined;
   MeetupDetail: { meetupId: string };
-  Receipt: undefined;
-  ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string };
+  Receipt: { reviewCafeId?: string } | undefined;
+  ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string; reviewCafeId?: string };
   Calendar: { purchaseDate: string; tab?: 'caffeine' } | undefined;
   Caffeine: { orderId?: string; menuName?: string; quantity?: number; cafeName?: string } | undefined;
   // month: 리포트로 볼 달(YYYY-MM). 없으면 이번 달
@@ -63,6 +63,7 @@ export type RootStackParamList = {
   Order: { dealId: string; preview?: Deal } | { cafeId: string; menuId: string; quantity: number };
   PaymentPending: { orderId: string; paymentUrl?: string; paymentRequestKey?: string };
   OrderComplete: { orderId: string };
+  OrderHistory: undefined;
   PaymentFailure: { orderId?: string; reason?: string; paymentRequestKey?: string } | undefined;
   OwnerOrders: { cafeId?: string } | undefined;
   Events: undefined;

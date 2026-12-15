@@ -8,6 +8,7 @@ import { ok } from '../common/response';
 import { AppError } from '../common/AppError';
 import { actor } from '../modules/community/auth';
 import { receiptIdOf } from '../modules/coupons/rewards';
+import { reviewedToday, DAILY_REVIEW_MESSAGE } from '../modules/community/reviewPolicy';
 import { object, text, id, integer, category, bad } from '../modules/community/validation';
 
 const router = Router();
@@ -69,33 +70,35 @@ router.get('/',async(req,res)=>{
 router.get('/eligibility',async(req,res)=>{
  const user=(await actor(req,true))!;
  const cafeId=id(req.query.cafeId,'매장 ID');
+ const dailyLimit=await reviewedToday(pool,user.id,cafeId);
+ if(dailyLimit){res.set('Cache-Control','no-store').json(ok({canReview:false,reviewedToday:true,message:DAILY_REVIEW_MESSAGE,receipts:[]}));return;}
  const [rows]=await pool.execute<RowDataPacket[]>(`SELECT r.receipt_id receiptId,r.paid_at purchasedAt,r.total_amount total
    FROM receipts r JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
    WHERE r.user_id=? AND rc.cafe_id=? AND r.status='CONFIRMED'
    AND NOT EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.receipt_id=r.receipt_id)
    ORDER BY r.paid_at DESC LIMIT 50`,[user.id,cafeId]);
- res.json(ok({canReview:rows.length>0,receipts:rows}));
+ res.set('Cache-Control','no-store').json(ok({canReview:rows.length>0,reviewedToday:false,
+   message:rows.length?null:'이 매장의 사용하지 않은 인증 영수증이 필요해요.',receipts:rows}));
 });
 router.post('/',async(req,res)=>{
  const user=(await actor(req,true))!;const body=object(req.body);
  const cafeId=id(body.cafeId,'매장 ID'),rating=integer(body.rating,'별점',1,5),content=text(body.text,'리뷰',2000),cat=category(body.category),images=photos(body.images);
  const review=randomUUID();
- // 영수증을 함께 보내면 인증 리뷰로 저장합니다. 앱이 영수증 선택을 붙이기 전까지는 영수증 없는 리뷰도
- // 미인증(verified=false)으로 받습니다. 인증 여부는 언제나 서버가 판단합니다.
- const receiptId=body.receiptId==null?null:receiptIdOf(body.receiptId);
+ const receiptId=receiptIdOf(body.receiptId);
  await transaction(async connection=>{
+   // 구매 인증도 사용자 행부터 잠급니다. 인증 저장과 리뷰 작성의 잠금 순서를 맞춥니다.
+   await connection.execute('SELECT user_id FROM users WHERE user_id=? FOR UPDATE',[user.id]);
    const [cafes]=await connection.execute<RowDataPacket[]>('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE',[cafeId]);
    if(!cafes.length)throw new AppError(404,'매장을 찾을 수 없습니다.');
-   if(receiptId){
+   if(await reviewedToday(connection,user.id,cafeId))throw new AppError(409,DAILY_REVIEW_MESSAGE);
    const [receipts]=await connection.execute<RowDataPacket[]>(`SELECT r.receipt_id FROM receipts r
      JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
      WHERE r.receipt_id=? AND r.user_id=? AND r.status='CONFIRMED' AND rc.cafe_id=? FOR UPDATE`,[receiptId,user.id,cafeId]);
    if(!receipts.length)throw new AppError(403,'이 매장에서 인증한 본인 영수증이 필요합니다.');
    const [used]=await connection.execute<RowDataPacket[]>('SELECT review_id FROM review_receipts WHERE receipt_id=?',[receiptId]);
    if(used.length)throw new AppError(409,'이미 리뷰를 작성한 영수증입니다.');
-   }
    await connection.execute('INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content,category) VALUES(?,?,?,?,?,?,?)',[review,cafeId,user.id,user.nickname,rating,content,cat]);
-   if(receiptId)await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
+   await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
    for(let i=0;i<images.length;i++)await connection.execute('INSERT INTO community_review_images(id,review_id,position,mime_type,image_data) VALUES(?,?,?,?,?)',[randomUUID(),review,i,images[i].type,images[i].data]);
    await updateCafeRating(connection,cafeId);
  });

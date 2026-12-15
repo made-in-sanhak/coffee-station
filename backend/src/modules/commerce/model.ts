@@ -114,7 +114,7 @@ export function saleable(r: RowDataPacket, quantity: number, now = Date.now()) {
 }
 export const orderCafe = "COALESCE(d.cafe_id,o.regular_cafe_id)";
 export const orderSelect =
-  "SELECT o.*," + orderCafe + " cafe_id,COALESCE(d.menu_name,o.regular_menu_name) menu_name,COALESCE(d.size,o.regular_size) menu_size,COALESCE(d.temperature,o.regular_temperature) menu_temperature,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o LEFT JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=" + orderCafe + " LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
+  "SELECT o.*," + orderCafe + " cafe_id,COALESCE(d.menu_name,o.regular_menu_name) menu_name,COALESCE(d.size,o.regular_size) menu_size,COALESCE(d.temperature,o.regular_temperature) menu_temperature,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,EXISTS(SELECT 1 FROM commerce_order_history h WHERE h.order_id=o.id AND h.reason='OWNER_CANCEL_REQUESTED') owner_cancelled,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o LEFT JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=" + orderCafe + " LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
 export async function orderRow(db: Db, orderId: string, lock = false) {
   const [r] = await db.query<RowDataPacket[]>(
     orderSelect + " WHERE o.id=?" + (lock ? " FOR UPDATE" : ""),
@@ -151,6 +151,7 @@ export function orderOutput(r: RowDataPacket) {
     paymentUrl:
       r.status === "PENDING_PAYMENT" ? r.payment_url ?? undefined : undefined,
     cancellationPending: r.payment_state === "REFUNDING",
+    cancellationSource: r.owner_cancelled ? 'OWNER' : undefined,
   };
 }
 export async function history(

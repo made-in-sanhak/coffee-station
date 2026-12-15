@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Linking, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Linking, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
 import { ScreenInsets } from '../../components/common/ScreenInsets';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Check, ChevronRight, CupSoda, Info, Pencil, Route } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, CupSoda, Info, Pencil, Route } from 'lucide-react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { api } from '../../app/api';
 import { useOrder } from './useOrder';
@@ -27,6 +27,15 @@ export default function OrderCompleteScreen({
   route,
 }: RootStackScreenProps<'OrderComplete'>) {
   const order = useOrder(route.params.orderId, 4000);
+  const leave = useCallback(() => navigation.canGoBack?.() ? navigation.goBack() : navigation.popTo('Home'), [navigation]);
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navigation.isFocused?.() === false) return false;
+      leave();
+      return true;
+    });
+    return () => back.remove();
+  }, [navigation, leave]);
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -99,6 +108,9 @@ export default function OrderCompleteScreen({
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <View style={styles.hero}>
           <View style={styles.titleRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="이전 화면" hitSlop={12} onPress={leave}>
+              <ChevronLeft size={24} color={tokens.white} />
+            </Pressable>
             <View style={styles.check}><Check size={16} color={tokens.ink} strokeWidth={3} /></View>
             <OText size={17} weight={800} color={tokens.white} lineHeight={24.65}>
               결제가 완료됐어요
@@ -239,6 +251,7 @@ export default function OrderCompleteScreen({
           <OText size={13} color={tokens.muted} lineHeight={18.85} align="center" style={styles.caption}>
             주문 취소는 매장이 수락하기 전까지만 돼요
           </OText>
+          <OrderButton label="홈으로 돌아가기" tone="quiet" onPress={() => navigation.popTo('Home')} />
         </View>
       </ScreenInsets>
     </ScreenInsets>

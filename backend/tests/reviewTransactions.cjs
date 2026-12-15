@@ -25,6 +25,9 @@ for (const route of ['review', 'like'])
         },
         async execute(sql) {
           if (sql.startsWith('SELECT cafe_id')) return [[{ cafe_id: 1 }]];
+          if (sql.startsWith('SELECT 1 FROM community_reviews')) return [[]];
+          if (sql.startsWith('SELECT r.receipt_id')) return [[{ receipt_id: '11111111-1111-4111-8111-111111111111' }]];
+          if (sql.startsWith('SELECT review_id FROM review_receipts')) return [[]];
           if (sql.startsWith('SELECT id FROM community_reviews'))
             return [[{ id: 'r1' }]];
           if (sql.startsWith('SELECT user_id')) return [[]];

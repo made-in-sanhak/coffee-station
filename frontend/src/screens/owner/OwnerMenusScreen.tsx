@@ -12,11 +12,14 @@ import {
 } from 'react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
+import { getApiBaseUrl } from '../../api/client';
 import { native } from '../../app/native';
+import { queryClient } from '../../app/queryClient';
+import { useSessionStore } from '../../store/sessionStore';
 import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
 import { koreanDealTime, parseDealTime, moveDealStart } from './dealForm';
 import { DealField, DealMenuPicker, DealTimePicker, dealMenuName } from './DealPicker';
-import { useOwnerApi, useOwnerResource } from './ownerDemoScope';
+import { useOwnerApi, useOwnerDemo, useOwnerResource } from './ownerDemoScope';
 import { Board, Button, Empty, Field, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import type {
   Deal,
@@ -65,6 +68,7 @@ export default function OwnerMenusScreen({
   route,
 }: RootStackScreenProps<'OwnerMenus'>) {
   const api = useOwnerApi();
+  const demo = useOwnerDemo();
   const dashboard = useOwnerResource<OwnerDashboard>('/api/owner/dashboard', {
     cafeId: route.params?.cafeId,
   });
@@ -259,6 +263,35 @@ export default function OwnerMenusScreen({
       setError(
         e instanceof Error ? e.message : '이벤트를 저장하지 못했습니다.',
       );
+    } finally {
+      dealWorking.current = false;
+      setBusy(false);
+    }
+  }
+  async function endDeal() {
+    if (!dealEditor?.id || dealWorking.current) return;
+    const dealId = dealEditor.id;
+    const pathId = encodeURIComponent(dealId);
+    const baseUrl = getApiBaseUrl();
+    const account = useSessionStore.getState().user?.id ?? 'anonymous';
+    dealWorking.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/api/owner/deals/${pathId}`);
+      deals.updateData(current => current.filter(deal => deal.id !== dealId));
+      setDealEditor(null);
+      if (!demo) {
+        void queryClient.invalidateQueries({
+          predicate: ({ queryKey: [kind, server, user, path] }) =>
+            kind === 'coffee-api' && server === baseUrl && (
+              path === '/api/events' || path === '/api/deals' || path === `/api/deals/${pathId}` ||
+              (user === account && (path === '/api/owner/dashboard' || path === '/api/owner/deals'))
+            ),
+        });
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '종료하지 못했습니다.');
     } finally {
       dealWorking.current = false;
       setBusy(false);
@@ -795,29 +828,7 @@ export default function OwnerMenusScreen({
                     label="이벤트 종료"
                     variant="outline"
                     disabled={busy}
-                    onPress={async () => {
-                      if (!dealEditor?.id || dealWorking.current) return;
-                      dealWorking.current = true;
-                      setBusy(true);
-                      try {
-                        await api.delete(
-                          `/api/owner/deals/${encodeURIComponent(
-                            dealEditor.id,
-                          )}`,
-                        );
-                        setDealEditor(null);
-                        refresh();
-                      } catch (e) {
-                        setError(
-                          e instanceof Error
-                            ? e.message
-                            : '종료하지 못했습니다.',
-                        );
-                      } finally {
-                        dealWorking.current = false;
-                        setBusy(false);
-                      }
-                    }}
+                    onPress={endDeal}
                   />
                 )}
                 {dealEditor?.id && error && (

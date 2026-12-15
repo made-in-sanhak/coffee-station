@@ -27,7 +27,7 @@ export function useOwnerResource<T>(path: string, query?: Parameters<typeof useR
   const live = useResource<T>(path, query, !demo && enabled, 0, interval);
   if (!demo) return live;
   return { data: enabled ? demo.read(path, query?.cafeId) as T : undefined, loading: false,
-    error: null, errorStatus: null, reload: noop };
+    error: null, errorStatus: null, reload: noop, updateData: noop };
 }
 
 export function useOwnerApi(): typeof api {

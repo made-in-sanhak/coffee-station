@@ -93,7 +93,7 @@ export function dealOutput(r: RowDataPacket) {
     originalPrice: r.original_price,
     price: r.price,
     stock: r.stock,
-    active: !!r.active && r.sale_status === "ON_SALE",
+    active: !r.closed_at && !!r.active && r.sale_status === "ON_SALE",
     size: r.size,
     temperature: r.temperature,
     startsAt: iso(r.starts_at),
@@ -103,6 +103,7 @@ export function dealOutput(r: RowDataPacket) {
 }
 export function saleable(r: RowDataPacket, quantity: number, now = Date.now()) {
   if (
+    r.closed_at ||
     !r.active ||
     r.sale_status !== "ON_SALE" ||
     new Date(r.starts_at).getTime() > now ||

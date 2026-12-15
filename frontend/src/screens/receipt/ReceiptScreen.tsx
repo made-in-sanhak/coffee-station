@@ -26,6 +26,7 @@ import { rewardStyles as s } from './RewardStyles';
 // 07 영수증 찍기
 export default function ReceiptScreen({
   navigation,
+  route,
 }: RootStackScreenProps<'Receipt'>) {
   const preview = useRewardPreview();
   const signedIn = useSessionStore(state => !!state.user);
@@ -58,6 +59,7 @@ export default function ReceiptScreen({
       const draft: ReceiptDraft = clovaReceiptDraft(result);
       navigation.navigate('ReceiptReview', {
         draft: { ...draft, imageUri: picked.uri },
+        ...(route?.params?.reviewCafeId ? { reviewCafeId: route.params.reviewCafeId } : {}),
       });
     } catch (cause) {
       if ((cause as { code?: string })?.code !== 'E_CANCELLED')
@@ -165,7 +167,7 @@ export default function ReceiptScreen({
           accessibilityLabel="직접 입력"
           testID="receipt-manual"
           onPress={manual}
-          disabled={busy}
+          disabled={busy || !!route?.params?.reviewCafeId}
           style={st.option}
         >
           <View style={st.optionIcon}>

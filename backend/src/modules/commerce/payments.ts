@@ -360,6 +360,10 @@ export async function cancelOrder(
     r = await maintainOrder(conn, r);
     if (r.status === "CANCELLED" || r.status === "FAILED")
       return orderOutput(r);
+    // 환불 응답이 유실되어도 점주가 취소를 요청했다는 사실은 DB에 남깁니다.
+    if(owner && !r.owner_cancelled && ['PENDING_PAYMENT','PAID'].includes(r.status)) {
+      await atomic(conn,async()=>{await history(conn,orderId,r.status,'OWNER_CANCEL_REQUESTED',userId);});
+    }
     if (r.status === "PENDING_PAYMENT") {
       if (r.tid) {
         r = await reconcile(conn, r);

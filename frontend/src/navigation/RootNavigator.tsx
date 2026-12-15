@@ -38,6 +38,7 @@ import OwnerOrdersScreen from '../screens/owner/OwnerOrdersScreen';
 import OrderScreen from '../screens/order/OrderScreen';
 import PaymentPendingScreen from '../screens/order/PaymentPendingScreen';
 import OrderCompleteScreen from '../screens/order/OrderCompleteScreen';
+import OrderHistoryScreen from '../screens/order/OrderHistoryScreen';
 import PaymentFailureScreen from '../screens/order/PaymentFailureScreen';
 import EventsScreen from '../screens/events/EventsScreen';
 import OwnerLoginScreen from '../screens/owner/invite/OwnerLoginScreen';
@@ -140,6 +141,7 @@ export default function RootNavigator() {
       <Stack.Screen name="Order" component={OrderScreen} />
       <Stack.Screen name="PaymentPending" component={PaymentPendingScreen} />
       <Stack.Screen name="OrderComplete" component={OrderCompleteScreen} />
+      <Stack.Screen name="OrderHistory" component={OrderHistoryScreen} />
       <Stack.Screen name="PaymentFailure" component={PaymentFailureScreen} />
       <Stack.Screen name="Events" component={EventsScreen} />
       </Stack.Group>}

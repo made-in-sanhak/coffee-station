@@ -21,7 +21,7 @@ const orderRow = (id, status) => ({
 });
 
 // withOrder가 쓰는 연결을 흉내 냅니다. 주문 상태는 UPDATE에 따라 바뀝니다.
-function fakeConnection(t, { orderId, status, ownerId = OWNER, failNotification = false }) {
+function fakeConnection(t, { orderId, status, ownerId = OWNER, notificationError }) {
   const state = { status, committed: false, rolledBack: false, inserts: [], released: 0 };
   const conn = {
     query: async (sql, params = []) => {
@@ -31,8 +31,8 @@ function fakeConnection(t, { orderId, status, ownerId = OWNER, failNotification 
       if (sql.startsWith('SELECT cafe_id FROM cafes')) return [params[1] === ownerId ? [{ cafe_id: 9 }] : [], []];
       if (sql.startsWith('UPDATE commerce_orders SET status=?')) { state.pending = params[0]; return [{ affectedRows: 1 }, []]; }
       if (sql.startsWith('INSERT INTO commerce_order_history')) return [{ affectedRows: 1 }, []];
-      if (sql.startsWith('INSERT IGNORE INTO notifications')) {
-        if (failNotification) throw new Error('notifications insert failed');
+      if (sql.startsWith('INSERT INTO notifications')) {
+        if (notificationError) throw notificationError;
         state.inserts.push(params);
         return [{ affectedRows: 1, insertId: 77 }, []];
       }
@@ -105,12 +105,27 @@ test('다른 매장 점주는 여전히 거절되고 알림도 남지 않습니�
 
 test('알림 저장이 실패하면 READY 변경도 되돌립니다', async (t) => {
   const orderId = randomUUID();
-  const state = fakeConnection(t, { orderId, status: 'ACCEPTED', failNotification: true });
+  const state = fakeConnection(t, {
+    orderId, status: 'ACCEPTED',
+    notificationError: Object.assign(new Error('notifications insert failed'), { code: 'ER_NO_REFERENCED_ROW_2' }),
+  });
   const send = t.mock.method(push.sender, 'send', async () => true);
   await assert.rejects(transitionOrder(orderId, OWNER, 'ready'), /notifications insert failed/);
   assert.equal(state.rolledBack, true);
   assert.equal(state.committed, false);
   assert.equal(state.status, 'ACCEPTED');
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test('같은 알림이 이미 있으면 READY는 저장하고 푸시는 보내지 않습니다', async (t) => {
+  const orderId = randomUUID();
+  const state = fakeConnection(t, {
+    orderId, status: 'ACCEPTED',
+    notificationError: Object.assign(new Error('duplicate notification'), { code: 'ER_DUP_ENTRY' }),
+  });
+  const send = t.mock.method(push.sender, 'send', async () => true);
+  assert.equal((await transitionOrder(orderId, OWNER, 'ready')).status, 'READY');
+  assert.equal(state.committed, true);
   assert.equal(send.mock.callCount(), 0);
 });
 

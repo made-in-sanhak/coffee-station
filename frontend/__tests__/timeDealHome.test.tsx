@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Modal, ScrollView, Text, TextInput } from 'react-native';
+import { AppState, Modal, ScrollView, Text, TextInput } from 'react-native';
 import EventsScreen from '../src/screens/events/EventsScreen';
 import HomeScreen from '../src/screens/home/HomeScreen';
 import { native } from '../src/app/native';
@@ -10,12 +10,13 @@ import { useSessionStore } from '../src/store/sessionStore';
 import type { Deal } from '../src/app/domain';
 
 let mockData: Record<string, unknown> = {};
+const mockReloadNotifications = jest.fn();
 jest.mock('../src/app/api', () => ({
   useResource: (path: string) => ({
     data: mockData[path],
     loading: false,
     error: null,
-    reload: jest.fn(),
+    reload: path === '/api/notifications' ? mockReloadNotifications : jest.fn(),
   }),
 }));
 jest.mock('../src/app/native', () => ({
@@ -248,6 +249,39 @@ test('홈의 종은 현재 사용자의 읽지 않은 알림만 세고 0개면 �
     expect(count()).toBeUndefined();
   } finally {
     await act(() => tree?.unmount());
+    useSessionStore.setState(before);
+  }
+});
+
+test('홈에 돌아오거나 홈에서 앱이 활성화되면 알림 배지를 다시 조회한다', async () => {
+  const before = useSessionStore.getState();
+  const appState = jest.spyOn(AppState, 'addEventListener');
+  const focusListeners = new Set<() => void>();
+  const unsubscribe = jest.fn();
+  const navigation = {
+    ...nav,
+    isFocused: jest.fn(() => true),
+    addListener: jest.fn((event: string, callback: () => void) => {
+      if (event === 'focus') focusListeners.add(callback);
+      return () => { focusListeners.delete(callback); unsubscribe(); };
+    }),
+  };
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    useSessionStore.setState({ user: { id: '77', nickname: '테스트', profileImageUrl: null, role: 'USER' } });
+    await act(async () => {
+      tree = Renderer.create(<HomeScreen {...props} navigation={navigation} />);
+    });
+    await act(() => focusListeners.forEach(callback => callback()));
+    expect(mockReloadNotifications).toHaveBeenCalledTimes(1);
+    await act(() => appState.mock.calls.forEach(([, callback]) => callback('active')));
+    expect(mockReloadNotifications).toHaveBeenCalledTimes(2);
+    navigation.isFocused.mockReturnValue(false);
+    await act(() => appState.mock.calls.forEach(([, callback]) => callback('active')));
+    expect(mockReloadNotifications).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(() => tree?.unmount());
+    appState.mockRestore();
     useSessionStore.setState(before);
   }
 });

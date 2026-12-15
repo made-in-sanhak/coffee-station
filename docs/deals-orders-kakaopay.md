@@ -59,7 +59,7 @@ KAKAOPAY_CALLBACK_BASE_URL=https://결제복귀용_등록도메인
 서버 재시작 후 테스트 가맹점으로 준비→인증→승인→점주 수락→픽업, 고객 취소·점주 거절·자동 미수락 환불을 실제로 검증해야 한다. 현재 키가 없어 실제 카카오페이 인증·승인·환불은 실행하지 않았다.
 
 ## 픽업 준비 알림
-- 점주가 `ready`(ACCEPTED → READY)를 처리하면, READY로 바꾸는 같은 트랜잭션 안에서 주문한 손님(`commerce_orders.user_id`)에게 앱 안 알림을 `INSERT IGNORE`로 남긴다. `type=ORDER_READY`, 제목 "픽업 준비가 끝났어요", 본문은 `카페 이름 · 메뉴[ N잔] · 픽업 번호 코드`(255자에서 자름), `target_id=NULL`, `dedupe_key=ORDER_READY:<주문 id>`.
+- 점주가 `ready`(ACCEPTED → READY)를 처리하면, READY로 바꾸는 같은 트랜잭션 안에서 주문한 손님(`commerce_orders.user_id`)에게 앱 안 알림을 저장한다. 이미 같은 알림이 있는 경우만 건너뛴다. `type=ORDER_READY`, 제목 "픽업 준비가 끝났어요", 본문은 `카페 이름 · 메뉴[ N잔] · 픽업 번호 코드`(255자에서 자름), `target_id=NULL`, `dedupe_key=ORDER_READY:<주문 id>`.
 - 알림 저장이 실패하면 READY 변경도 롤백되고 점주 요청은 실패한다. 손님이 준비 완료를 놓치지 않도록 상태와 알림을 함께 남기기 위해서다.
 - 이미 READY인 주문에 `ready`를 다시 보내면 상태도 알림도 바꾸지 않는다. `UNIQUE(user_id, dedupe_key)`라 같은 주문의 알림은 하나뿐이다.
 - 커밋과 주문 잠금 해제 뒤 `push.sender.send`를 한 번 부른다. 실패는 무시하고, 실제로 보냈을 때만 `pushed_at`을 기록한다(FCM 미연결 상태에서는 로그만 남는다).

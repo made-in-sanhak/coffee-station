@@ -31,11 +31,17 @@ export async function insertOrderReady(conn: PoolConnection, order: RowDataPacke
   const title = '픽업 준비가 끝났어요';
   const quantity = Number(order.quantity) > 1 ? ` ${Number(order.quantity)}잔` : '';
   const body = cut(`${order.cafe_name} · ${order.menu_name}${quantity} · 픽업 번호 ${order.pickup_code}`, 255);
-  const [result] = await conn.query<ResultSetHeader>(
-    'INSERT IGNORE INTO notifications (user_id, type, title, body, target_id, dedupe_key) VALUES (?, ?, ?, ?, NULL, ?)',
-    [userId, ORDER_READY, title, body, orderNotificationKey(ORDER_READY, String(order.id))],
-  );
-  return result.affectedRows === 1 ? { notificationId: Number(result.insertId), userId, title, body } : null;
+  try {
+    const [result] = await conn.query<ResultSetHeader>(
+      'INSERT INTO notifications (user_id, type, title, body, target_id, dedupe_key) VALUES (?, ?, ?, ?, NULL, ?)',
+      [userId, ORDER_READY, title, body, orderNotificationKey(ORDER_READY, String(order.id))],
+    );
+    return { notificationId: Number(result.insertId), userId, title, body };
+  } catch (error) {
+    // 중복 알림만 허용하고, 다른 저장 오류는 READY 트랜잭션으로 전달한다.
+    if ((error as { code?: string } | null)?.code === 'ER_DUP_ENTRY') return null;
+    throw error;
+  }
 }
 
 // 커밋한 뒤에 보냅니다. 푸시가 실패해도 앱 안 알림은 남아 있으므로 오류는 무시합니다.

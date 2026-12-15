@@ -1,5 +1,5 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
@@ -39,8 +39,21 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
-  const notifications = useResource<NotificationList>(notificationsPath, undefined, isServiceUser && !preview);
-  const unread = isServiceUser && !preview && !notifications.error && !notifications.loading
+  const liveNotifications = isServiceUser && !preview;
+  const notifications = useResource<NotificationList>(notificationsPath, undefined, liveNotifications);
+  const reloadNotifications = notifications.reload;
+  useEffect(() => {
+    if (!liveNotifications) return;
+    const unsubscribe = navigation.addListener?.('focus', reloadNotifications);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && navigation.isFocused?.() !== false) reloadNotifications();
+    });
+    return () => {
+      unsubscribe?.();
+      subscription.remove();
+    };
+  }, [liveNotifications, navigation, reloadNotifications]);
+  const unread = liveNotifications && !notifications.error && !notifications.loading
     ? notifications.data?.unreadCount : undefined;
   const liveCoupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser && !preview);
   const couponList = preview

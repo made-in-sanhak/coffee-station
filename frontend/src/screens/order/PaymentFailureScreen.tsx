@@ -1,12 +1,14 @@
 import React, { useRef, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { CircleAlert, CircleCheck, X } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
 import { Empty, Screen, formatMoney, tokens } from '../../app/ui';
 import type { Deal, Order } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { beginPayment, isMockPaymentUrl, paymentDeadline, paymentDestination } from './orderFlow';
+import { beginPayment, paymentDeadline, paymentDestination } from './orderFlow';
+import { continuePayment } from './continuePayment';
+import { getCurrentOrder, useOrder } from './useOrder';
 import { saveLastOrder } from './lastOrder';
 import { useSessionStore } from '../../store/sessionStore';
 import {
@@ -31,11 +33,7 @@ export default function PaymentFailureScreen({
 }: RootStackScreenProps<'PaymentFailure'>) {
   const { orderId, reason } = route.params ?? {};
   const account = useSessionStore(state => state.user?.id);
-  const order = useResource<Order>(
-    `/api/orders/${encodeURIComponent(orderId ?? '')}`,
-    undefined,
-    !!orderId,
-  );
+  const order = useOrder(orderId);
   const deal = useResource<Deal>(
     `/api/deals/${encodeURIComponent(order.data?.dealId ?? '')}`,
     undefined,
@@ -52,11 +50,7 @@ export default function PaymentFailureScreen({
     setBusy(true);
     setError(null);
     try {
-      const fresh = await api.get<Order>(
-        `/api/orders/${encodeURIComponent(
-          attempt.current.orderId ?? order.data.id,
-        )}`,
-      );
+      const fresh = await getCurrentOrder(attempt.current.orderId ?? order.data.id);
       if (paymentDestination(fresh.status) === 'OrderComplete') {
         navigation.replace('OrderComplete', { orderId: fresh.id });
         return;
@@ -79,21 +73,14 @@ export default function PaymentFailureScreen({
       const result = await beginPayment(api, attempt.current, {
         dealId: fresh.dealId,
         quantity: fresh.quantity,
-        couponId: fresh.couponId,
         termsAccepted: true,
         privacyAccepted: true,
         idempotencyKey: key.current,
         pickupMinutes: fresh.pickupMinutes,
         requestNote: fresh.requestNote,
       });
-      if (!account) throw new Error('로그인 정보를 확인해 주세요.');
       await saveLastOrder(account, result.orderId);
-      navigation.replace('PaymentPending', {
-        ...result,
-        paymentRequestKey: key.current,
-      });
-      if (!isMockPaymentUrl(result.paymentUrl))
-        await Linking.openURL(result.paymentUrl);
+      await continuePayment(navigation, result, key.current, account);
     } catch (e) {
       setError(e instanceof Error ? e.message : '다시 결제하지 못했습니다.');
     } finally {
@@ -141,9 +128,7 @@ export default function PaymentFailureScreen({
             setBusy(true);
             setError(null);
             try {
-              const current = await api.get<Order>(
-                `/api/orders/${encodeURIComponent(order.data.id)}`,
-              );
+              const current = await getCurrentOrder(order.data.id);
               if (paymentDestination(current.status) === 'OrderComplete') {
                 navigation.replace('OrderComplete', { orderId: current.id });
                 return;

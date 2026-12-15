@@ -167,6 +167,10 @@ export function clovaReceiptDraft(value: unknown): ReceiptDraft {
   ) {
     return {
       storeName: draft.storeName,
+      ...(typeof draft.matchedCafeId === 'string' && /^[1-9]\d{0,17}$/.test(draft.matchedCafeId) &&
+          (draft.storeMatch === undefined || draft.storeMatch === 'address')
+        ? { matchedCafeId: draft.matchedCafeId }
+        : {}),
       ...(draft.storeMatch === 'address' || draft.storeMatch === 'conflict' || draft.storeMatch === 'ambiguous'
         ? { storeMatch: draft.storeMatch }
         : {}),

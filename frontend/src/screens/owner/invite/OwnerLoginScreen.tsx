@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Pressable } from '../../../components/common/Pressable';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScreenInsets } from '../../../components/common/ScreenInsets';
 import { Camera, ChartColumn, MessageCircle, Pencil, Store } from 'lucide-react-native';
 import { Button, tokens } from '../../../app/ui';
 import type { RootStackScreenProps } from '../../../navigation/types';
@@ -85,7 +85,7 @@ export default function OwnerLoginScreen({
   return (
     // 코드 입력 중에도 아래 버튼이 가려지지 않게 화면을 줄입니다.
     <KeyboardAvoidingView style={styles.keyboard} behavior="padding">
-      <SafeAreaView style={styles.container}>
+      <ScreenInsets style={styles.container}>
         <StatusBar barStyle="light-content" />
         <ScrollView contentContainerStyle={styles.main} showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
@@ -192,7 +192,7 @@ export default function OwnerLoginScreen({
             </Text>
           </View>
         </View>
-      </SafeAreaView>
+      </ScreenInsets>
     </KeyboardAvoidingView>
   );
 }

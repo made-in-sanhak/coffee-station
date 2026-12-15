@@ -49,8 +49,9 @@ export function Pressable({ style, disabled, onPressIn, onPressOut, ...props }: 
     if (inactive) scale.setValue(1);
   }, [inactive, scale]);
 
+  // 비활성화되거나 동작 줄이기가 바뀌어도 내부 이미지와 입력을 다시 마운트하지 않는다.
   if (inactive || typeof transform === 'string') {
-    return <NativePressable {...props} disabled={disabled} style={style}
+    return <AnimatedPressable {...props} disabled={disabled} style={style}
       onPressIn={onPressIn} onPressOut={onPressOut} />;
   }
   return (

@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { ApiError, apiFetch, getApiBaseUrl } from '../api/client';
 import { useConfigStore } from '../store/configStore';
@@ -30,14 +30,19 @@ export const api = {
     apiFetch<T>(path, { method: 'PATCH', body: JSON.stringify(body ?? {}) }),
   delete: <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' }),
 };
-export function useResource<T>(path: string, query?: Query, enabled = true, staleTime = 0) {
+export function useResource<T>(
+  path: string, query?: Query, enabled = true, staleTime = 0, refetchInterval?: number,
+) {
   const baseUrl = useConfigStore(getApiBaseUrl);
   const account = useSessionStore(state => state.user?.id ?? 'anonymous');
+  const client = useQueryClient();
+  const queryKey = ['coffee-api', baseUrl, account, path, query ?? {}];
   const result = useQuery<T>({
-    queryKey: ['coffee-api', baseUrl, account, path, query ?? {}],
+    queryKey,
     queryFn: () => api.get<T>(path, query),
     enabled: enabled && !!baseUrl,
     staleTime,
+    refetchInterval,
     retry: false,
   });
   const refetch = result.refetch;
@@ -46,6 +51,9 @@ export function useResource<T>(path: string, query?: Query, enabled = true, stal
   }, [refetch]);
   return {
     data: result.data,
+    // 성공이 확인된 변경만 같은 서버·계정·조건의 다른 화면에 알린다.
+    updateData: (update: (current: T) => T) =>
+      client.setQueryData<T>(queryKey, current => current == null ? undefined : update(current)),
     loading: enabled && !!baseUrl && result.isPending,
     error: !baseUrl
       ? '서비스 서버에 연결할 수 없습니다.'

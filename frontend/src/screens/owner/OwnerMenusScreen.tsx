@@ -1,16 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { native } from '../../app/native';
-import { koreanDealTime, parseDealTime } from './dealForm';
+import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
+import { koreanDealTime, parseDealTime, moveDealStart } from './dealForm';
+import { DealField, DealMenuPicker, DealTimePicker, dealMenuName } from './DealPicker';
 import { useOwnerApi, useOwnerResource } from './ownerDemoScope';
 import { Board, Button, Empty, Field, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import type {
@@ -26,6 +31,9 @@ import { Asset, P, Row, Tag, Txt, ownerType as t, s } from './ownerUi';
 import { ActionButton, MenuToggle } from './menuBoard/MenuBoardParts';
 import { getMenuCategory, MENU_CATEGORIES, type MenuCategory } from '../cafe/menuCategory';
 
+type DealChoice = 'menu' | 'startsAt' | 'endsAt';
+const timeLabels = { startsAt: '시작 시간 (한국 시간)', endsAt: '종료 시간 (한국 시간)' };
+
 type Draft = MenuInput & { id?: string };
 const blank: Draft = {
   name: '',
@@ -36,6 +44,22 @@ const blank: Draft = {
   caffeineMg: null,
   available: true,
 };
+function dealDraft(menu?: Menu, deal?: Deal) {
+  const price = deal?.price ?? menu?.price;
+  const now = Date.now();
+  return {
+    id: deal?.id,
+    revision: deal?.revision,
+    menuId: deal?.menuId ?? menu?.id ?? '',
+    originalPrice: deal?.originalPrice ?? menu?.price ?? 0,
+    price: price == null ? '' : String(price),
+    stock: String(deal?.stock ?? 1),
+    startsAt: koreanDealTime(deal?.startsAt ?? now),
+    endsAt: koreanDealTime(deal?.endsAt ?? now + 15 * 60000),
+    active: deal?.active ?? true,
+  };
+}
+
 export default function OwnerMenusScreen({
   navigation,
   route,
@@ -58,38 +82,25 @@ export default function OwnerMenusScreen({
   const [editor, setEditor] = useState<Draft | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
-  const [dealEditor, setDealEditor] = useState<{
-    id?: string;
-    revision?: number;
-    menuId: string;
-    price: string;
-    stock: string;
-    startsAt: string;
-    endsAt: string;
-    active: boolean;
-  } | null>(null);
-  const eventEntry = useRef<string | null>(null);
+  const [choice, setChoice] = useState<DealChoice | null>(null);
+  const firstMenu = menus.data?.find(menu => menu.available !== false);
+  // 점주센터에서 바로 등록할 때는 메뉴 응답을 기다리는 동안에도 같은 편집창을 유지한다.
+  const [dealEditor, setDealEditor] = useState<ReturnType<typeof dealDraft> | null>(
+    () => route.params?.mode === 'event' ? dealDraft(firstMenu) : null,
+  );
+  const waitingForMenu = !!dealEditor && !dealEditor.menuId;
   const dealWorking = useRef(false);
   const dealKey = useRef<string | null>(null);
   useEffect(() => {
-    if (route.params?.mode !== 'event' || !cafeId || !menus.data) return;
-    const entry = `${cafeId}:event`;
-    if (eventEntry.current === entry) return;
-    eventEntry.current = entry;
-    const first = menus.data.find(menu => menu.available !== false);
-    if (!first) {
-      setError('메뉴를 먼저 등록해 주세요.');
-      return;
+    if (waitingForMenu && firstMenu) {
+      setDealEditor(current => current && !current.menuId ? {
+        ...current,
+        menuId: firstMenu.id,
+        originalPrice: firstMenu.price,
+        price: String(firstMenu.price),
+      } : current);
     }
-    setDealEditor({
-      menuId: first.id,
-      price: String(first.price),
-      stock: '1',
-      startsAt: koreanDealTime(),
-      endsAt: koreanDealTime(Date.now() + 15 * 60000),
-      active: true,
-    });
-  }, [route.params?.mode, cafeId, menus.data]);
+  }, [waitingForMenu, firstMenu]);
   const count = Object.keys(changes).length;
   function refresh() {
     menus.reload();
@@ -185,50 +196,51 @@ export default function OwnerMenusScreen({
   }
   function openDeal(deal?: Deal) {
     dealKey.current = null;
-    const first = menus.data?.find(menu => menu.available !== false);
-    if (!first) {
-      setError('메뉴를 먼저 등록해 주세요.');
+    if (!firstMenu && !deal) {
+      setError('판매 중인 메뉴를 먼저 등록해 주세요.');
       return;
     }
     setError(null);
-    setDealEditor({
-      id: deal?.id,
-      revision: deal?.revision,
-      menuId: deal?.menuId ?? first.id,
-      price: String(deal?.price ?? first.price),
-      stock: String(deal?.stock ?? 1),
-      startsAt: koreanDealTime(deal?.startsAt ?? Date.now()),
-      endsAt: koreanDealTime(deal?.endsAt ?? Date.now() + 15 * 60000),
-      active: deal?.active ?? true,
-    });
+    setDealEditor(dealDraft(firstMenu, deal));
+  }
+  const selectedMenu = menus.data?.find(menu => menu.id === dealEditor?.menuId);
+  function choose(field: DealChoice) {
+    Keyboard.dismiss();
+    setError(null);
+    setChoice(field);
+  }
+  function closeDeal() {
+    if (dealWorking.current) return;
+    if (choice) return setChoice(null);
+    setError(null);
+    setDealEditor(null);
   }
   async function saveDeal() {
-    if (!dealEditor || !cafeId || dealWorking.current) return;
+    if (!dealEditor?.menuId || !cafeId || dealWorking.current) return;
     dealWorking.current = true;
     setBusy(true);
     setError(null);
     try {
       const price = Number(dealEditor.price),
         stock = Number(dealEditor.stock);
-      if (!Number.isInteger(price) || price < 1)
-        throw new Error('판매 가격을 확인해 주세요.');
-      if (!Number.isInteger(stock) || stock < 0)
-        throw new Error('재고는 0 이상의 정수로 입력해 주세요.');
-      if (
-        !Number.isFinite(Date.parse(parseDealTime(dealEditor.startsAt))) ||
-        !Number.isFinite(Date.parse(parseDealTime(dealEditor.endsAt))) ||
-        Date.parse(parseDealTime(dealEditor.endsAt)) <=
-          Date.parse(parseDealTime(dealEditor.startsAt))
-      )
-        throw new Error('이벤트 시작·종료 시간을 확인해 주세요.');
+      if (!/^\d+$/.test(dealEditor.price) || price < 1 || price > 1000000)
+        throw new Error('판매 가격은 1원부터 1,000,000원까지 입력해 주세요.');
+      if (price > dealEditor.originalPrice)
+        throw new Error('판매 가격은 정가 ' + formatMoney(dealEditor.originalPrice) + ' 이하여야 해요.');
+      if (!/^\d+$/.test(dealEditor.stock) || stock > 100000)
+        throw new Error('재고는 0개부터 100,000개까지 입력해 주세요.');
+      const startsAt = parseDealTime(dealEditor.startsAt);
+      const endsAt = parseDealTime(dealEditor.endsAt);
+      if (Date.parse(endsAt) <= Math.max(Date.parse(startsAt), Date.now()))
+        throw new Error('종료 시간은 시작 시간과 현재 시간보다 늦어야 해요.');
       const data: DealInput & { revision?: number; idempotencyKey?: string } = {
         revision: dealEditor.revision,
         cafeId,
         menuId: dealEditor.menuId,
         price,
         stock,
-        startsAt: parseDealTime(dealEditor.startsAt),
-        endsAt: parseDealTime(dealEditor.endsAt),
+        startsAt,
+        endsAt,
         active: dealEditor.active,
       };
       if (dealEditor.id)
@@ -262,6 +274,7 @@ export default function OwnerMenusScreen({
   );
   const visibleMenus = (menus.data ?? []).filter(menu => menu.name.includes(search));
   const menusLoading = menus.loading || (!cafeId && dashboard.loading);
+  const dealLocked = busy || waitingForMenu;
   const matches = (menu: Menu, filter: typeof categoryFilter) =>
     filter === '전체' || (filter === '품절' ? (changes[menu.id]?.available ?? menu.available) === false : getMenuCategory(menu) === filter);
   const filters = ['전체', ...MENU_CATEGORIES, '품절'] as const;
@@ -373,12 +386,7 @@ export default function OwnerMenusScreen({
         />
       )}
       <View style={styles.listGroup}>
-        {menusLoading && (
-          <Row style={styles.loading}>
-            <ActivityIndicator accessibilityRole="progressbar" color={tokens.ink} />
-            <Txt color={tokens.muted}>메뉴를 불러오는 중</Txt>
-          </Row>
-        )}
+        {menusLoading && <CoffeeLoading label="메뉴를 불러오는 중" />}
         {menus.data && (
           <ScrollView
             horizontal
@@ -442,7 +450,7 @@ export default function OwnerMenusScreen({
                       ) : null}
                     </Row>
                     <Txt size={13} color={tokens.muted} style={styles.menuMeta}>
-                      {[m.size, m.temperature].filter(Boolean).join(' · ')}
+                      {[m.size && sizeLabel(m.size), m.temperature && temperatureLabel(m.temperature)].filter(Boolean).join(' · ')}
                       {priceChanged ? ` · 이전 ${formatMoney(menu.price)}` : ''}
                     </Txt>
                   </Pressable>
@@ -551,9 +559,12 @@ export default function OwnerMenusScreen({
         visible={!!editor}
         onRequestClose={() => setEditor(null)}
       >
-        <View style={styles.dim}>
+        <KeyboardAvoidingView
+          style={styles.dim}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.sheet}>
-            <ScrollView>
+            <ScrollView keyboardShouldPersistTaps="handled">
               <View style={{ gap: 14 }}>
                 <Txt size={19} bold>
                   {editor?.id ? '메뉴 수정' : '메뉴 추가'}
@@ -567,7 +578,7 @@ export default function OwnerMenusScreen({
                 />
                 <Field
                   label="크기"
-                  value={editor?.size ?? ''}
+                  value={sizeLabel(editor?.size ?? '')}
                   onChangeText={size =>
                     setEditor(v => (v ? { ...v, size } : v))
                   }
@@ -608,13 +619,26 @@ export default function OwnerMenusScreen({
                     </Pressable>
                   ))}
                 </Row>
-                <Field
-                  label="온도"
-                  value={editor?.temperature ?? ''}
-                  onChangeText={temperature =>
-                    setEditor(v => (v ? { ...v, temperature } : v))
-                  }
-                />
+                <Txt size={13} bold>온도</Txt>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {['ICE', 'HOT', ''].map(temperature => {
+                    const selected = (editor?.temperature ?? '') === temperature;
+                    const label = temperatureLabel(temperature) || '미표기';
+                    return (
+                      <Pressable
+                        key={temperature}
+                        accessibilityRole="radio"
+                        accessibilityLabel={'온도 ' + label}
+                        accessibilityState={{ checked: selected }}
+                        disabled={busy}
+                        onPress={() => setEditor(v => v && { ...v, temperature })}
+                        style={[styles.small, selected && styles.selectedTemperature]}
+                      >
+                        <Txt size={13} bold={selected} color={selected ? tokens.white : P.text}>{label}</Txt>
+                      </Pressable>
+                    );
+                  })}
+                </Row>
                 <Field
                   label="가격 (원)"
                   keyboardType="number-pad"
@@ -680,53 +704,56 @@ export default function OwnerMenusScreen({
             </ScrollView>
             <SheetBottomInset />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       <Modal
         transparent
         visible={!!dealEditor}
-        onRequestClose={() => setDealEditor(null)}
+        onRequestClose={closeDeal}
       >
-        <View style={styles.dim}>
+        <KeyboardAvoidingView
+          style={styles.dim}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.sheet}>
-            <ScrollView>
+            {dealEditor && choice === 'menu' ? (
+              <DealMenuPicker
+                menus={(menus.data ?? []).filter(m => m.available !== false)}
+                selected={dealEditor.menuId}
+                onCancel={closeDeal}
+                onSelect={menu => {
+                  if (menu.id !== dealEditor.menuId)
+                    setDealEditor({ ...dealEditor, menuId: menu.id, price: String(menu.price), originalPrice: menu.price });
+                  setChoice(null);
+                }}
+              />
+            ) : dealEditor && choice && choice !== 'menu' ? (
+              <DealTimePicker label={timeLabels[choice]} value={dealEditor[choice]}
+                onCancel={closeDeal}
+                onConfirm={time => {
+                  setDealEditor(choice === 'startsAt'
+                    ? moveDealStart(dealEditor, time)
+                    : { ...dealEditor, endsAt: time });
+                  setChoice(null);
+                }}
+              />
+            ) : (
+            <ScrollView keyboardShouldPersistTaps="handled">
               <View style={{ gap: 14 }}>
-                <Txt size={19} bold>
-                  타임딜 · 재고 관리
-                </Txt>
-                <Txt size={12} color={P.muted}>
-                  대상 메뉴
-                </Txt>
-                <Row style={{ flexWrap: 'wrap' }}>
-                  {menus.data
-                    ?.filter(
-                      m => m.available !== false || m.id === dealEditor?.menuId,
-                    )
-                    .map(m => (
-                      <Pressable
-                        key={m.id}
-                        disabled={!!dealEditor?.id}
-                        onPress={() =>
-                          setDealEditor(v => (v ? { ...v, menuId: m.id } : v))
-                        }
-                        style={[
-                          styles.small,
-                          {
-                            backgroundColor:
-                              dealEditor?.menuId === m.id ? P.soft : P.white,
-                          },
-                        ]}
-                      >
-                        <Txt size={12}>
-                          {[m.name, m.size, m.temperature]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </Txt>
-                      </Pressable>
-                    ))}
-                </Row>
+                <Txt size={19} bold>타임딜 · 재고 관리</Txt>
+                {waitingForMenu && (menus.error || dashboard.error ? (
+                  <Empty message={menus.error ?? dashboard.error!} onRetry={refresh} />
+                ) : !menusLoading && !firstMenu ? (
+                  <Txt color={P.red}>판매 중인 메뉴를 먼저 등록해 주세요.</Txt>
+                ) : null)}
+                <DealField label="대상 메뉴" loading={waitingForMenu && menusLoading}
+                  value={selectedMenu && dealEditor
+                    ? dealMenuName(selectedMenu) + ' · ' + formatMoney(dealEditor.originalPrice)
+                    : '대상 메뉴 선택'}
+                  onPress={dealEditor?.id || dealLocked ? undefined : () => choose('menu')} />
                 <Field
                   label="판매 가격 (원)"
+                  editable={!dealLocked}
                   keyboardType="number-pad"
                   value={dealEditor?.price ?? ''}
                   onChangeText={price =>
@@ -735,30 +762,21 @@ export default function OwnerMenusScreen({
                 />
                 <Field
                   label="남은 재고"
+                  editable={!dealLocked}
                   keyboardType="number-pad"
                   value={dealEditor?.stock ?? ''}
                   onChangeText={stock =>
                     setDealEditor(v => (v ? { ...v, stock } : v))
                   }
                 />
-                <Field
-                  label="시작 시간 (한국 시간)"
-                  placeholder="2026-11-30 19:45"
-                  value={dealEditor?.startsAt ?? ''}
-                  onChangeText={startsAt =>
-                    setDealEditor(v => (v ? { ...v, startsAt } : v))
-                  }
-                />
-                <Field
-                  label="종료 시간 (한국 시간)"
-                  placeholder="2026-11-30 20:45"
-                  value={dealEditor?.endsAt ?? ''}
-                  onChangeText={endsAt =>
-                    setDealEditor(v => (v ? { ...v, endsAt } : v))
-                  }
-                />
+                {(['startsAt', 'endsAt'] as const).map(field => (
+                  <DealField key={field} label={timeLabels[field]} value={dealEditor?.[field] ?? ''}
+                    onPress={dealLocked ? undefined : () => choose(field)} />
+                ))}
                 <Pressable
                   accessibilityRole="switch"
+                  disabled={dealLocked}
+                  accessibilityLabel="이벤트 공개"
                   accessibilityState={{ checked: dealEditor?.active }}
                   onPress={() =>
                     setDealEditor(v => (v ? { ...v, active: !v.active } : v))
@@ -834,7 +852,7 @@ export default function OwnerMenusScreen({
                 )}
                 <Button
                   label="이벤트 저장"
-                  disabled={busy}
+                  disabled={dealLocked}
                   loading={busy}
                   onPress={() => {
                     void saveDeal();
@@ -843,13 +861,15 @@ export default function OwnerMenusScreen({
                 <Button
                   label="닫기"
                   variant="quiet"
-                  onPress={() => setDealEditor(null)}
+                  disabled={busy}
+                  onPress={closeDeal}
                 />
               </View>
             </ScrollView>
+            )}
             <SheetBottomInset />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );
@@ -937,7 +957,6 @@ const styles = StyleSheet.create({
     color: tokens.ink,
   },
   listGroup: { gap: tokens.space.sm },
-  loading: { gap: tokens.space.sm, paddingVertical: tokens.space.sm },
   chips: { marginHorizontal: -tokens.space.page },
   filters: { gap: tokens.space.sm, paddingHorizontal: tokens.space.page },
   filter: {
@@ -1023,6 +1042,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
+  selectedTemperature: { backgroundColor: tokens.green, borderColor: tokens.green },
   dim: {
     flex: 1,
     backgroundColor: tokens.scrim,

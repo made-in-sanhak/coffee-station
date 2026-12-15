@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useResource } from '../../app/api';
@@ -95,7 +96,7 @@ export default function MeetupCreateScreen({
         <Text style={s.muted}>{selectedCafe.address}</Text>
       </Card> : <>
         <Field label="카페·주소 검색" value={cafeQuery} onChangeText={setCafeQuery} placeholder="카페 이름이나 동네·주소" returnKeyType="search" maxLength={100} />
-        {cafes.loading && <ActivityIndicator color={tokens.green} />}
+        {cafes.loading && <CoffeeLoading label="매장을 찾고 있어요." />}
         {cafes.error && <Empty message={cafes.error} onRetry={cafes.reload} />}
         {(cafes.data ?? []).slice(0, 8).map(cafe => <Pressable key={cafe.id} accessibilityRole="button" accessibilityLabel={`${cafe.name} 선택`} onPress={() => { setSelectedCafe(cafe); setDraft(previous => ({ ...previous, cafeId: cafe.id, placeName: cafe.name, address: cafe.address })); }} style={styles.cafeOption}>
           <Text style={s.title}>{cafe.name}</Text>

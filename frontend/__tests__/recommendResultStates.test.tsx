@@ -1,5 +1,7 @@
 import React from 'react';
+import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import Renderer, { act } from 'react-test-renderer';
+import { useSessionStore } from '../src/store/sessionStore';
 import { ActionButton } from '../src/screens/recommend/RecommendationUi';
 import RecommendationResultScreen from '../src/screens/recommend/RecommendationResultScreen';
 import type { RecommendationRequest, RecommendationResult } from '../src/app/domain';
@@ -29,6 +31,7 @@ let tree: Renderer.ReactTestRenderer | undefined;
 async function render(params: Props['route']['params'] = { request }) {
   const navigation = {
     navigate: jest.fn(),
+    push: jest.fn(),
     goBack: jest.fn(),
     popTo: jest.fn(),
     getState: () => ({
@@ -48,6 +51,7 @@ beforeEach(() => mockPost.mockReset());
 afterEach(async () => {
   await act(() => tree?.unmount());
   tree = undefined;
+  useSessionStore.setState({ user: null });
   jest.useRealTimers();
 });
 
@@ -58,7 +62,7 @@ test('AI 추천을 기다리는 동안 조건을 표시하고 취소로 돌아�
   expect(JSON.stringify(tree!.toJSON())).toContain('조건에 맞는 카페를 고르고 있어요');
   expect(JSON.stringify(tree!.toJSON())).toContain('5천 원 이하');
   expect(tree!.root.findAllByType(ActionButton).some(button => button.props.label === '취소')).toBe(false);
-  await act(() => { jest.advanceTimersByTime(180); });
+  await act(() => { jest.advanceTimersByTime(BUSY_DELAY_MS); });
   await act(() => action('취소')());
   expect(navigation.goBack).toHaveBeenCalledTimes(1);
   expect(mockPost).toHaveBeenCalledWith('/api/recommendations/search', {
@@ -150,4 +154,35 @@ test('빠른 응답에서는 로딩 장면이 하단 탭을 교체하지 않고 
   await act(async () => { finish(first); });
   expect(mockPost).toHaveBeenCalledTimes(2);
   expect(refresh().props.disabled).toBe(false);
+});
+
+test('조건 화면에서 받은 결과는 첫 렌더링에 표시하고 다시 조회하지 않는다', async () => {
+  const initialResult: RecommendationResult = { mode: 'rules', items: [{
+    cafe: { id: '11', name: '행신 카페', address: '행신로 1', latitude: 37.62, longitude: 126.83 },
+    score: 0, reasons: [],
+  }] };
+  await render({ request, initialResult });
+  expect(mockPost).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree!.toJSON())).toContain('행신 카페');
+  expect(tree!.root.findAllByProps({ accessibilityRole: 'progressbar' })).toHaveLength(0);
+  mockPost.mockResolvedValueOnce(initialResult);
+  await act(async () => tree!.root.findAllByProps({ accessibilityLabel: '추천 다시 받기' })[0].props.onPress());
+  expect(mockPost).toHaveBeenCalledTimes(1);
+});
+
+test('함량 검색 오류 뒤에도 기존 카드를 유지하고 보조 검색이 성공할 때만 이동한다', async () => {
+  useSessionStore.setState({ user: { id: '42', nickname: '테스트', profileImageUrl: null, role: 'USER' } });
+  const initialResult: RecommendationResult = { mode: 'rules', items: [{
+    cafe: { id: '11', name: '행신 카페', address: '행신로 1', latitude: 37.62, longitude: 126.83 },
+    score: 0, reasons: [],
+  }] };
+  const navigation = await render({ request, initialResult });
+  mockPost.mockRejectedValueOnce(new Error('조회 지연')).mockResolvedValueOnce(initialResult);
+  await act(async () => action('함량 확인된 메뉴 보기')());
+  expect(navigation.push).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree!.toJSON())).toContain('행신 카페');
+  await act(async () => action('함량 확인된 메뉴 보기')());
+  expect(navigation.push).toHaveBeenCalledWith('RecommendationResult', expect.objectContaining({
+    request: expect.objectContaining({ knownCaffeineOnly: true }), initialResult,
+  }));
 });

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, View, Text, StyleSheet, StatusBar } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
 import { mapMenuChoices } from '../map/exploreLogic';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScreenInsets } from '../../components/common/ScreenInsets';
 import { Check, ChevronLeft, Coffee, CupSoda, Moon } from 'lucide-react-native';
 import { Button, Chip, tokens } from '../../app/ui';
 import type { UserPreferences } from '../../store/preferenceStore';
@@ -64,7 +64,7 @@ export default function PreferenceScreen({
   }
 
   return (
-    <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
+    <ScreenInsets style={s.safe} edges={['top', 'bottom']}>
       <StatusBar barStyle="dark-content" />
       <View style={s.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="이전 화면" hitSlop={8} disabled={saving}
@@ -146,7 +146,7 @@ export default function PreferenceScreen({
         )}
         {!editing && step === 1 && <Text style={s.footerNote}>사이즈·이용 방식·취향은 다음 단계에서 골라요</Text>}
       </View>
-    </SafeAreaView>
+    </ScreenInsets>
   );
 }
 

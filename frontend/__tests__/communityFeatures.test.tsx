@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Image } from 'react-native';
+import { Image, Text } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api, useResource } from '../src/app/api';
 import { native } from '../src/app/native';
@@ -15,7 +15,10 @@ import { env } from '../src/utils/env';
 const mockResources: Record<string, unknown> = {};
 jest.mock('../src/app/api', () => ({
   api: { post: jest.fn(), get: jest.fn() },
-  useResource: jest.fn((path: string) => ({ data: mockResources[path], loading: false, error: null, reload: jest.fn() })),
+  useResource: jest.fn((path: string) => ({
+    data: mockResources[path], loading: false, error: null, reload: jest.fn(),
+    updateData: (update: (value: unknown) => unknown) => { mockResources[path] = update(mockResources[path]); },
+  })),
 }));
 jest.mock('../src/app/native', () => ({ native: { secureGet: jest.fn(), secureSet: jest.fn(), pickImage: jest.fn(), requestLocation: jest.fn() } }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('react-native').View }));
@@ -85,6 +88,22 @@ test('review detail resolves public photo paths against the configured backend',
   const { tree } = await mount(ReviewDetailScreen, { reviewId: review.id });
   expect(tree.root.findAllByType(Image).some(node => node.props.source?.uri === `https://coffee.example${review.imageUrls[0]}`)).toBe(true);
   await act(() => tree.unmount());
+});
+
+test('좋아요 뒤 등록한 댓글이 보이면 상세 재조회 전에도 목록과 개수가 일치한다', async () => {
+  mockResources['/api/reviews/review-1'] = review;
+  mockResources['/api/reviews/review-1/comments'] = [];
+  jest.mocked(api.post).mockResolvedValueOnce({ ...review, likes: 1, liked: true })
+    .mockResolvedValueOnce({ id: '1', text: '같이 가요', authorNickname: '작성자', createdAt: review.createdAt });
+  const { tree } = await mount(ReviewDetailScreen, { reviewId: review.id });
+  await act(async () => button(tree, '좋아요 0').props.onPress());
+  const field = tree.root.findAll(node => node.props.label === '댓글' && !!node.props.onChangeText)[0];
+  act(() => field.props.onChangeText('같이 가요'));
+  await act(async () => button(tree, '댓글 등록').props.onPress());
+  expect(button(tree, '좋아요 1')).toBeDefined();
+  const texts = tree.root.findAllByType(Text).map(node => React.Children.toArray(node.props.children).join(''));
+  expect(texts).toEqual(expect.arrayContaining(['댓글 1개', '같이 가요']));
+  act(() => tree.unmount());
 });
 
 test('meetup creation searches real cafes and saves the selected cafe identity and address', async () => {

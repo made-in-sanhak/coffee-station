@@ -1,4 +1,5 @@
 import React from 'react';
+import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import Renderer, { act } from 'react-test-renderer';
 import { Modal, Text } from 'react-native';
 import OwnerScreen from '../src/screens/owner/OwnerScreen';
@@ -55,13 +56,13 @@ const mockDashboard = (id: string) => ({
   deals: [],
   detailViews: id === 'cafe-a' ? 1284 : 20,
   directions: 86,
-  verifiedReceipts: 142,
+  verifiedReceipts: id === 'cafe-a' ? 142 : undefined,
   detailViewsChange: 12,
   directionsChange: null,
-  verifiedReceiptsChange: -5,
+  verifiedReceiptsChange: id === 'cafe-a' ? -5 : undefined,
   weeklyViews: [
     { date: '2026-11-06', count: 3 },
-    { date: '2026-11-07', count: 5 },
+    { date: '2026-11-07', count: id === 'cafe-a' ? 5 : 23 },
   ],
   priceRequests: id === 'cafe-a' ? [mockRequest] : [],
 });
@@ -127,15 +128,23 @@ test('owner menu counts appear only after the menus load', async () => {
     />
   );
   mockMenusLoading = true;
+  jest.useFakeTimers();
   let tree!: Renderer.ReactTestRenderer;
-  await act(() => { tree = Renderer.create(screen); });
-  expect(text(tree)).toContain('메뉴를 불러오는 중');
-  expect(text(tree)).not.toMatch(/전체\s+0/);
-  mockMenusLoading = false;
-  await act(() => tree.update(React.cloneElement(screen)));
-  expect(text(tree)).not.toContain('메뉴를 불러오는 중');
-  expect(text(tree)).toMatch(/전체\s+1/);
-  await act(() => tree.unmount());
+  try {
+    await act(() => { tree = Renderer.create(screen); });
+    expect(text(tree)).not.toContain('메뉴를 불러오는 중');
+    expect(text(tree)).not.toMatch(/전체\s+0/);
+    act(() => { jest.advanceTimersByTime(BUSY_DELAY_MS); });
+    expect(text(tree)).toContain('메뉴를 불러오는 중');
+    expect(text(tree)).not.toMatch(/전체\s+0/);
+    mockMenusLoading = false;
+    await act(() => tree.update(React.cloneElement(screen)));
+    expect(text(tree)).not.toContain('메뉴를 불러오는 중');
+    expect(text(tree)).toMatch(/전체\s+1/);
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+  }
 });
 
 test('owner dashboard displays recorded metrics and daily chart instead of permanent placeholders', async () => {
@@ -147,6 +156,7 @@ test('owner dashboard displays recorded metrics and daily chart instead of perma
   });
   expect(text(tree!)).toContain('1,284');
   expect(text(tree!)).toContain('142');
+  expect(text(tree!)).toMatch(/\b20\s+10\s+0\b/);
   expect(text(tree!)).not.toContain('집계 대기');
   expect(
     tree!.root.findAll(
@@ -167,6 +177,10 @@ test('selected owner cafe controls dashboard query, reviews destination and even
   expect(mockResource).toHaveBeenLastCalledWith('/api/owner/dashboard', {
     cafeId: 'cafe-b',
   });
+  expect(text(tree!)).toContain('매장별 인증 수는 제공되지 않아요');
+  expect(text(tree!)).not.toContain('142');
+  expect(text(tree!)).toMatch(/\b40\s+20\s+0\b/);
+  expect(action(tree!, '가격 확인 요청 보기')).toBeUndefined();
   const review = tree!.root.findAll(
     node =>
       node.props.title === '리뷰 관리' &&

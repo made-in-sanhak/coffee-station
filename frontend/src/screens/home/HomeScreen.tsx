@@ -1,5 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
 import { mockRewardsCoupons } from '../../api/mocks/rewards';
@@ -10,9 +11,10 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { useAuthStore } from '../../store/authStore';
 import { useSessionStore } from '../../store/sessionStore';
 import TimeDealPromotion from '../events/TimeDealPromotion';
-import { distanceLabel, homePriceBoard } from '../map/exploreLogic';
+import { distanceLabel, homePriceBoard, sizeLabel } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
 import { couponStatus, RECEIPT_COUPON_VALUE, RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
+import { notificationsPath, type NotificationList } from '../../api/notifications';
 import { useCouponClock } from '../coupon/useCouponClock';
 import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
@@ -30,11 +32,15 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
     ...center, radius: 1000, menu: MENU, temperature: 'ICE', sort: 'price',
   });
   const { progress } = useReceiptStatistics({ enabled: isServiceUser, preview });
+  const showCatalogLoading = useDelayedBusy(catalog.loading);
   const comparable = homePriceBoard(catalog.error || catalog.loading ? [] : catalog.data ?? [], MENU);
   const best = comparable[0];
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
+  const notifications = useResource<NotificationList>(notificationsPath, undefined, isServiceUser && !preview);
+  const unread = isServiceUser && !preview && !notifications.error && !notifications.loading
+    ? notifications.data?.unreadCount : undefined;
   const liveCoupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser && !preview);
   const couponList = preview
     ? mockRewardsCoupons()
@@ -70,8 +76,12 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
             <Ticket size={22} color={tokens.textSecondary} />
             {!!available && <Text style={s.count}>{available}</Text>}
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="알림" onPress={() => navigation.navigate('Notification')} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="알림"
+            accessibilityValue={unread ? { text: '읽지 않은 알림 ' + unread + '개' } : undefined} onPress={() => navigation.navigate('Notification')} hitSlop={8}>
             <Bell size={22} color={tokens.textSecondary} />
+            {unread != null && unread > 0 && (
+              <Text testID="home-unread-count" style={s.count}>{unread > 99 ? '99+' : unread}</Text>
+            )}
           </Pressable>
         </View>
       </View>
@@ -95,7 +105,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
               <View style={s.best}>
                 <Text style={[s.tag, s.bestTag]}>최저</Text>
                 <Text style={s.bestMeta} numberOfLines={1}>{best.cafe.brand || best.cafe.name}</Text>
-                <Text style={s.bestMeta}>{distanceLabel(best.cafe.distance)} · {best.menu.size}</Text>
+                <Text style={s.bestMeta}>{distanceLabel(best.cafe.distance)} · {sizeLabel(best.menu.size)}</Text>
               </View>
             </View>
             <View style={s.boardStats}>
@@ -125,7 +135,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
           </Pressable>
         ) : (
           <Text accessibilityLiveRegion="polite" style={s.boardEmpty}>
-            {catalog.loading ? '주변 가격을 불러오고 있어요' : '주변에 비교할 가격이 아직 없어요'}
+            {catalog.loading ? (showCatalogLoading ? '주변 가격을 불러오고 있어요' : '') : '주변에 비교할 가격이 아직 없어요'}
           </Text>
         )}
       </Board>

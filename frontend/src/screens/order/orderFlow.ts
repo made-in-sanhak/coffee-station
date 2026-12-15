@@ -4,7 +4,6 @@ export interface OrderInput {
   dealId: string;
   quantity: number;
   expectedTotal?: number;
-  couponId?: string;
   idempotencyKey: string;
   termsAccepted: true;
   privacyAccepted?: true;

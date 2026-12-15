@@ -1,5 +1,5 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { Cafe, ReceiptDraft, RecommendationRequest } from '../app/domain';
+import type { Cafe, Deal, ReceiptDraft, RecommendationRequest, RecommendationResult } from '../app/domain';
 import type { OwnerInviteCafe } from '../types/owner';
 import type { MenuBoardCategory, MenuBoardMode } from '../types/menuBoard';
 
@@ -51,7 +51,7 @@ export type RootStackParamList = {
   Compare: { menu?: string; size?: string; temperature?: 'HOT' | 'ICE' } | undefined;
   // tastes: 다른 화면(예: 카페인 코치의 디카페인 버튼)에서 미리 고른 취향 조건
   Recommend: { emptyResult?: true; tastes?: Array<'디카페인'> } | undefined;
-  RecommendationResult: { request: RecommendationRequest; proposalId?: string };
+  RecommendationResult: { request: RecommendationRequest; proposalId?: string; initialResult?: RecommendationResult };
   Community:
     | { tab?: 'reviews' | 'meetups'; cafeId?: string; cafeName?: string }
     | undefined;
@@ -68,7 +68,7 @@ export type RootStackParamList = {
   Coupons: undefined;
   Owner: undefined;
   OwnerMenus: { cafeId?: string; mode?: 'event'; refreshedAt?: number } | undefined;
-  Order: { dealId: string };
+  Order: { dealId: string; preview?: Deal };
   PaymentPending: { orderId: string; paymentUrl?: string; paymentRequestKey?: string };
   OrderComplete: { orderId: string };
   PaymentFailure: { orderId?: string; reason?: string; paymentRequestKey?: string } | undefined;

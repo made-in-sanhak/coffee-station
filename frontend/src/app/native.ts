@@ -24,12 +24,18 @@ function device(): DeviceModule {
     throw new Error('이 기능은 최신 Android 앱에서 사용할 수 있습니다.');
   return module;
 }
+// Android는 한 번에 위치 작업 하나만 받는다. 지도 첫 조회와 직접 누른 내 위치·추천이 겹치면 결과만 공유한다.
+let pendingLocation: Promise<Coordinate> | undefined;
+function getLocation() {
+  pendingLocation ??= device().getLocation().finally(() => { pendingLocation = undefined; });
+  return pendingLocation;
+}
 export const native = {
   secureGet: (key: string) => device().secureGet(key),
   secureSet: (key: string, value: string) => device().secureSet(key, value),
   secureRemove: (key: string) => device().secureRemove(key),
   randomHex: (bytes: number) => device().randomHex(bytes),
-  getLocation: () => device().getLocation(),
+  getLocation,
   recognizeSpeech: () => device().recognizeSpeech(),
   tabFeedback: () => {
     if (Platform.OS !== 'android') return;
@@ -72,6 +78,6 @@ export const native = {
         );
       }
     }
-    return device().getLocation();
+    return getLocation();
   },
 };

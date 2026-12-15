@@ -9,6 +9,7 @@ import { useSessionStore } from '../src/store/sessionStore';
 import { useConfigStore } from '../src/store/configStore';
 
 let mockLatest: unknown[] = [];
+let mockMessagesLoading = false;
 let mockErrorStatus: number | null = null;
 const mockReloadDetail = jest.fn();
 const mockReloadMessages = jest.fn();
@@ -33,7 +34,7 @@ jest.mock('../src/app/api', () => ({
     if (path.endsWith('/messages')) mockMessageEnabled(enabled);
     return {
       data: path.endsWith('/messages') ? mockLatest : mockMeetup,
-      loading: false,
+      loading: path.endsWith('/messages') && mockMessagesLoading,
       error: path.endsWith('/messages') && mockErrorStatus ? '접근 종료' : null,
       errorStatus: path.endsWith('/messages') ? mockErrorStatus : null,
       reload: path.endsWith('/messages')
@@ -99,6 +100,7 @@ async function loadOlder() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockErrorStatus = null;
+  mockMessagesLoading = false;
   mockMeetup.joined = true;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useConfigStore.setState({ backendUrl: 'https://coffee.example' });
@@ -111,6 +113,26 @@ beforeEach(() => {
 afterEach(async () => {
   if (tree) await act(() => tree.unmount());
   client.clear();
+});
+test('첫 대화와 0건 안내는 빈 응답이 확인된 뒤에만 보인다', async () => {
+  const chatText = () => tree.root.findAllByType(Text)
+    .map(node => [node.props.children].flat().join('')).join(' ');
+  mockMessagesLoading = true;
+  mockLatest = [];
+  await act(() => { tree = Renderer.create(screen()); });
+  expect(chatText()).not.toMatch(/모임 대화 0|참여자와 대화를 나눠|아직 대화가/);
+  mockMessagesLoading = false;
+  mockErrorStatus = 500;
+  await act(() => tree.update(screen()));
+  expect(chatText()).not.toMatch(/모임 대화 0|참여자와 대화를 나눠|아직 대화가/);
+  mockErrorStatus = null;
+  await act(() => tree.update(screen()));
+  expect(chatText()).toContain('모임 대화 0');
+  expect(chatText()).toContain('아직 대화가 없습니다');
+  mockLatest = page(1, 2);
+  await act(() => tree.update(screen()));
+  expect(chatText()).toContain('모임 대화 2');
+  expect(chatText()).not.toContain('아직 대화가 없습니다');
 });
 test('polling preserves every loaded message, deduplicates and orders numeric IDs', async () => {
   await act(() => {
@@ -324,6 +346,26 @@ test.each([403, 404])('older-page %s revokes chat access', async status => {
   expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
   expect(mockReloadDetail).toHaveBeenCalledTimes(1);
 });
+test('모임 전송 중에는 새 글을 쓰고, 실패하면 보낸 글과 새 초안을 따로 복구한다', async () => {
+  let reject!: (reason: Error) => void;
+  jest.mocked(api.post).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  await act(() => { tree = Renderer.create(screen()); });
+  const input = () => tree.root.findByType(TextInput).props;
+  const press = (label: string) => tree.root.findAll(node =>
+    node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0].props.onPress();
+  act(() => input().onChangeText('첫 문장'));
+  let pending!: Promise<void>;
+  act(() => { pending = press('대화 보내기'); });
+  expect(input().value).toBe('');
+  act(() => input().onChangeText('두 번째 글'));
+  await act(async () => { reject(new Error('통신 오류')); await pending; });
+  expect(input().value).toBe('두 번째 글');
+  act(() => press('보관한 글과 바꾸기'));
+  expect(input().value).toBe('첫 문장');
+  act(() => press('보관한 글과 바꾸기'));
+  expect(input().value).toBe('두 번째 글');
+});
+
 test.each([403, 404])('sending %s revokes chat access', async status => {
   await act(() => {
     tree = Renderer.create(screen());

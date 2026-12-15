@@ -114,6 +114,7 @@ export interface ReceiptDraft {
   verificationNote?: string;
   imageUri?: string;
   storeName: string;
+  matchedCafeId?: Id;
   storeMatch?: 'address' | 'conflict' | 'ambiguous';
   purchasedAt: string;
   total: number | null;

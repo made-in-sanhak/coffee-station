@@ -1,6 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
+import { useMessageScroll } from '../../components/common/useMessageScroll';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
+import { sizeLabel } from '../map/exploreLogic';
+import { koreanLocalDateTime } from './caffeineDraft';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import Svg, { Defs, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
   Bell, Bot, Calendar, Camera, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock, Coffee,
@@ -140,6 +145,10 @@ function Report({ navigation, open }: CoachProps) {
         <Text style={s.heading}>카페인 코치 분석</Text>
         <Text style={s.updated}>{updated} 업데이트</Text>
       </View>
+      <View style={s.reportInfo}>
+        <Info size={16} color={tokens.muted} />
+        <Text style={s.infoText}>분석 숫자는 서버가 기록으로 계산하고, AI는 문장만 다듬어요</Text>
+      </View>
       {analyses.map(({ Icon, tone, color, title, note }) => (
         <View key={title} style={s.analysis}>
           <View style={[s.analysisIcon, tone]}><Icon size={18} color={color} /></View>
@@ -149,10 +158,6 @@ function Report({ navigation, open }: CoachProps) {
           </View>
         </View>
       ))}
-      <View style={s.reportInfo}>
-        <Info size={16} color={tokens.muted} />
-        <Text style={s.infoText}>분석 숫자는 서버가 기록으로 계산하고, AI는 문장만 다듬어요</Text>
-      </View>
       <Text style={s.demo}>시연용 섭취 기록과 코치 분석이에요.</Text>
       <View style={s.chips}>
         <CoachChip label="코치에게 물어보기" onPress={() => open('chat')} />
@@ -163,15 +168,30 @@ function Report({ navigation, open }: CoachProps) {
   );
 }
 
+// 서버 이력은 서버의 ISO 시각, 아직 이력에 없는 새 대화는 전송·수신 시각을 사용한다.
+export function coachMessageTime(value: string | number) {
+  const instant = typeof value === 'number' ? value : Date.parse(value);
+  if (!Number.isFinite(instant)) return '';
+  const stamp = koreanLocalDateTime(instant);
+  return stamp.slice(0, 10).replace(/-/g, '.') + ' · ' + stamp.slice(11, 16);
+}
+
+function MessageTime({ at, mine }: { at: string | number; mine?: boolean }) {
+  const stamp = coachMessageTime(at);
+  return stamp ? <Text style={[s.messageTime, mine && s.myTime]}>{stamp}</Text> : null;
+}
+
 // 22-4 코치 대화
 function Chat({ navigation, open }: CoachProps) {
+  const conversation = useMessageScroll(navigation);
   const [message, setMessage] = useState('');
-  const [turns, setTurns] = useState<Array<{ question: string; answer: string }>>([]);
+  const [turns, setTurns] = useState<Array<{ question: string; answer: string; at: number }>>([]);
   const [feedback, setFeedback] = useState('');
   const [listening, setListening] = useState(false);
   function send(question: string) {
     if (!question.trim()) return;
-    setTurns(previous => [...previous, { question: question.trim(), answer: coachAnswer(question) }]);
+    conversation.followLatest();
+    setTurns(previous => [...previous, { question: question.trim(), answer: coachAnswer(question), at: Date.now() }]);
     setMessage('');
   }
   async function voice() {
@@ -183,11 +203,13 @@ function Chat({ navigation, open }: CoachProps) {
   }
   return (
     <Screen title={modes.chat} navigation={navigation} contentStyle={s.chatContent}
+      avoidKeyboard scrollProps={conversation.listProps}
       headerRight={<HeaderIcon label="카페인 코치 설정" Icon={Settings} onPress={() => open('settings')} />}
       footer={(
         <View style={s.composerBar}>
           <View style={s.composer}>
             <TextInput accessibilityLabel="코치에게 물어보세요" placeholder="코치에게 물어보세요" maxLength={200}
+              returnKeyType="send" submitBehavior="submit" onFocus={conversation.followLatest}
               placeholderTextColor={tokens.textFaint} style={s.input} value={message} onChangeText={setMessage} onSubmitEditing={() => send(message)} />
             <Pressable accessibilityRole="button" accessibilityLabel="음성 입력" disabled={listening} onPress={voice} hitSlop={8}>
               <Mic size={20} color={tokens.ink} />
@@ -229,10 +251,11 @@ function Chat({ navigation, open }: CoachProps) {
           <View style={s.answer}>
             <Text style={s.answerText}>오후 2시 이후엔 평소 섭취가 몰리니, 두 번째 잔은 디카페인도 생각해 보세요.</Text>
           </View>
-          {turns.map(({ question, answer }, index) => (
+          {turns.map(({ question, answer, at }, index) => (
             <React.Fragment key={index}>
               <View style={s.question}><Text style={s.questionText}>{question}</Text></View>
               <View style={s.answer}><Text style={s.answerText}>{answer}</Text></View>
+                <MessageTime at={at} />
             </React.Fragment>
           ))}
           <View style={s.chatChips}>
@@ -321,9 +344,11 @@ function Notifications({ navigation }: { navigation: CoachNavigation }) {
   );
 }
 
-function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+function Toggle({ label, value, onChange, disabled = false }: {
+  label: string; value: boolean; onChange: (value: boolean) => void; disabled?: boolean;
+}) {
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} hitSlop={8}
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value, disabled }} disabled={disabled} hitSlop={8}
       onPress={() => onChange(!value)} style={[s.toggle, value && s.toggleOn]}>
       <View style={[s.knob, value && s.knobOn]} />
     </Pressable>
@@ -423,72 +448,99 @@ const analysisStyle: Record<CaffeineMonth['analysis'][number]['kind'], { Icon: L
 function LiveReport({ navigation, open, month: requested }: CoachProps & { month?: string }) {
   const today = koreaToday();
   const month = requested ?? today.slice(0, 7);
-  const { data, error, reload } = useResource<CaffeineMonth>(caffeineMonthlyPath, { month });
+  const { data, error, errorStatus, reload } = useResource<CaffeineMonth>(caffeineMonthlyPath, { month });
   const title = `${Number(month.slice(5, 7))}월 카페인 리포트`;
-  if (!data) {
-    return (
-      <Screen title={title} navigation={navigation} contentStyle={s.settingsContent}>
-        <Notice>{error ?? '리포트를 불러오는 중이에요.'}</Notice>
-        {!!error && <View style={s.chips}><CoachChip label="다시 불러오기" onPress={reload} /></View>}
-      </Screen>
-    );
-  }
-  const { stats, limitMg, analysis } = data;
-  const peak = Math.max(0, ...stats.dailyMg.map(day => day.mg));
+  // 같은 서버·계정·월의 마지막 집계는 통신 장애 때만 유지한다. 권한 오류 등은 숨긴다.
+  const report = error && errorStatus && errorStatus < 500 ? undefined : data;
+  const stats = report?.stats;
+  const limitMg = report?.limitMg;
+  const days = stats?.dailyMg ?? [];
+  const peak = Math.max(0, ...days.map(day => day.mg));
   // 기준선이 막대 영역의 위쪽 5/6 높이에 오도록, 더 많이 마신 날이 있으면 그 날에 맞춰 줄입니다.
-  const scale = chartHeight / Math.max(limitMg * 1.2, peak, 1);
-  const lineBottom = limitMg * scale;
+  const scale = limitMg ? chartHeight / Math.max(limitMg * 1.2, peak, 1) : 0;
+  const lineBottom = (limitMg ?? 0) * scale;
   const share = () => {
+    if (!stats || !limitMg) return;
     Share.share({
       message: `${title}\n하루 평균 ${stats.averageMg}mg · 기록한 ${stats.recordedDays}일\n기준 ${limitMg}mg을 넘은 날 ${stats.overLimitDays}일`,
     }).catch(() => undefined);
   };
+  const board = (
+    <Board style={s.reportBoard} accessibilityLabel={report ? undefined : error || '리포트를 불러오는 중이에요.'}>
+      <View style={s.stats}>
+        <View>
+          <Text style={s.statLabel}>하루 평균 · 기록한 {stats?.recordedDays ?? '—'}일</Text>
+          <View style={s.statValue}>
+            <Text style={s.average}>{stats?.averageMg ?? '—'}</Text>
+            <Text style={s.averageUnit}>mg</Text>
+          </View>
+        </View>
+        <View style={s.statRight}>
+          <Text style={s.statLabel}>기준을 넘은 날</Text>
+          <View style={[s.statValue, s.overValue]}>
+            <Text style={s.overDays}>{stats?.overLimitDays ?? '—'}</Text>
+            <Text style={s.overUnit}>일</Text>
+          </View>
+        </View>
+      </View>
+      <View style={s.chart} accessible={!!report} accessibilityLabel={report ? `${title} 일별 카페인 섭취량. ${limitMg}mg 기준선.` : undefined}>
+        {days.map(({ date, mg }) => (
+          <View key={date} style={[
+            s.bar,
+            mg ? { height: Math.min(chartHeight, mg * scale) } : s.emptyBar,
+            limitMg && mg > limitMg ? s.barOver : date === today ? s.barToday : mg ? s.barNormal : null,
+          ]} />
+        ))}
+        {limitMg !== undefined && (
+          <>
+            <View pointerEvents="none" style={[s.referenceLine, { bottom: lineBottom }]}>
+              <Svg width="100%" height={2}>
+                <Line x1="0" y1="1" x2="100%" y2="1" stroke={tokens.onDarkStrong} strokeWidth={2} strokeDasharray="6 4" />
+              </Svg>
+            </View>
+            <Text style={[s.referenceLabel, { bottom: lineBottom + 3.5 }]}>{limitMg}mg</Text>
+          </>
+        )}
+      </View>
+      <View style={s.axis}>
+        <Text style={s.axisLabel}>1일</Text>
+        <Text style={[s.axisLabel, s.axisMiddle]}>15일</Text>
+        <Text style={s.axisLabel}>{stats ? days.length : '—'}일</Text>
+      </View>
+    </Board>
+  );
+  if (!report) {
+    return (
+      <Screen title={title} navigation={navigation} contentStyle={s.reportContent}>
+        {board}
+        {error ? (
+          <View style={s.liveNotice}>
+            <Notice>{error}</Notice>
+            <CoachChip label="다시 불러오기" onPress={reload} />
+          </View>
+        ) : <CoffeeLoading label="리포트를 불러오는 중이에요." />}
+      </Screen>
+    );
+  }
   return (
     <Screen title={title} navigation={navigation} contentStyle={s.reportContent}
       headerRight={<HeaderIcon label="리포트 공유" Icon={Share2} onPress={share} />}>
-      <Board style={s.reportBoard}>
-        <View style={s.stats}>
-          <View>
-            <Text style={s.statLabel}>하루 평균 · 기록한 {stats.recordedDays}일</Text>
-            <View style={s.statValue}>
-              <Text style={s.average}>{stats.averageMg}</Text>
-              <Text style={s.averageUnit}>mg</Text>
-            </View>
-          </View>
-          <View style={s.statRight}>
-            <Text style={s.statLabel}>기준을 넘은 날</Text>
-            <View style={[s.statValue, s.overValue]}>
-              <Text style={s.overDays}>{stats.overLimitDays}</Text>
-              <Text style={s.overUnit}>일</Text>
-            </View>
-          </View>
+      {board}
+      {error && (
+        <View style={s.liveNotice}>
+          <Notice>리포트를 갱신하지 못해 마지막으로 확인한 기록을 보여 드려요.</Notice>
+          <CoachChip label="다시 불러오기" onPress={reload} />
         </View>
-        <View style={s.chart} accessible accessibilityLabel={`${title} 일별 카페인 섭취량. ${limitMg}mg 기준선.`}>
-          {stats.dailyMg.map(({ date, mg }) => (
-            <View key={date} style={[
-              s.bar,
-              mg ? { height: Math.min(chartHeight, mg * scale) } : s.emptyBar,
-              mg > limitMg ? s.barOver : date === today ? s.barToday : mg ? s.barNormal : null,
-            ]} />
-          ))}
-          <View pointerEvents="none" style={[s.referenceLine, { bottom: lineBottom }]}>
-            <Svg width="100%" height={2}>
-              <Line x1="0" y1="1" x2="100%" y2="1" stroke={tokens.onDarkStrong} strokeWidth={2} strokeDasharray="6 4" />
-            </Svg>
-          </View>
-          <Text style={[s.referenceLabel, { bottom: lineBottom + 3.5 }]}>{limitMg}mg</Text>
-        </View>
-        <View style={s.axis}>
-          <Text style={s.axisLabel}>1일</Text>
-          <Text style={[s.axisLabel, s.axisMiddle]}>15일</Text>
-          <Text style={s.axisLabel}>{stats.dailyMg.length}일</Text>
-        </View>
-      </Board>
+      )}
       <View style={s.analysisHead}>
         <Text style={s.heading}>카페인 코치 분석</Text>
-        <Text style={s.updated}>{`${today.slice(5, 7)}.${today.slice(8, 10)} 업데이트`}</Text>
+        {!error && <Text style={s.updated}>{`${today.slice(5, 7)}.${today.slice(8, 10)} 업데이트`}</Text>}
       </View>
-      {analysis.map(({ kind, title: line, note }) => {
+      <View style={s.reportInfo}>
+        <Info size={16} color={tokens.muted} />
+        <Text style={s.infoText}>분석 숫자와 문장은 서버가 내 기록으로 계산해요. 기준은 내 하루 기준 {limitMg}mg이에요.</Text>
+      </View>
+      {report.analysis.map(({ kind, title: line, note }) => {
         const { Icon, tone, color } = analysisStyle[kind];
         return (
           <View key={kind + line} style={s.analysis}>
@@ -500,10 +552,6 @@ function LiveReport({ navigation, open, month: requested }: CoachProps & { month
           </View>
         );
       })}
-      <View style={s.reportInfo}>
-        <Info size={16} color={tokens.muted} />
-        <Text style={s.infoText}>분석 숫자와 문장은 서버가 내 기록으로 계산해요. 기준은 내 하루 기준 {limitMg}mg이에요.</Text>
-      </View>
       <View style={s.chips}>
         <CoachChip label="코치에게 물어보기" onPress={() => open('chat')} />
         <CoachChip label="코치 설정" onPress={() => open('settings')} />
@@ -543,7 +591,7 @@ function ReplyMenus({ reply }: { reply: CoachReply }) {
             <View key={menu.priceId} style={[s.compareRow, s.compareOk]}>
               <CircleCheck size={18} color={tokens.green} />
               <View style={s.grow}>
-                <Text style={s.compareName}>{menu.name} {menu.size}</Text>
+                <Text style={s.compareName}>{menu.name} {sizeLabel(menu.size)}</Text>
                 <Text style={s.compareCafe}>{menu.cafeName}</Text>
               </View>
               {menu.caffeineMg !== null && (
@@ -555,7 +603,7 @@ function ReplyMenus({ reply }: { reply: CoachReply }) {
             <View key={menu.priceId} style={[s.compareRow, s.compareOver]} accessible accessibilityLabel={menu.reason}>
               <CircleAlert size={18} color={tokens.sale} />
               <View style={s.grow}>
-                <Text style={s.compareName}>{menu.name} {menu.size}</Text>
+                <Text style={s.compareName}>{menu.name} {sizeLabel(menu.size)}</Text>
                 <Text style={s.compareCafe}>{menu.cafeName}</Text>
               </View>
               <Text style={[s.compareValue, s.compareValueOver]}>{menu.caffeineMg}mg</Text>
@@ -577,7 +625,7 @@ const consumedLabel = (iso: string) => {
 };
 
 // 코치가 돌려준 확인 버튼. 기록 저장·설정 변경은 사용자가 눌렀을 때만 기존 저장 API로 합니다.
-function ReplyAction({ action, onSend, onSaved }: { action: CoachAction; onSend: (text: string) => void; onSaved: () => void }) {
+function ReplyAction({ action, onSend }: { action: CoachAction; onSend: (text: string) => void }) {
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
   const [error, setError] = useState('');
   // 같은 기록을 다시 눌러도 한 번만 저장되도록 저장 키를 카드마다 한 번 만듭니다.
@@ -606,14 +654,13 @@ function ReplyAction({ action, onSend, onSaved }: { action: CoachAction; onSend:
         await updateCoachSettings({ dailyLimitMg: change.dailyLimitMg });
       }
       setState('done');
-      onSaved();
     } catch (failure) {
       setState('idle');
       setError(errorText(failure, '저장하지 못했어요. 다시 눌러 주세요.'));
     }
   }
   const title = intake
-    ? `${intake.menuName}${intake.size ? ' ' + intake.size : ''} ${intake.quantity}잔`
+    ? `${intake.menuName}${intake.size ? ' ' + sizeLabel(intake.size) : ''} ${intake.quantity}잔`
     : `하루 기준 ${change?.dailyLimitMg}mg`;
   const note = intake
     ? `${consumedLabel(intake.consumedAt)} · ${intake.totalCaffeineMg === null ? '함량 미확인' : `카페인 ${intake.totalCaffeineMg}mg`}`
@@ -635,84 +682,132 @@ function ReplyAction({ action, onSend, onSaved }: { action: CoachAction; onSend:
 }
 
 function LiveChat({ navigation, open }: CoachProps) {
+  const conversation = useMessageScroll(navigation);
   const advice = useResource<CoachAdvice>(coachAdvicePath);
-  const history = useResource<CoachMessage[]>(coachMessagesPath);
+  // 서버에도 새 질문과 답이 저장된다. 이 화면에서 보낸 대화와 이전 기록을 겹쳐 그리지 않는다.
+  const [previousMessages, setPreviousMessages] = useState<CoachMessage[]>();
+  const history = useResource<CoachMessage[]>(coachMessagesPath, undefined, !previousMessages);
   const [message, setMessage] = useState('');
-  const [turns, setTurns] = useState<Array<{ question: string; reply?: CoachReply }>>([]);
+  const [turns, setTurns] = useState<Array<{ question: string; sentAt: number; reply?: CoachReply; receivedAt?: number }>>([]);
   const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+  const showWaiting = useDelayedBusy(sending);
+  const waitingForAdvice = useDelayedBusy(advice.loading);
+  const [unsent, setUnsent] = useState('');
+  const draft = useRef('');
+  const edit = (value: string) => {
+    draft.current = value;
+    setMessage(value);
+  };
   const [feedback, setFeedback] = useState('');
   const [listening, setListening] = useState(false);
   const last = turns[turns.length - 1]?.reply;
   async function send(text: string) {
     const question = text.trim();
-    if (!question || sending) return;
-    setMessage('');
+    if (!question || inFlight.current || listening) return;
+    inFlight.current = true;
+    if (!turns.length) setPreviousMessages(history.data ?? []);
+    conversation.followLatest();
+    // 추천 질문을 눌러도 사용자가 작성 중이던 초안은 남겨 둔다.
+    if (text === draft.current) edit('');
+    setUnsent('');
     setFeedback('');
     setSending(true);
-    setTurns(previous => [...previous, { question }]);
+    const sentAt = Date.now();
+    setTurns(previous => [...previous, { question, sentAt }]);
     try {
       // "한 잔 더" 후보를 근처(도보 15분)에서 고르도록 지도에서 보고 있던 위치를 함께 보냅니다.
       const { latitude, longitude } = useExploreSession.getState().center;
       const reply = await sendCoachChat(question, { lat: latitude, lng: longitude });
-      setTurns(previous => previous.map((turn, index) => (index === previous.length - 1 ? { ...turn, reply } : turn)));
+      const receivedAt = Date.now();
+      setTurns(previous => previous.map((turn, index) =>
+        index === previous.length - 1 ? { ...turn, reply, receivedAt } : turn));
       advice.reload();
     } catch (error) {
+      if (!turns.length) setPreviousMessages(undefined);
       setTurns(previous => previous.slice(0, -1));
-      setMessage(question);
+      if (draft.current) setUnsent(question);
+      else edit(question);
       setFeedback(errorText(error, '답을 받지 못했어요. 잠시 후 다시 보내 주세요.'));
     } finally {
+      inFlight.current = false;
       setSending(false);
     }
   }
   async function voice() {
     setListening(true);
     setFeedback('');
-    try { setMessage(await native.recognizeSpeech()); }
+    const before = draft.current;
+    try {
+      const words = await native.recognizeSpeech();
+      if (draft.current === before) edit(words.slice(0, 200));
+    }
     catch { setFeedback('음성을 읽지 못했어요. 직접 적어 주세요.'); }
     finally { setListening(false); }
   }
   return (
     <Screen title={modes.chat} navigation={navigation} contentStyle={s.chatContent}
+      avoidKeyboard scrollProps={conversation.listProps}
       headerRight={<HeaderIcon label="카페인 코치 설정" Icon={Settings} onPress={() => open('settings')} />}
       footer={(
         <View style={s.composerBar}>
           <View style={s.composer}>
             <TextInput accessibilityLabel="코치에게 물어보세요" placeholder="코치에게 물어보세요" maxLength={200}
-              placeholderTextColor={tokens.textFaint} style={s.input} value={message} onChangeText={setMessage} onSubmitEditing={() => send(message)} />
+              returnKeyType="send" submitBehavior="submit" onFocus={conversation.followLatest}
+              placeholderTextColor={tokens.textFaint} style={s.input} value={message} onChangeText={edit} onSubmitEditing={() => send(message)} />
             <Pressable accessibilityRole="button" accessibilityLabel="음성 입력" disabled={listening || sending} onPress={voice} hitSlop={8}>
               <Mic size={20} color={tokens.ink} />
             </Pressable>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="보내기" style={s.send} disabled={!message.trim() || sending} onPress={() => send(message)}>
+          <Pressable accessibilityRole="button" accessibilityLabel="보내기" style={s.send} accessibilityState={{ busy: sending }} disabled={!message.trim() || sending || listening} onPress={() => send(message)}>
             <Send size={20} color={tokens.white} />
           </Pressable>
         </View>
       )}>
+      <View style={[s.reportInfo, s.liveInfo]}>
+        <Info size={16} color={tokens.muted} />
+        <Text style={s.infoText}>숫자는 서버가 기록으로 계산하고, AI는 문장만 다듬어요. 진단이나 의학적 조언은 하지 않아요.</Text>
+      </View>
       {advice.data ? <Meter today={advice.data} /> : advice.error ? (
         <View style={s.liveNotice}>
           <Notice>{advice.error}</Notice>
           <CoachChip label="다시 불러오기" onPress={advice.reload} />
         </View>
-      ) : <Text style={s.chatStamp}>오늘 합계를 불러오는 중이에요.</Text>}
+      ) : (
+        <View style={s.meterPending} accessibilityState={{ busy: true }}>
+          {waitingForAdvice && <Text style={s.chatStamp}>오늘 합계를 불러오는 중이에요.</Text>}
+        </View>
+      )}
       <View style={s.botRow}>
         <View style={s.avatar}><Bot size={18} color={tokens.deal} /></View>
         <View style={s.thread}>
           {!!advice.data && <View style={s.answer}><Text style={s.answerText}>{advice.data.advice}</Text></View>}
-          {(history.data ?? []).map(item => (
-            <View key={item.id} style={item.role === 'USER' ? s.question : s.answer}>
-              <Text style={item.role === 'USER' ? s.questionText : s.answerText}>{item.content}</Text>
+          {!previousMessages && history.error && (
+            <View style={s.liveNotice}>
+              <Notice>이전 대화를 불러오지 못했어요.</Notice>
+              <CoachChip label="이전 대화 다시 불러오기" onPress={history.reload} />
             </View>
+          )}
+          {(previousMessages ?? history.data ?? []).map(item => (
+            <React.Fragment key={item.id}>
+              <View style={item.role === 'USER' ? s.question : s.answer}>
+                <Text style={item.role === 'USER' ? s.questionText : s.answerText}>{item.content}</Text>
+              </View>
+              <MessageTime at={item.createdAt} mine={item.role === 'USER'} />
+            </React.Fragment>
           ))}
-          {turns.map(({ question, reply }, index) => (
+          {turns.map(({ question, reply, sentAt, receivedAt }, index) => (
             <React.Fragment key={index}>
               <View style={s.question}><Text style={s.questionText}>{question}</Text></View>
-              <View style={s.answer}>
+              <MessageTime at={sentAt} mine />
+              {(reply || showWaiting) && <View style={s.answer}>
                 <Text style={s.answerText}>{reply ? reply.reply : '코치가 확인하고 있어요…'}</Text>
                 {reply && <ReplyMenus reply={reply} />}
                 {reply?.actions?.map((action, actionIndex) => (
-                  <ReplyAction key={actionIndex} action={action} onSend={send} onSaved={() => { advice.reload(); }} />
+                  <ReplyAction key={actionIndex} action={action} onSend={send} />
                 ))}
-              </View>
+              </View>}
+              {receivedAt != null && <MessageTime at={receivedAt} />}
             </React.Fragment>
           ))}
           <View style={s.chatChips}>
@@ -733,11 +828,10 @@ function LiveChat({ navigation, open }: CoachProps) {
           </View>
         </View>
       </View>
-      {!!feedback && <View style={s.feedback}><Notice>{feedback}</Notice></View>}
-      <View style={[s.reportInfo, s.liveInfo]}>
-        <Info size={16} color={tokens.muted} />
-        <Text style={s.infoText}>숫자는 서버가 기록으로 계산하고, AI는 문장만 다듬어요. 진단이나 의학적 조언은 하지 않아요.</Text>
-      </View>
+      {!!feedback && <View style={s.feedback}>
+        <Notice>{feedback}</Notice>
+        {!!unsent && <CoachChip label={'다시 보내기 · ' + unsent} onPress={() => send(unsent)} />}
+      </View>}
     </Screen>
   );
 }
@@ -758,18 +852,11 @@ function LiveSettings({ navigation }: { navigation: CoachNavigation }) {
   const [draft, setDraft] = useState<CoachSettingsValue | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const current = draft ?? data;
-  if (!current) {
-    return (
-      <Screen title={modes.settings} navigation={navigation} contentStyle={s.settingsContent}>
-        <Notice>{error ?? '설정을 불러오는 중이에요.'}</Notice>
-        {!!error && <View style={s.chips}><CoachChip label="다시 불러오기" onPress={reload} /></View>}
-      </Screen>
-    );
-  }
-  const settings = current;
+  const settings = draft ?? data;
+  const pending = useRef(false);
   async function save(patch: Partial<CoachSettingsValue>) {
-    if (saving) return;
+    if (pending.current || !settings) return;
+    pending.current = true;
     setDraft({ ...settings, ...patch });
     setSaving(true);
     setFeedback('');
@@ -779,34 +866,51 @@ function LiveSettings({ navigation }: { navigation: CoachNavigation }) {
       setDraft(settings);
       setFeedback(errorText(failure, '설정을 저장하지 못했어요.'));
     } finally {
+      pending.current = false;
       setSaving(false);
     }
+  }
+  const limitCard = (
+    <View style={s.limitCard}>
+      <View style={s.limitHead}>
+        <Text style={s.limitTitle}>내 하루 기준</Text>
+        <View style={s.limitValue}>
+          <Text style={s.limitNumber}>{settings?.dailyLimitMg ?? '—'}</Text>
+          <Text style={s.limitUnit}>mg</Text>
+        </View>
+      </View>
+      <View style={s.limitOptions} accessibilityRole="radiogroup" accessibilityLabel="내 하루 기준">
+        {limits.map(value => {
+          const selected = settings?.dailyLimitMg === value;
+          return (
+            <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`${value}mg`} accessibilityState={{ checked: selected, disabled: !settings || saving }}
+              disabled={!settings || saving} onPress={() => save({ dailyLimitMg: value })} style={[s.limitOption, selected && s.limitOptionOn]}>
+              <Text style={[s.limitOptionLabel, selected && s.limitOptionLabelOn]}>{value}mg</Text>
+              {value === 400 && <Text style={[s.limitOptionNote, selected && s.limitOptionLabelOn]}>식약처 권고</Text>}
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={s.limitNote}>식약처 성인 하루 최대 권고량은 400mg이에요. 더 낮게 정하면 그 기준으로 알려 드려요.</Text>
+    </View>
+  );
+  if (!settings) {
+    return (
+      <Screen title={modes.settings} navigation={navigation} contentStyle={s.settingsContent}>
+        {limitCard}
+        {error ? (
+          <View style={s.liveNotice}>
+            <Notice>{error}</Notice>
+            <CoachChip label="다시 불러오기" onPress={reload} />
+          </View>
+        ) : <CoffeeLoading label="설정을 불러오는 중이에요." />}
+      </Screen>
+    );
   }
   const quiet = settings.quietStart !== settings.quietEnd;
   return (
     <Screen title={modes.settings} navigation={navigation} contentStyle={s.settingsContent}>
-      <View style={s.limitCard}>
-        <View style={s.limitHead}>
-          <Text style={s.limitTitle}>내 하루 기준</Text>
-          <View style={s.limitValue}>
-            <Text style={s.limitNumber}>{settings.dailyLimitMg}</Text>
-            <Text style={s.limitUnit}>mg</Text>
-          </View>
-        </View>
-        <View style={s.limitOptions} accessibilityRole="radiogroup" accessibilityLabel="내 하루 기준">
-          {limits.map(value => {
-            const selected = settings.dailyLimitMg === value;
-            return (
-              <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`${value}mg`} accessibilityState={{ checked: selected, disabled: saving }}
-                disabled={saving} onPress={() => save({ dailyLimitMg: value })} style={[s.limitOption, selected && s.limitOptionOn]}>
-                <Text style={[s.limitOptionLabel, selected && s.limitOptionLabelOn]}>{value}mg</Text>
-                {value === 400 && <Text style={[s.limitOptionNote, selected && s.limitOptionLabelOn]}>식약처 권고</Text>}
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={s.limitNote}>식약처 성인 하루 최대 권고량은 400mg이에요. 더 낮게 정하면 그 기준으로 알려 드려요.</Text>
-      </View>
+      {limitCard}
       <Text style={[s.heading, s.alertHeading]}>알림</Text>
       <View style={s.alertCard}>
         {coachAlerts.map(({ title, description }, index) => (
@@ -819,7 +923,7 @@ function LiveSettings({ navigation }: { navigation: CoachNavigation }) {
                 {index >= 2 ? ' · 아직 준비 중이에요' : ''}
               </Text>
             </View>
-            <Toggle label={title} value={settings[alertKeys[index]]} onChange={enabled => save({ [alertKeys[index]]: enabled })} />
+            <Toggle label={title} disabled={saving} value={settings[alertKeys[index]]} onChange={enabled => save({ [alertKeys[index]]: enabled })} />
           </View>
         ))}
       </View>
@@ -941,7 +1045,10 @@ const s = StyleSheet.create({
   compareCafe: { fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.muted },
   compareReason: { marginTop: 6, fontFamily: tokens.font, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, color: tokens.textSecondary },
   liveNotice: { gap: 8 },
-  liveInfo: { marginTop: 16 },
+  meterPending: { minHeight: 44 },
+  messageTime: { fontFamily: tokens.font, fontSize: 11, lineHeight: 15, color: tokens.textSecondary, marginTop: -5 },
+  myTime: { alignSelf: 'flex-end' },
+  liveInfo: { marginTop: 6, marginBottom: 12, alignItems: 'flex-start' },
 
   // 22-5
   lockContent: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },

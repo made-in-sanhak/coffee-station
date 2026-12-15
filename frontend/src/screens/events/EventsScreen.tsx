@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
 import { useResource } from '../../app/api';
 import { Empty, Screen, formatMoney } from '../../app/ui';
@@ -225,10 +225,7 @@ export default function EventsScreen({
         </Row>
       </View>
       {(events.loading || deals.loading) && (
-        <ActivityIndicator
-          accessibilityLabel="이벤트 불러오는 중"
-          color={P.green}
-        />
+        <CoffeeLoading label="이벤트 불러오는 중" />
       )}
       {deals.error && (
         <View style={styles.pad}>

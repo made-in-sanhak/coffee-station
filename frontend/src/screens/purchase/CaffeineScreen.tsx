@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
-import { ChevronLeft, ChevronRight, CircleAlert, Ellipsis, Keyboard, Mic, Plus, Settings } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, CircleAlert, Ellipsis, Keyboard as KeyboardIcon, Mic, Plus, Settings } from 'lucide-react-native';
 import { caffeineDailyPath, deleteIntake, previewIntakes, saveIntakes, type CaffeineDay, type IntakeInput } from '../../api/caffeine';
 import { ApiError } from '../../api/client';
 import { useResource } from '../../app/api';
@@ -19,6 +19,7 @@ import { koreanLocalDateTime, makeCaffeineDraft, toCaffeineInput, type CaffeineD
 import { ConfirmCard, ManualEditor, type DraftEntry, type FrequentDrink } from './caffeineEditors';
 import { ActionButton, CaffeineGauge, EntryHeader, PillSegment, dayLabel, meridiemTime, monthDay, servingUnit, shiftDate } from './caffeineParts';
 import { useKoreanDate } from './useKoreanDate';
+import { IntakePanel } from './IntakePanel';
 import { OrderIntakeRecord } from '../order/OrderIntakeRecord';
 
 type Intake = CaffeineDay['items'][number];
@@ -26,7 +27,7 @@ type Navigation = RootStackScreenProps<'Caffeine'>['navigation'];
 
 const entryModes = [
   { value: 'voice' as const, label: '말로 입력', Icon: Mic },
-  { value: 'manual' as const, label: '직접 입력', Icon: Keyboard },
+  { value: 'manual' as const, label: '직접 입력', Icon: KeyboardIcon },
 ];
 const sourceLabels: Record<string, string> = { manual: '직접 입력', naturalLanguage: '말로 입력', order: '앱 주문' };
 const waveBars = [8, 14, 20, 12, 18, 10];
@@ -47,7 +48,7 @@ function EntryShell({ navigation, title, icon, onLeft, leftDisabled, footer, chi
   children: React.ReactNode;
 }) {
   return (
-    <Screen navigation={navigation} header={false} scroll={false} contentStyle={styles.entryShell} footer={footer}>
+    <Screen navigation={navigation} header={false} scroll={false} contentStyle={styles.entryShell} footer={footer} avoidKeyboard>
       <EntryHeader title={title} icon={icon} onPress={onLeft} disabled={leftDisabled} />
       <ScrollView style={styles.grow} contentContainerStyle={styles.entryBody} keyboardShouldPersistTaps="handled">
         {children}
@@ -121,19 +122,33 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   const canEdit = () => !running.current && !pendingSave;
   const confirming = entryMode === 'voice' && drafts.length > 0;
 
-  useEffect(() => navigation.addListener('beforeRemove', event => {
-    // 기록 중 뒤로 가기는 화면을 닫지 않고 한 단계 돌아간다. 저장 결과를 확인하는 중에는 막지 않는다.
-    if (!entryMode || busy || pendingSave) return;
-    const { type } = event.data.action;
-    if (type !== 'GO_BACK' && type !== 'POP') return;
-    event.preventDefault();
-    setDrafts([]);
-    setUnresolved([]);
-    if (!confirming) {
-      setEntryMode(null);
-      setReplacing(null);
-    }
-  }), [navigation, entryMode, confirming, busy, pendingSave]);
+  useEffect(() => {
+    if (!focused || !entryMode || busy || pendingSave) return;
+    // 안드로이드가 화면을 먼저 닫고 다시 그리지 않도록 입력 중에는 앱에서 한 단계만 돌아간다.
+    const back = () => {
+      if (running.current) return true;
+      Keyboard.dismiss();
+      setDrafts([]);
+      setUnresolved([]);
+      setVoiceFocused(false);
+      if (!confirming) {
+        setEntryMode(null);
+        setReplacing(null);
+      }
+      return true;
+    };
+    const hardware = BackHandler.addEventListener('hardwareBackPress', back);
+    const remove = navigation.addListener('beforeRemove', event => {
+      const { type } = event.data.action;
+      if (type !== 'GO_BACK' && type !== 'POP') return;
+      event.preventDefault();
+      back();
+    });
+    return () => {
+      hardware.remove();
+      remove?.();
+    };
+  }, [navigation, focused, entryMode, confirming, busy, pendingSave]);
 
   const perform = async (action: 'preview' | 'save' | 'delete', task: () => Promise<void>) => {
     if (running.current) return;
@@ -151,6 +166,8 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   };
   const preview = () => {
     if (pendingSave) return;
+    Keyboard.dismiss();
+    setVoiceFocused(false);
     return perform('preview', async () => {
       const result = previewMode ? previewCaffeineSample(message.trim(), viewDate) : await previewIntakes(message.trim());
       setUnresolved(result.unresolved);
@@ -160,6 +177,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   };
   const included = drafts.filter(entry => !entry.excluded);
   const save = () => perform('save', async () => {
+    Keyboard.dismiss();
     const batch = pendingSave ?? {
       items: included.map(entry => toCaffeineInput(entry.draft)),
       key: await native.randomHex(20),
@@ -183,18 +201,20 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
     setDrafts([]);
     setUnresolved([]);
     setMessage('');
+    setVoiceFocused(false);
     setEntryMode(null);
     setReplacing(null);
     setFeedback(`${batch.items.length}건을 저장했어요.`);
-    if (!previewMode) daily.reload();
   });
   const removeIntake = (item: Intake) => perform('delete', async () => {
     if (previewMode) useMockCaffeine.getState().remove(item.id);
     else {
       try {
         await deleteIntake(item.id);
-      } finally {
+      } catch (error) {
+        // 성공 시에는 deleteIntake에서 이미 갱신한다. 결과가 불확실한 경우에만 직접 확인한다.
         daily.reload();
+        throw error;
       }
     }
     setFeedback('기록을 지웠어요.');
@@ -241,6 +261,8 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   const switchMode = (mode: 'voice' | 'manual') => {
     if (!canEdit() || mode === entryMode) return;
     setReplacing(null);
+    Keyboard.dismiss();
+    setVoiceFocused(false);
     if (mode === 'manual') return startManual();
     setEntryMode('voice');
     setDrafts([]);
@@ -248,6 +270,8 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
   };
   const closeEntry = () => {
     if (!canEdit()) return;
+    Keyboard.dismiss();
+    setVoiceFocused(false);
     setEntryMode(null);
     setDrafts([]);
     setUnresolved([]);
@@ -309,10 +333,11 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
     </>
   );
 
+  let entryScreen: React.ReactElement | null = null;
   // 21-3 · 21-4 기록 확인
   if (confirming) {
     const blocked = missingSize || (!pendingSave && !included.length);
-    return (
+    entryScreen = (
       <EntryShell navigation={navigation} title="기록 확인" icon="back" onLeft={backToInput} leftDisabled={editingLocked}
         footer={(
           <View style={styles.confirmFooter}>
@@ -352,11 +377,9 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
         <View style={styles.notes}>{notices}</View>
       </EntryShell>
     );
-  }
-
-  // 21-2 말로 입력
-  if (entryMode === 'voice') {
-    return (
+  } else if (entryMode === 'voice') {
+    // 21-2 말로 입력
+    entryScreen = (
       <EntryShell navigation={navigation} title="마신 음료 기록" icon="close" onLeft={closeEntry} leftDisabled={editingLocked}
         footer={(
           <View style={styles.footer}>
@@ -393,12 +416,10 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
         <View style={styles.notes}>{notices}</View>
       </EntryShell>
     );
-  }
-
-  // 21-5 직접 입력
-  if (entryMode === 'manual') {
+  } else if (entryMode === 'manual') {
+    // 21-5 직접 입력
     const entry = drafts[0];
-    return (
+    entryScreen = (
       <EntryShell navigation={navigation} title="마신 음료 기록" icon="close" onLeft={closeEntry} leftDisabled={editingLocked}
         footer={entry ? (
           <View style={styles.footer}>
@@ -422,7 +443,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
 
   // 21-1 오늘 카페인
   const signedIn = loggedIn || previewMode;
-  const pendingDay = !previewMode && daily.loading && !daily.error;
+  const dayError = previewMode ? null : daily.error;
   const changeDate = (direction: -1 | 1) => {
     setFeedback(null);
     setSelectedDate(previous => {
@@ -430,7 +451,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
       return next < date ? next : null;
     });
   };
-  return (
+  const dailyScreen = (
     <Screen title={signedIn ? dayLabel(viewDate) + (isToday ? ' 오늘' : '') : '카페인 기록'} navigation={navigation}
       headerRight={(
         <Pressable accessibilityRole="button" accessibilityLabel="카페인 코치 설정" hitSlop={10} style={styles.headerIcon} onPress={() => openCoach('settings')}>
@@ -460,43 +481,42 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
               <ChevronRight size={20} color={isToday ? tokens.textFaint : tokens.muted} />
             </Pressable>
           </View>
-          {daily.error && !previewMode && <Empty message={daily.error} onRetry={daily.reload} />}
-          {(day || pendingDay) && (
-            <>
-              <View style={styles.boardGroup}>
-                <Board style={styles.gaugeBoard}>
-                  <CaffeineGauge value={day ? today : null} max={day?.adultReferenceMg ?? null} />
-                  <View style={styles.amountRow}>
-                    <Text style={styles.amount}>{day ? today : '—'}</Text>
-                    <Text style={styles.amountUnit}>mg</Text>
-                  </View>
-                  <Text testID="caffeine-remaining" style={styles.remaining}>
-                    {!day ? ' ' : day.overReferenceMg > 0 ? (
-                      <>기준 {day.adultReferenceMg}mg보다 <Text style={styles.overText}>{day.overReferenceMg}mg</Text> 더 마셨어요</>
-                    ) : (
-                      <>기준 {day.adultReferenceMg}mg까지 <Text style={styles.dealText}>{day.remainingCaffeineMg}mg</Text> 남았어요</>
-                    )}
-                  </Text>
-                  {day && day.unknownCount > 0 && (
-                    <View style={styles.unknown}>
-                      <CircleAlert size={16} color={tokens.deal} />
-                      <Text style={styles.unknownText}>함량 미확인 {day.unknownCount}건은 합계에서 빠졌어요</Text>
-                    </View>
-                  )}
-                </Board>
-                <Text style={styles.reference}>{day
-                  ? '기준: 식약처 성인 하루 최대 섭취 권고량 ' + day.adultReferenceMg + 'mg (일반 성인)'
-                  : ' '}</Text>
+          <View style={styles.boardGroup}>
+            <Board style={styles.gaugeBoard}>
+              <CaffeineGauge value={day ? today : null} max={day?.adultReferenceMg ?? null} failed={!!dayError} />
+              <View style={styles.amountRow}>
+                <Text style={styles.amount}>{day ? today : '—'}</Text>
+                <Text style={styles.amountUnit}>mg</Text>
               </View>
-              <View style={styles.listGroup}>
-                <Text style={styles.listTitle}>{isToday ? '오늘' : monthDay(viewDate)} 마신 음료 {day ? day.items.length + '건' : '—'}</Text>
-                {day?.items.map((item, index) => (
-                  <IntakeRow key={item.id} item={item} first={index === 0} disabled={editingLocked}
-                    onFill={() => fillContent(item)} onMore={() => confirmRemove(item)} />
-                ))}
-                {day && day.items.length > 0 && <Text style={styles.footnote}>잘못 기록했다면 ⋯ 를 눌러 지우고 다시 기록해 주세요</Text>}
-              </View>
-            </>
+              <Text testID="caffeine-remaining" style={styles.remaining}>
+                {!day ? ' ' : day.overReferenceMg > 0 ? (
+                  <>기준 {day.adultReferenceMg}mg보다 <Text style={styles.overText}>{day.overReferenceMg}mg</Text> 더 마셨어요</>
+                ) : (
+                  <>기준 {day.adultReferenceMg}mg까지 <Text style={styles.dealText}>{day.remainingCaffeineMg}mg</Text> 남았어요</>
+                )}
+              </Text>
+              {day && day.unknownCount > 0 && (
+                <View style={styles.unknown}>
+                  <CircleAlert size={16} color={tokens.deal} />
+                  <Text style={styles.unknownText}>함량 미확인 {day.unknownCount}건은 합계에서 빠졌어요</Text>
+                </View>
+              )}
+            </Board>
+            <Text style={styles.reference}>{day
+              ? '기준: 식약처 성인 하루 최대 섭취 권고량 ' + day.adultReferenceMg + 'mg (일반 성인)'
+              : ' '}</Text>
+          </View>
+          {dayError ? (
+            <Empty message={dayError} onRetry={daily.reload} />
+          ) : (
+            <View style={styles.listGroup}>
+              <Text style={styles.listTitle}>{isToday ? '오늘' : monthDay(viewDate)} 마신 음료 {day ? day.items.length + '건' : '—'}</Text>
+              {day?.items.map((item, index) => (
+                <IntakeRow key={item.id} item={item} first={index === 0} disabled={editingLocked}
+                  onFill={() => fillContent(item)} onMore={() => confirmRemove(item)} />
+              ))}
+              {day && day.items.length > 0 && <Text style={styles.footnote}>잘못 기록했다면 ⋯ 를 눌러 지우고 다시 기록해 주세요</Text>}
+            </View>
           )}
           {feedback && <Notice>{feedback}</Notice>}
           <View style={styles.chips}>
@@ -507,6 +527,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
       )}
     </Screen>
   );
+  return <IntakePanel entry={entryScreen}>{dailyScreen}</IntakePanel>;
 }
 
 const styles = StyleSheet.create({

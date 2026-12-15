@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import Svg, { Line, Path } from 'react-native-svg';
 import { Check, Timer, X } from 'lucide-react-native';
 import { tokens } from '../../app/ui';
@@ -123,6 +124,7 @@ export function OrderButton({
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const showProgress = useDelayedBusy(!!loading);
   const ink =
     tone === 'kakao'
       ? tokens.kakaoInk
@@ -146,18 +148,15 @@ export function OrderButton({
         tone === 'ink' && styles.ink,
         tone === 'outline' && styles.outline,
         tone === 'quiet' && styles.quiet,
-        (disabled || loading) && styles.dim,
+        (loading ? showProgress : disabled) && styles.dim,
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={ink} />
-      ) : (
-        <View style={styles.buttonContent}>
-          {Icon && <Icon size={iconSize} color={ink} />}
-          <LabelText label={label} color={ink} size={tone === 'quiet' ? 16 : 17} plain={plain} />
-        </View>
-      )}
+      <View style={[styles.buttonContent, showProgress && styles.hiddenLabel]}>
+        {Icon && <Icon size={iconSize} color={ink} />}
+        <LabelText label={label} color={ink} size={tone === 'quiet' ? 16 : 17} plain={plain} />
+      </View>
+      {showProgress && <ActivityIndicator style={StyleSheet.absoluteFill} color={ink} />}
     </Pressable>
   );
 }
@@ -235,7 +234,7 @@ export function Money({ amount, sign = '', color = tokens.ink }: {
     return <OText size={15} color={tokens.muted}>—</OText>;
   return (
     <View style={styles.money}>
-      <OText digits={600} size={18} color={color}>{sign + Math.round(amount).toLocaleString('ko-KR')}</OText>
+      <OText digits={600} size={18} color={color}>{(Math.round(amount) === 0 ? '' : sign) + Math.round(amount).toLocaleString('ko-KR')}</OText>
       <OText size={18} weight={600} color={color} tracking={0}>원</OText>
     </View>
   );
@@ -251,6 +250,7 @@ export function InfoRow({ label, children, digits = false, style }: {
         size={digits ? 16 : 15}
         weight={600}
         digits={digits ? 600 : undefined}
+        adjust={digits && typeof children === 'string' && children.length > 24}
         lineHeight={digits ? 21.75 : undefined}
         align="right"
         style={styles.grow}
@@ -311,13 +311,14 @@ export function SegmentOption({ label, selected, disabled = false, onPress }: {
   );
 }
 
-export function OrderCheck({ checked, label, onPress, strong = false }: {
-  checked: boolean; label: string; onPress: () => void; strong?: boolean;
+export function OrderCheck({ checked, label, onPress, strong = false, disabled = false }: {
+  checked: boolean; label: string; onPress: () => void; strong?: boolean; disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
+      disabled={disabled}
+      accessibilityState={{ checked, disabled }}
       accessibilityLabel={label}
       onPress={onPress}
       hitSlop={6}
@@ -388,6 +389,7 @@ const styles = StyleSheet.create({
   text: { includeFontPadding: false },
   labelBase: { flexShrink: 1, fontFamily: tokens.font, includeFontPadding: false, textAlign: 'center' },
   button: { minHeight: tokens.size.action, borderRadius: tokens.radius.control, paddingHorizontal: tokens.space.page, alignItems: 'center', justifyContent: 'center' },
+  hiddenLabel: { opacity: 0 },
   buttonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: tokens.space.sm },
   kakao: { backgroundColor: tokens.kakao },
   green: { backgroundColor: tokens.green },

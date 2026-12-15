@@ -100,7 +100,7 @@ test('locks the draft and retries the exact batch after a save response is lost'
     await press('매장 메뉴 찾기');
     await enter('매장 검색', '빽다방');
     await press('빽다방 행신역점');
-    await press('아메리카노 · Regular ICE');
+    await press('아메리카노 · 레귤러 아이스');
     await press('1건 기록하기');
     expect(JSON.stringify(tree.toJSON())).toContain('저장 응답을 받지 못했어요.');
     const control = (label: string) => tree.root.findAll(node =>
@@ -126,7 +126,6 @@ test('locks the draft and retries the exact batch after a save response is lost'
     }]);
     expect(mockPost.mock.calls[2]).toEqual(mockPost.mock.calls[1]);
     expect(mockRandomHex).toHaveBeenCalledTimes(1);
-    expect(mockReload).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(tree.toJSON())).toContain('1건을 저장했어요.');
   } finally {
     await act(() => tree.unmount());

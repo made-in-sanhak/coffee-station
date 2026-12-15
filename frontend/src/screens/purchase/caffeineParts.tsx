@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle } from 'react-native';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
+import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
 import { Pressable } from '../../components/common/Pressable';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { Check, ChevronLeft, Minus, Plus, Search, X, type LucideIcon } from 'lucide-react-native';
@@ -39,7 +41,11 @@ export function servingUnit(name: string) {
 }
 
 // 21-1 연료계: 0~기준 반원, 기준의 3/4(300mg)부터 빨간 구간.
-export function CaffeineGauge({ value, max }: { value: number | null; max: number | null }) {
+export function CaffeineGauge({ value, max, failed }: {
+  value: number | null;
+  max: number | null;
+  failed?: boolean;
+}) {
   const ready = value !== null && max !== null;
   const ratio = ready && max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const point = (fraction: number, radius: number) => {
@@ -50,8 +56,8 @@ export function CaffeineGauge({ value, max }: { value: number | null; max: numbe
   const needle = point(ratio, 76);
   const danger = point(0.75, 116);
   return (
-    <View style={gauge.frame} accessible accessibilityState={{ busy: !ready }}
-      accessibilityLabel={!ready ? '섭취 기록을 불러오는 중입니다.' : `기준 ${max}mg 중 ${value}mg`}>
+    <View style={gauge.frame} accessible accessibilityState={{ busy: !ready && !failed }}
+      accessibilityLabel={failed ? '섭취 기록을 확인하지 못했어요.' : !ready ? '섭취 기록을 불러오는 중입니다.' : `기준 ${max}mg 중 ${value}mg`}>
       <Svg width={300} height={170} viewBox="0 0 300 170">
         <Path d="M34 150 A116 116 0 0 1 266 150" stroke={tokens.white} strokeOpacity={0.12}
           strokeWidth={16} fill="none" strokeLinecap="round" />
@@ -251,6 +257,8 @@ export function MenuSearch({ locked, onChoose, onClose }: {
   const [cafe, setCafe] = useState<Cafe | null>(null);
   const cafes = useResource<Cafe[]>('/api/cafes', { query: cafeQuery.trim() }, !cafe && !!cafeQuery.trim());
   const menus = useResource<Menu[]>(`/api/cafes/${encodeURIComponent(cafe?.id ?? '')}/menus`, undefined, !!cafe);
+  const showCafeLoading = useDelayedBusy(cafes.loading);
+  const showMenuLoading = useDelayedBusy(menus.loading);
   const matchingMenus = (menus.data ?? []).filter(item => item.name.replace(/\s/g, '').toLowerCase()
     .includes(menuQuery.replace(/\s/g, '').toLowerCase()));
   return (
@@ -260,11 +268,11 @@ export function MenuSearch({ locked, onChoose, onClose }: {
           <TextButton label={`${cafe.name} · 매장 변경`} disabled={locked} onPress={() => setCafe(null)} />
           <InputBox Icon={Search} accessibilityLabel="메뉴 검색" placeholder="메뉴 이름 (예: 카페라떼)"
             value={menuQuery} onChangeText={setMenuQuery} maxLength={100} editable={!locked} />
-          {menus.loading && <Text style={link.status}>메뉴를 불러오는 중입니다.</Text>}
+          {showMenuLoading && <Text style={link.status}>메뉴를 불러오는 중입니다.</Text>}
           {menus.error && <Empty message={menus.error} onRetry={menus.reload} />}
           {menus.data && !matchingMenus.length && <Text style={link.status}>검색한 메뉴가 없습니다.</Text>}
           {matchingMenus.slice(0, 12).map(item => (
-            <ResultRow key={item.id} label={`${item.name} · ${item.size} ${item.temperature}`} disabled={locked}
+            <ResultRow key={item.id} label={`${item.name} · ${sizeLabel(item.size)} ${temperatureLabel(item.temperature)}`} disabled={locked}
               onPress={() => { if (!locked) onChoose(item, cafe.name); }} />
           ))}
           {matchingMenus.length > 12 && <Text style={link.status}>메뉴명으로 검색하면 더 좁혀 볼 수 있어요.</Text>}
@@ -273,7 +281,7 @@ export function MenuSearch({ locked, onChoose, onClose }: {
         <>
           <InputBox Icon={Search} accessibilityLabel="매장 검색" placeholder="매장 메뉴 검색 (예: 메가커피)"
             value={cafeQuery} onChangeText={setCafeQuery} maxLength={100} editable={!locked} />
-          {cafes.loading && <Text style={link.status}>매장을 불러오는 중입니다.</Text>}
+          {showCafeLoading && <Text style={link.status}>매장을 불러오는 중입니다.</Text>}
           {!!cafeQuery.trim() && cafes.error && <Empty message={cafes.error} onRetry={cafes.reload} />}
           {cafes.data?.length === 0 && <Text style={link.status}>검색한 매장이 없습니다.</Text>}
           {cafes.data?.slice(0, 8).map(item => (

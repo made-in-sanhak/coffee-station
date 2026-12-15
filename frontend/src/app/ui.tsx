@@ -2,7 +2,11 @@ import React from 'react';
 import Svg, { Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
+  KeyboardAvoidingView,
+  useAnimatedValue,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -14,9 +18,10 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { Pressable } from '../components/common/Pressable';
+import { Pressable, useReducedMotion } from '../components/common/Pressable';
+import { useDelayedBusy } from '../components/common/useDelayedBusy';
 import { native } from './native';
-import { SafeAreaInsetsContext, SafeAreaView, type EdgeInsets } from 'react-native-safe-area-context';
+import { ScreenInsets, useScreenInsets } from '../components/common/ScreenInsets';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
 
 const palette = {
@@ -193,6 +198,8 @@ type Navigation = {
   navigate: (...args: any[]) => void;
   goBack: () => void;
   canGoBack?: () => boolean;
+  isFocused?: () => boolean;
+  addListener?: (event: 'focus' | 'blur', listener: () => void) => () => void;
   popTo?: (...args: any[]) => void;
   getState?: () => { index?: number; routes: ReadonlyArray<{ name: string; params?: object }> };
 };
@@ -286,6 +293,9 @@ const tabLabels: Record<AppTab, TabName> = {
 const tabRoutes: Record<TabName, string> = {
   홈: 'Home', 지도: 'Map', 'AI 추천': 'Recommend', 휴게소: 'Community', '내 기록': 'Calendar',
 };
+const tabScreens = new Set([...Object.values(tabRoutes), 'Recommendation', 'RecommendationResult', 'Events']);
+export const isTabRoute = (name: string) => tabScreens.has(name);
+
 export function TabBar({ navigation, active }: { navigation: Navigation; active?: AppTab }) {
   return <BottomTabBar activeTab={active ? tabLabels[active] : undefined}
     onTabPress={label => {
@@ -344,12 +354,63 @@ export function HeaderMain({ navigation }: { navigation: Navigation }) {
     </View>
   );
 }
+// 탭의 머리와 본문만 움직이고, 하단 바와 시스템 여백은 같은 자리에 둔다.
+const tabOffset = 10;
+function TabContent({ navigation, children }: React.PropsWithChildren<{ navigation: Navigation }>) {
+  const reduced = useReducedMotion();
+  const offset = useAnimatedValue(reduced ? 0 : tabOffset);
+  const active = React.useRef(false);
+  const replay = React.useRef(true);
+  React.useLayoutEffect(() => {
+    const enter = () => {
+      if (active.current) return;
+      active.current = true;
+      if (reduced || !replay.current) {
+        offset.setValue(0);
+        return;
+      }
+      offset.setValue(tabOffset);
+      Animated.timing(offset, {
+        toValue: 0, duration: 185, easing: Easing.out(Easing.cubic),
+        useNativeDriver: true, isInteraction: false,
+      }).start();
+    };
+    const leave = () => {
+      active.current = false;
+      const state = navigation.getState?.();
+      const next = state?.routes[state.index ?? state.routes.length - 1]?.name;
+      // 상세를 닫을 때는 뒤에 보이는 지도까지 다시 움직이지 않는다.
+      replay.current = !next || isTabRoute(next);
+      offset.setValue(0);
+    };
+    if (reduced) offset.setValue(0);
+    if (navigation.isFocused?.() !== false) enter();
+    const focus = navigation.addListener?.('focus', enter);
+    const blur = navigation.addListener?.('blur', leave);
+    return () => {
+      focus?.();
+      blur?.();
+      offset.stopAnimation();
+    };
+  }, [navigation, offset, reduced]);
+
+  return (
+    <View style={styles.tabViewport}>
+      <Animated.View testID="tab-content" style={[styles.flex, { transform: [{ translateY: offset }] }]}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
 export function Screen({
   title,
   navigation,
   children,
   tab,
   scroll = true,
+  scrollProps,
+  avoidKeyboard = false,
   header = true,
   headerTone,
   headerRight,
@@ -363,6 +424,9 @@ export function Screen({
   children: React.ReactNode;
   tab?: AppTab;
   scroll?: boolean;
+  scrollProps?: Pick<React.ComponentPropsWithRef<typeof ScrollView>,
+    'ref' | 'onLayout' | 'onContentSizeChange' | 'onScrollBeginDrag'>;
+  avoidKeyboard?: boolean;
   header?: boolean;
   headerTone?: 'dark';
   headerRight?: React.ReactNode;
@@ -385,32 +449,6 @@ export function Screen({
         : styles.screenBackground;
   const body = (
     <>
-      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
-        {scroll ? (
-          <ScrollView
-            style={styles.flex}
-            contentContainerStyle={[styles.content, contentStyle]}
-            keyboardShouldPersistTaps="handled"
-          >
-            {children}
-          </ScrollView>
-        ) : (
-          <View style={[styles.flex, styles.content, contentStyle]}>
-            {children}
-          </View>
-        )}
-        {floating}
-      </View>
-      {footer}
-    </>
-  );
-  return (
-    <SafeAreaView
-      style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
-      edges={['top', 'left', 'right']}
-    >
-      {/* 머리가 검은 화면은 상태 표시줄 글씨를 흰색으로 둔다. 화면마다 두어 뒤로 가면 원래 색으로 돌아간다. */}
-      <StatusBar barStyle={headerTone === 'dark' ? 'light-content' : 'dark-content'} />
       {header ? (
         title !== undefined ? (
           <View style={[styles.header, headerTone === 'dark' && styles.darkHeader]}>
@@ -439,21 +477,52 @@ export function Screen({
           <HeaderMain navigation={navigation} />
         )
       ) : null}
-      {/* 뒤로 올 때 본문을 다시 밀면 지도와 손가락 위치가 어긋난다. 탭의 눌림 반응만 유지한다. */}
-      {tab ? <View testID="tab-content" style={styles.flex}>{body}</View> : body}
-      {tab ? <TabBar navigation={navigation} active={tab} /> : null}
-      <SafeAreaView edges={['bottom']} style={bottomArea} />
-    </SafeAreaView>
+      <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
+        {scroll ? (
+          <ScrollView
+            {...scrollProps}
+            style={styles.flex}
+            contentContainerStyle={[styles.content, contentStyle]}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[styles.flex, styles.content, contentStyle]}>
+            {children}
+          </View>
+        )}
+        {floating}
+      </View>
+      {footer}
+    </>
   );
+  const { bottom } = useScreenInsets();
+  const screen = (
+    <ScreenInsets
+      style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
+      edges={['top', 'left', 'right']}
+    >
+      {/* 머리가 검은 화면은 상태 표시줄 글씨를 흰색으로 둔다. 화면마다 두어 뒤로 가면 원래 색으로 돌아간다. */}
+      <StatusBar barStyle={headerTone === 'dark' ? 'light-content' : 'dark-content'} />
+      {tab ? <TabContent navigation={navigation}>{body}</TabContent> : body}
+      {tab ? <TabBar navigation={navigation} active={tab} /> : null}
+      <ScreenInsets edges={['bottom']} style={bottomArea} />
+    </ScreenInsets>
+  );
+  // 이미 예약한 내비게이션 바 높이를 키보드 높이에 다시 더하지 않는다.
+  return avoidKeyboard ? (
+    <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={-bottom}>
+      {screen}
+    </KeyboardAvoidingView>
+  ) : screen;
 }
 // 바닥 시트(Modal)는 화면 맨 아래까지 그려져 제스처 바·내비게이션 바와 겹친다.
-// 시트 내용 맨 끝에 두면 그 높이만큼 띄운다. Modal 안의 SafeAreaView는 안전 영역을 받지 못해 앱 최상단 값을 쓴다.
+// 시트 내용 맨 끝에서도 앱 최상단이 측정한 여백을 사용한다.
 export function SheetBottomInset() {
-  const height = React.useContext(SafeAreaInsetsContext ?? NoSafeAreaInsets)?.bottom ?? 0;
+  const height = useScreenInsets().bottom;
   return <View style={{ height }} />;
 }
-// 테스트처럼 안전 영역 모듈을 SafeAreaView만으로 흉내 낼 때 쓰는 빈 값
-const NoSafeAreaInsets = React.createContext<EdgeInsets | null>(null);
 export function Card({
   children,
   style,
@@ -492,6 +561,7 @@ export function Button({
   testID?: string;
   accessibilityLabel?: string;
 }) {
+  const showProgress = useDelayedBusy(!!loading);
   return (
     <Pressable
       testID={testID}
@@ -509,25 +579,26 @@ export function Button({
         variant === 'kakao' && styles.kakao,
         variant === 'quiet' && styles.quiet,
         variant === 'soft' && styles.soft,
-        (disabled || loading) && styles.dim,
+        (loading ? showProgress : disabled) && styles.dim,
         style,
       ]}
     >
-      {loading ? (
+      <Text
+        style={[
+          styles.buttonLabel,
+          variant !== 'primary' && styles.darkButtonLabel,
+          (variant === 'outline' || variant === 'soft') && { color: tokens.green },
+          textStyle,
+          showProgress && styles.hiddenLabel,
+        ]}
+      >
+        {label}
+      </Text>
+      {showProgress && (
         <ActivityIndicator
+          style={StyleSheet.absoluteFill}
           color={variant === 'primary' ? tokens.white : tokens.green}
         />
-      ) : (
-        <Text
-          style={[
-            styles.buttonLabel,
-            variant !== 'primary' && styles.darkButtonLabel,
-            (variant === 'outline' || variant === 'soft') && { color: tokens.green },
-            textStyle,
-          ]}
-        >
-          {label}
-        </Text>
       )}
     </Pressable>
   );
@@ -654,6 +725,7 @@ export function BoardDigits({ value, compact, unit = '원' }: {
 }
 export const styles = StyleSheet.create({
   flex: { flex: 1 },
+  tabViewport: { flex: 1, overflow: 'hidden' },
   screen: { flex: 1, backgroundColor: tokens.bg },
   screenBackground: { backgroundColor: tokens.bg },
   darkScreen: { backgroundColor: tokens.ink },
@@ -730,6 +802,7 @@ export const styles = StyleSheet.create({
   quiet: { backgroundColor: 'transparent' },
   soft: { backgroundColor: tokens.greenLight },
   dim: { opacity: 0.5 },
+  hiddenLabel: { opacity: 0 },
   buttonLabel: {
     fontFamily: tokens.font,
     color: tokens.white,

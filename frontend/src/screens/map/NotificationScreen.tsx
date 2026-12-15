@@ -1,12 +1,12 @@
-import { CoffeeLoading } from '../../components/common/CoffeeLoading';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
-import { Bell, Calendar, Coffee, Moon, type LucideIcon } from 'lucide-react-native';
+import { Bell, Calendar, Coffee, Moon, Settings, type LucideIcon } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
 import { useResource } from '../../app/api';
 import {
-  canMute, dismissNotification, muteNotification, notificationTarget, notificationsPath, readNotification,
+  applyNotificationChange, dismissNotification, notificationTarget, notificationsPath, readNotification,
   type AppNotification, type NotificationList,
 } from '../../api/notifications';
 import { mockNotifications } from '../../api/mocks/notifications';
@@ -31,26 +31,34 @@ export default function NotificationScreen({ navigation }: Props) {
   const live = !env.useMockApi;
   const resource = useResource<NotificationList>(notificationsPath, undefined, live);
   // 누른 결과를 바로 보여 주고, 서버 저장이 끝나면 다시 불러옵니다.
-  const [local, setLocal] = useState<Record<string, Partial<AppNotification> & { hidden?: boolean }>>({});
+  type Change = { readAt?: string; hidden?: boolean };
+  const [local, setLocal] = useState<Record<string, Change>>({});
+  const pending = useRef(new Set<string>());
   const [feedback, setFeedback] = useState('');
   const data = live ? resource.data : mockNotifications;
   const items = (data?.items ?? []).map(item => ({ ...item, ...local[item.id] })).filter(item => !item.hidden);
 
-  async function act(item: AppNotification, change: Partial<AppNotification> & { hidden?: boolean }, request: () => Promise<unknown>) {
+  async function act(item: AppNotification, change: Change, request: () => Promise<unknown>) {
+    if (pending.current.has(item.id)) return;
     const before = local[item.id];
     setLocal(previous => ({ ...previous, [item.id]: { ...previous[item.id], ...change } }));
     setFeedback('');
     if (!live) return;
+    pending.current.add(item.id);
     try {
       await request();
+      resource.updateData(list => applyNotificationChange(list, item.id, change));
       resource.reload();
     } catch (error) {
       setLocal(previous => ({ ...previous, [item.id]: before ?? {} }));
       setFeedback(error instanceof Error && error.message ? error.message : '알림을 저장하지 못했어요.');
+    } finally {
+      pending.current.delete(item.id);
     }
   }
 
   function open(item: AppNotification) {
+    if (navigation.isFocused?.() === false) return;
     if (!item.readAt) act(item, { readAt: new Date().toISOString() }, () => readNotification(item.id));
     const target = notificationTarget(item.type);
     // 대상 화면 이름과 인자는 notificationTarget이 짝을 맞춰 돌려줍니다.
@@ -59,7 +67,13 @@ export default function NotificationScreen({ navigation }: Props) {
 
   const unread = items.filter(item => !item.readAt).length;
   return (
-    <Screen title="알림" navigation={navigation} contentStyle={s.content}>
+    <Screen title="알림" navigation={navigation} contentStyle={s.content}
+      headerRight={(
+        <Pressable accessibilityRole="button" accessibilityLabel="카페인 코치 알림 설정"
+          style={s.settings} hitSlop={8} onPress={() => navigation.navigate('CaffeineCoach', { view: 'settings' })}>
+          <Settings size={21} color={tokens.ink} />
+        </Pressable>
+      )}>
       {live && !data && (
         resource.error
           ? <View style={s.state}><Notice>{resource.errorStatus === 401 ? '로그인하면 알림을 볼 수 있어요.' : resource.error}</Notice>
@@ -90,12 +104,6 @@ export default function NotificationScreen({ navigation }: Props) {
               </View>
             </Pressable>
             <View style={s.actions}>
-              {canMute(item.type) && (item.muted
-                ? <Text style={s.muted}>이 알림은 더 받지 않아요</Text>
-                : <Pressable accessibilityRole="button" accessibilityLabel={`${item.title} 그만 받기`} hitSlop={8}
-                    onPress={() => act(item, { muted: true }, () => muteNotification(item.id))}>
-                    <Text style={s.action}>그만 받기</Text>
-                  </Pressable>)}
               <Pressable accessibilityRole="button" accessibilityLabel={`${item.title} 닫기`} hitSlop={8}
                 onPress={() => act(item, { hidden: true }, () => dismissNotification(item.id))}>
                 <Text style={s.action}>닫기</Text>
@@ -132,6 +140,6 @@ const s = StyleSheet.create({
   time: { marginTop: 4, fontFamily: tokens.font, fontSize: 12, lineHeight: 16.8, color: tokens.muted },
   actions: { marginTop: 8, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 16 },
   action: { fontFamily: tokens.fontSemibold, fontSize: 13, color: tokens.textSecondary },
-  muted: { fontFamily: tokens.font, fontSize: 12, color: tokens.muted },
+  settings: { height: 40, width: 40, alignItems: 'center', justifyContent: 'center' },
   note: { fontFamily: tokens.font, fontSize: 12, color: tokens.muted },
 });

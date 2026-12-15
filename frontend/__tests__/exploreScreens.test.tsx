@@ -1,4 +1,5 @@
 import React from 'react';
+import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import Renderer, { act } from 'react-test-renderer';
 import { Keyboard, Linking, Modal, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import HomeScreen from '../src/screens/home/HomeScreen';
@@ -20,6 +21,7 @@ import {
 const mockResources: Record<string, unknown> = {};
 const mockSecureSet = jest.fn().mockResolvedValue(undefined);
 const mockRequestLocation = jest.fn();
+const mockGetLocation = jest.fn().mockRejectedValue(new Error('권한 없음'));
 const mockRecognizeSpeech = jest.fn();
 const mockResourceQuery = jest.fn();
 const mockPriceReload = jest.fn();
@@ -59,6 +61,7 @@ jest.mock('../src/app/api', () => ({
 jest.mock('../src/app/native', () => ({
   native: {
     secureSet: (...args: unknown[]) => mockSecureSet(...args),
+    getLocation: () => mockGetLocation(),
     requestLocation: () => mockRequestLocation(),
     recognizeSpeech: () => mockRecognizeSpeech(),
   },
@@ -107,6 +110,7 @@ beforeEach(() => {
   mockRequestLocation.mockReset();
   mockRecognizeSpeech.mockReset();
   mockResourceQuery.mockClear();
+  mockGetLocation.mockClear();
   mockPriceReload.mockClear();
   mockSizeReload.mockClear();
   mockPriceState.loading = false;
@@ -137,6 +141,43 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
+// 네이티브에서 지도 영역이 처음 배치되는 시점을 재현한다.
+async function layoutMap(tree: Renderer.ReactTestRenderer) {
+  await act(() => tree.root.findAllByProps({ testID: 'original-map-screen' })[0].props.onLayout({
+    nativeEvent: { layout: { width: 390, height: 660 } },
+  }));
+}
+
+test('지도 첫 진입은 이미 허용한 기기 위치를 사용하고 권한 창을 띄우지 않는다', async () => {
+  const coordinate = { latitude: 37.401, longitude: 126.81 };
+  mockGetLocation.mockResolvedValueOnce(coordinate);
+  const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  try {
+    expect(useExploreSession.getState().center).toEqual(coordinate);
+    expect(useExploreSession.getState().command).toMatchObject({ currentLocation: true });
+    expect(mockRequestLocation).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('첫 위치 응답이 늦어도 이미 시작한 행신역 검색을 되돌리지 않는다', async () => {
+  let resolve!: (position: { latitude: number; longitude: number }) => void;
+  mockGetLocation.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  try {
+    await act(() => useExploreSession.getState().search('행신역'));
+    await act(async () => resolve({ latitude: 37.401, longitude: 126.81 }));
+    expect(useExploreSession.getState().command).toMatchObject({ type: 'search', query: '행신역' });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('지도 오류와 재시도는 검색창과 매장 목록 사이의 보이는 영역에 둔다', async () => {
   const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
   let tree!: Renderer.ReactTestRenderer;
@@ -144,11 +185,12 @@ test('지도 오류와 재시도는 검색창과 매장 목록 사이의 보이�
   const element = (testID: string) => tree.root.findAllByProps({ testID })[0];
   const layout = (y: number, height: number) => ({ nativeEvent: { layout: { y, height } } });
   try {
+    expect(element('map-top-controls')).toBeDefined();
+    expect(tree.root.findAll(node => typeof node.props.source?.html === 'string')).toHaveLength(0);
+    await layoutMap(tree);
     const document = tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
-    await act(() => {
-      element('map-top-controls').props.onLayout(layout(8, 108));
-      element('map-list-dock').props.onLayout(layout(305, 355));
-    });
+    await act(() => element('map-top-controls').props.onLayout(layout(8, 108)));
+    await act(() => element('map-list-dock').props.onLayout(layout(305, 355)));
     expect(StyleSheet.flatten(element('map-loading').props.style)).toMatchObject({ top: 116, bottom: 355 });
     await act(() => document.props.onError());
     expect(byId(tree, 'map-retry')).toBeDefined();
@@ -169,6 +211,7 @@ test('점주 센터 아래 열린 지도는 돌아온 뒤 로딩을 시작하고
   const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
   let tree!: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  await layoutMap(tree);
   const document = () => tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
   try {
     await act(() => jest.advanceTimersByTime(16000));
@@ -269,6 +312,7 @@ test('카카오 장소 검색의 부가 정보와 기기 위치의 정확도는 
   const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
   let tree!: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  await layoutMap(tree);
   const map = tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
   const send = (data: unknown) => map.props.onMessage({ nativeEvent: { data: JSON.stringify(data) } });
   try {
@@ -297,6 +341,7 @@ test('새 검색 이후 늦은 검색 결과를 버리고 실패한 검색은 �
   const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
   let tree!: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  await layoutMap(tree);
   const map = tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
   const send = (data: unknown) => map.props.onMessage({ nativeEvent: { data: JSON.stringify(data) } });
   try {
@@ -331,6 +376,7 @@ test('map shows only DB cafes with a matching price, excluding duplicate SDK pla
       <MapScreen {...props<React.ComponentProps<typeof MapScreen>>(nav)} />,
     );
   });
+  await layoutMap(tree!);
   const document = tree!.root.findAll(
     node => typeof node.props.source?.html === 'string',
   )[0];
@@ -428,6 +474,7 @@ test('nearby stores remain individual price markers and can be selected directly
   let tree!:Renderer.ReactTestRenderer;
   await act(()=>{tree=Renderer.create(<MapScreen {...props<React.ComponentProps<typeof MapScreen>>(navigation())} />);});
   try {
+    await layoutMap(tree);
     const document=tree.root.findAll(node=>typeof node.props.source?.html==='string')[0];
     await act(()=>{
       document.props.onMessage({nativeEvent:{data:'{"type":"ready"}'}});
@@ -463,6 +510,7 @@ test('place submission sends a search command to the existing Map instead of add
 });
 
 test('the nearby list can be folded and reopened while the existing map stays mounted', async () => {
+  jest.useFakeTimers();
   mockResources['/api/cafes'] = [
     {
       id: 'nearby-cafe',
@@ -488,14 +536,19 @@ test('the nearby list can be folded and reopened while the existing map stays mo
       />,
     );
   });
+  await layoutMap(tree);
   const mapDocument = () =>
     tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
   const originalMap = mapDocument();
+  expect(originalMap).toBeDefined();
   const toggle = () => byId(tree, 'map-sheet-toggle');
   expect(byId(tree, 'cafe-nearby-cafe')).toBeDefined();
 
   await act(() => toggle().props.onPress());
   expect(toggle().props.accessibilityState.expanded).toBe(false);
+  // 접히는 동안 내용이 먼저 사라지면 흰 판이 보인다. 완료 후에만 목록을 빼야 한다.
+  expect(byId(tree, 'cafe-nearby-cafe')).toBeDefined();
+  await act(() => { jest.advanceTimersByTime(500); });
   expect(byId(tree, 'cafe-nearby-cafe')).toBeUndefined();
   expect(mapDocument()).toBe(originalMap);
 
@@ -823,7 +876,7 @@ test('카페 상세는 검색용 일부 메뉴를 잠깐 표시하거나 전체 
     expect(byId(tree, 'cafe-menu-categories')).toBeUndefined();
     expect(byLabel(tree, '주문하기').props.disabled).toBe(true);
     expect(tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length).toBeGreaterThan(0);
-    await act(() => { jest.advanceTimersByTime(180); });
+    await act(() => { jest.advanceTimersByTime(BUSY_DELAY_MS); });
     expect(content()).toContain('메뉴와 가격을 확인하고 있어요.');
     mockDetailState.loading = false;
     mockResources['/api/cafes/7'] = { ...cafe, menus: [menu, { ...menu, id: '34', name: '카페라떼' }] };
@@ -1115,7 +1168,7 @@ test('지도 가격이 늦거나 실패한 동안 매장 수와 이전 가격을
     const content = () => tree.root.findAllByType(Text).map(node => node.props.children).flat().join('');
     expect(content()).not.toContain('매장 가격을 불러오고 있어요');
     expect(tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length).toBeGreaterThan(0);
-    await act(() => jest.advanceTimersByTime(200));
+    await act(() => jest.advanceTimersByTime(BUSY_DELAY_MS));
     expect(content()).toContain('매장 가격을 불러오고 있어요');
     expect(content()).not.toContain('주변 카페 0곳');
     mockPriceState.loading = false;
@@ -1207,6 +1260,7 @@ test('가격·거리 정렬은 서버 조회 조건을 유지하고 지도를 �
   const mapProps = props<React.ComponentProps<typeof MapScreen>>(navigation());
   let tree!: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<MapScreen {...mapProps} />); });
+  await layoutMap(tree);
   const document = tree.root.findAll(node => typeof node.props.source?.html === 'string')[0];
   const send = (data: unknown) => document.props.onMessage({ nativeEvent: { data: JSON.stringify(data) } });
   const content = () => tree.root.findAllByType(Text).map(node => node.props.children).flat().join('');

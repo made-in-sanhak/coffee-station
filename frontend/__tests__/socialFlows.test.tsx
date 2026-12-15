@@ -204,8 +204,11 @@ test('a recommendation shows the caffeine warning and decaf option until Korean 
     expect(api.get).toHaveBeenCalledWith('/api/caffeine/assessment', { menuId: '102' });
     expect(rendered(tree)).toContain('예상 656mg, 기준 400mg');
     expect(rendered(tree)).toContain('함량 미확인 1건 제외');
-    await act(() => button(tree, '디카페인으로 다시 찾기').props.onPress());
+    const fresh = { mode: 'rules', items: [{ cafe: { id: '13', name: '새 카페' }, reasons: [] }] };
+    jest.mocked(api.post).mockResolvedValueOnce(fresh);
+    await act(async () => button(tree, '디카페인으로 다시 찾기').props.onPress());
     expect(push).toHaveBeenCalledWith('RecommendationResult', {
+      initialResult: fresh,
       request: { ...request, tastes: ['디카페인'], knownCaffeineOnly: true },
     });
     await act(() => { jest.advanceTimersByTime(1000); });

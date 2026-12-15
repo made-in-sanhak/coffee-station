@@ -4,6 +4,7 @@ import {
   Pressable as NativePressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
@@ -80,6 +81,9 @@ export default function CalendarScreen({
 }: RootStackScreenProps<'Calendar'>) {
   const today = useKoreanDate(true);
   const initialDate = route?.params?.purchaseDate ?? today;
+  // 짧은 화면에서도 첫 구매의 금액과 리뷰가 하단 버튼에 가리지 않게 여백만 줄인다.
+  const { height, fontScale } = useWindowDimensions();
+  const compact = height < 920 && fontScale <= 1;
   const {
     user,
     hasKakaoSession,
@@ -380,8 +384,8 @@ export default function CalendarScreen({
       navigation={navigation}
       header={false}
       tab="record"
-      contentStyle={st.fabClearance}
-      floating={
+      contentStyle={[st.calendarContent, compact && st.compactTop]}
+      footer={
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -410,7 +414,7 @@ export default function CalendarScreen({
         </Pressable>
       }
     >
-      <View style={s.content}>
+      <View style={[s.content, compact && st.compactContent]}>
         <View style={[s.between, st.header]}>
           <Text style={st.title}>구매 캘린더</Text>
           <View style={st.monthNav}>
@@ -564,7 +568,7 @@ export default function CalendarScreen({
           </View>
         )}
         {showCalendar && (
-          <View style={st.calendar}>
+          <View style={[st.calendar, compact && st.compactCalendar]}>
             <View style={st.week}>
               {weekdays.map(day => (
                 <View key={day} style={st.weekday}>
@@ -576,7 +580,7 @@ export default function CalendarScreen({
               <View key={wi} style={st.week}>
                 {week.map((day, di) => {
                   if (day === null)
-                    return <View key={`empty-${di}`} style={st.day} />;
+                    return <View key={`empty-${di}`} style={[st.day, compact && st.compactDay]} />;
                   const key = localDateKey(new Date(year, month, day));
                   const dayRecords = recordsByDay.get(key) ?? [];
                   const spent = dayRecords.reduce(
@@ -610,6 +614,7 @@ export default function CalendarScreen({
                       onPress={() => setSelectedKey(key)}
                       style={[
                         st.day,
+                        compact && st.compactDay,
                         !cuff && bought && st.dayFilled,
                         cuff && heat && { backgroundColor: heat.background },
                         isSelected &&
@@ -660,7 +665,7 @@ export default function CalendarScreen({
               selected.map((record, index) => (
                 <View
                   key={record.id}
-                  style={[st.dayRecord, index > 0 && st.rowDivider]}
+                  style={[st.dayRecord, compact && st.compactRecord, index > 0 && st.rowDivider]}
                 >
                   <Pressable
                     accessibilityRole="button"
@@ -872,7 +877,12 @@ function caffeineHeat(milligrams: number) {
 }
 
 const st = StyleSheet.create({
-  fabClearance: { paddingTop: tokens.space.card, paddingBottom: 88 },
+  calendarContent: { paddingTop: tokens.space.card, paddingBottom: 0 },
+  compactTop: { paddingTop: tokens.space.sm },
+  compactContent: { gap: tokens.space.sm },
+  compactCalendar: { gap: 1 },
+  compactDay: { height: 48 },
+  compactRecord: { minHeight: 64, paddingVertical: tokens.space.sm },
   header: { minHeight: 28.6 },
   title: {
     fontFamily: tokens.fontExtrabold,
@@ -969,9 +979,10 @@ const st = StyleSheet.create({
   sideStrong: { fontWeight: '700', color: tokens.white },
   overNumber: { color: tokens.reward.overDays },
   fab: {
-    position: 'absolute',
-    right: tokens.space.page,
-    bottom: tokens.space.card,
+    alignSelf: 'flex-end',
+    marginRight: tokens.space.page,
+    marginTop: tokens.space.sm,
+    marginBottom: tokens.space.card,
     flexDirection: 'row',
     alignItems: 'center',
     gap: tokens.space.sm,

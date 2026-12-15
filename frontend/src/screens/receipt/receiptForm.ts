@@ -60,6 +60,22 @@ export function receiptDraftToForm(draft: ReceiptDraft): ReceiptForm {
   };
 }
 
+// 인식 원본, 할인·총액과 매장 메뉴로 매칭된 상품은 그대로 둔다. 컵케이크처럼 일부만 일치하는 이름도 보존한다.
+export function receiptReviewForm(draft: ReceiptDraft, localEdit = false) {
+  const form = receiptDraftToForm(draft);
+  const excluded: ReceiptFormItem[] = [];
+  if (!localEdit && !draft.sample && (draft.scanned || draft.id)) {
+    form.items = form.items.filter(item => {
+      const name = item.name.normalize('NFKC').replace(/[\s()[\]·_-]/g, '');
+      const packaging = /^(?:(?:1|일)회용(?:종이|플라스틱)?컵(?:보증금|값|비용|사용료)?|(?:다회용|리유저블)?컵보증금|컵홀더|(?:1|일)회용빨대)$/.test(name);
+      if (item.matched || !packaging) return true;
+      excluded.push(item);
+      return false;
+    });
+  }
+  return { ...form, excluded };
+}
+
 export function receiptPurchaseInputs(
   form: ReceiptForm,
   draft: ReceiptDraft,
@@ -72,7 +88,11 @@ export function receiptPurchaseInputs(
     form.purchasedAt === receiptDraftToForm(draft).purchasedAt
       ? draft.purchasedAt
       : parsed.purchasedAt;
+  // 매장과 영수증 인증은 서로 다르다. 상호를 직접 고친 기록이나 인증 없는 기록에 원래 매장을 붙이지 않는다.
+  const cafeId = !local && draft.scanned && !draft.sample && draft.id && parsed.storeName === draft.storeName.trim()
+    ? draft.matchedCafeId : undefined;
   return parsed.items.map(item => ({
+    ...(cafeId ? { cafeId } : {}),
     cafeName: parsed.storeName,
     menuName: item.name,
     quantity: item.quantity,

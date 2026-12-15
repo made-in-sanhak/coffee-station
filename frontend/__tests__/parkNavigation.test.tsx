@@ -140,11 +140,18 @@ test('하단 탭이 있는 경로만 전체 화면 전환을 끄고 상세 화�
   let tree!: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<RootNavigator />); });
   try {
-    for (const name of ['Home', 'Map', 'Recommend', 'Community', 'Calendar', 'Events', 'Recommendation', 'RecommendationResult',
-      'Notification', 'Coupons', 'PlaceSearch', 'CafeDetail']) {
-      expect(tree.root.findByProps({ name }).props.options?.animation).toBe('none');
+    const defaults = tree.root.find(node => typeof node.props.screenOptions === 'function').props.screenOptions;
+    const animation = (name: string) => ({
+      ...defaults({ route: { name } }),
+      ...tree.root.findByProps({ name }).props.options,
+    }).animation;
+    for (const name of ['Home', 'Map', 'Recommend', 'Community', 'Calendar', 'Events', 'Recommendation', 'RecommendationResult']) {
+      expect(animation(name)).toBe('none');
     }
-    expect(tree.root.findByProps({ name: 'Order' }).props.options?.animation).toBeUndefined();
+    for (const name of ['Notification', 'Coupons', 'PlaceSearch', 'CafeDetail']) {
+      expect(animation(name)).toBe('slide_from_right');
+    }
+    expect(animation('Order')).toBeUndefined();
   } finally {
     await act(() => tree.unmount());
   }

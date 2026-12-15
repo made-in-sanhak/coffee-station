@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Check, Search, Sparkles, X, type LucideIcon } from 'lucide-react-native';
 import type { RecommendationRequest } from '../../app/domain';
 import { Board, tokens } from '../../app/ui';
@@ -87,6 +88,7 @@ export function ActionButton({
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const showProgress = useDelayedBusy(!!loading);
   const onDark = variant === 'ink' || variant === 'green';
   const color = onDark ? tokens.white : variant === 'text' ? tokens.textSecondary : tokens.ink;
   return (
@@ -106,10 +108,10 @@ export function ActionButton({
         style,
       ]}
     >
-      {loading ? <ActivityIndicator color={color} />
+      {showProgress ? <ActivityIndicator color={color} />
         : Icon && <Icon size={compact ? 18 : 20} color={color} />}
       <Text style={[styles.actionLabel, (compact || variant === 'text') && styles.actionLabelCompact, { color }]}>
-        {loading && loadingLabel ? loadingLabel : label}
+        {showProgress && loadingLabel ? loadingLabel : label}
       </Text>
     </Pressable>
   );

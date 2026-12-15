@@ -1,28 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Linking,
   Modal,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { CoffeeLoading } from '../../components/common/CoffeeLoading';
+import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, MessageCircle, Minus, Pencil, Plus, Ticket } from 'lucide-react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, MessageCircle, Minus, Pencil, Plus, Ticket } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
-import { ApiError } from '../../api/client';
+import { dealAvailable } from '../events/promotionModel';
+import { ApiError, getApiBaseUrl } from '../../api/client';
 import { Button, Empty, Screen, SheetBottomInset, formatMoney, tokens } from '../../app/ui';
 import { native } from '../../app/native';
 import { useSessionStore } from '../../store/sessionStore';
 import { useAuthStore } from '../../store/authStore';
 import { isParkMockToken } from '../../integration/parkSession';
 import { useConfigStore } from '../../store/configStore';
-import type { Cafe, Coupon, Deal, OrderQuote } from '../../app/domain';
+import type { Cafe, Deal, OrderQuote } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
-import { beginPayment, isMockPaymentUrl, type PaymentAttempt } from './orderFlow';
+import { beginPayment, type PaymentAttempt } from './orderFlow';
+import { continuePayment } from './continuePayment';
 import { saveLastOrder } from './lastOrder';
 import {
   DashedRule,
@@ -44,28 +45,25 @@ export default function OrderScreen({
   navigation,
   route,
 }: RootStackScreenProps<'Order'>) {
-  const { dealId } = route.params;
+  const { dealId, preview } = route.params;
   const token = useSessionStore(state => state.accessToken);
   // 미리보기 로그인도 로그인한 상태라 로그인 버튼은 숨깁니다. 결제는 아래 token 조건대로 계속 막힙니다.
   const previewLogin = useAuthStore(state => isParkMockToken(state.accessToken));
   const account = useSessionStore(state => state.user?.id);
-  const baseUrl = useConfigStore(state => state.backendUrl);
+  const baseUrl = useConfigStore(getApiBaseUrl);
+  const client = useQueryClient();
   const deal = useResource<Deal>(`/api/deals/${encodeURIComponent(dealId)}`);
+  // 선택한 매장·메뉴는 바로 그리되, 가격과 재고 검증에는 반드시 상세 응답을 쓴다.
+  const previewDeal = deal.loading && !deal.error && preview?.id === dealId ? preview : undefined;
+  const visibleDeal = deal.data ?? previewDeal;
   const cafe = useResource<Cafe>(
-    `/api/cafes/${encodeURIComponent(deal.data?.cafeId ?? '')}`,
+    `/api/cafes/${encodeURIComponent(visibleDeal?.cafeId ?? '')}`,
     undefined,
-    !!deal.data,
-  );
-  const coupons = useResource<Coupon[]>(
-    '/api/coupons',
-    { status: 'ACTIVE' },
-    !!token,
+    !!visibleDeal,
   );
   const [quantity, setQuantity] = useState(1),
     [pickupMinutes, setPickup] = useState<10 | 20 | 30>(10),
     [requestNote, setNote] = useState('');
-  const [coupon, setCoupon] = useState<Coupon>(),
-    [couponOpen, setCouponOpen] = useState(false);
   const [terms, setTerms] = useState(false),
     [privacy, setPrivacy] = useState(false),
     [consentOpen, setConsentOpen] = useState(false),
@@ -76,29 +74,41 @@ export default function OrderScreen({
     key = useRef<string | null>(null),
     working = useRef(false);
   const [recovery, setRecovery] = useState<{ quote: OrderQuote; deal: Deal }>();
-  const editingLocked = busy || !!recovery;
-  const canEdit = () => !working.current && !attempt.current.input;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+  const selling = !!deal.data && dealAvailable(deal.data, now);
+  const editingLocked = busy || !!recovery || !selling || !!deal.error;
+  const canEdit = () => !editingLocked && !working.current && !attempt.current.input;
+  const valid = selling && (deal.data?.stock ?? 0) >= quantity;
   const quote = useQuery({
-    queryKey: ['order-quote', baseUrl, account, dealId, quantity, coupon?.id],
+    queryKey: ['order-quote', baseUrl, account, dealId, quantity],
     queryFn: () =>
       api.post<OrderQuote>('/api/orders/quote', {
         dealId,
         quantity,
-        couponId: coupon?.id,
       }),
-    enabled: !!deal.data && !!token && !recovery,
+    enabled: valid && !deal.error && !!token && !recovery,
     retry: false,
   });
-  const valid =
-    !!deal.data?.active &&
-    deal.data.stock >= quantity &&
-    Date.parse(deal.data.startsAt) <= now &&
-    Date.parse(deal.data.endsAt) > now;
+  const showQuoteProgress = useDelayedBusy(!recovery && (deal.loading || quote.isFetching));
+  // 409 하나로는 전량 품절인지 요청 수량만 부족한지 알 수 없다. 최신 상세를 한 번 확인한다.
+  const { reload: reloadDeal } = deal;
+  useEffect(() => {
+    if (quote.error instanceof ApiError && quote.error.status === 409) reloadDeal();
+  }, [quote.error, reloadDeal]);
+
+  const unavailable = deal.errorStatus === 404 || (!!deal.data && !deal.error && !selling);
+  useEffect(() => {
+    if (!unavailable || recovery) return;
+    client.setQueriesData<Deal[]>(
+      { queryKey: ['coffee-api', baseUrl, account ?? 'anonymous', '/api/deals'] },
+      items => items?.filter(item => item.id !== dealId),
+    );
+  }, [account, baseUrl, client, dealId, recovery, unavailable]);
+
   async function pay() {
     const confirmedQuote = recovery?.quote ?? quote.data;
     if (
@@ -124,20 +134,14 @@ export default function OrderScreen({
         dealId,
         quantity,
         expectedTotal: confirmedQuote.total,
-        couponId: coupon?.id,
         idempotencyKey: key.current,
         termsAccepted: true,
         privacyAccepted: true,
         pickupMinutes,
         requestNote,
       });
-      await saveLastOrder(account!, result.orderId);
-      navigation.replace('PaymentPending', {
-        ...result,
-        paymentRequestKey: key.current,
-      });
-      if (!isMockPaymentUrl(result.paymentUrl))
-        await Linking.openURL(result.paymentUrl);
+      await saveLastOrder(account, result.orderId);
+      await continuePayment(navigation, result, key.current, account);
     } catch (e) {
       const message =
         e instanceof Error ? e.message : '결제를 준비하지 못했습니다.';
@@ -166,11 +170,12 @@ export default function OrderScreen({
       setBusy(false);
     }
   }
-  if (!deal.data && !recovery)
+  const d = recovery?.deal ?? visibleDeal;
+  if (!d)
     return (
       <Screen navigation={navigation} title="주문서">
         {deal.loading ? (
-          <ActivityIndicator accessibilityLabel="타임딜 불러오는 중" />
+          <CoffeeLoading label="타임딜을 확인하고 있어요." />
         ) : (
           <Empty
             message={deal.error ?? '타임딜을 찾을 수 없습니다.'}
@@ -179,14 +184,13 @@ export default function OrderScreen({
         )}
       </Screen>
     );
-  const d = recovery?.deal ?? deal.data!,
-    q = recovery?.quote ?? quote.data;
+  const q = recovery?.quote ?? (valid && !quote.error && !deal.error ? quote.data : undefined);
   const original = q?.originalSubtotal ?? d.originalPrice * quantity;
   const dealDiscount =
     q?.dealDiscount ?? Math.max(0, (d.originalPrice - d.price) * quantity);
-  const couponDiscount =
-    q?.couponDiscount ?? (q ? Math.max(0, d.price * quantity - q.total) : 0);
-  const total = q ? formatMoney(q.total) : '금액 확인 중';
+  const total = q ? formatMoney(q.total) : showQuoteProgress ? '금액 확인 중' : '';
+  const retrying = !!recovery && !!error;
+  const priceLabel = total ? total + ' ' : '';
   const discountPercent = d.originalPrice > 0 ? Math.round((1 - d.price / d.originalPrice) * 100) : 0;
   const options = [
     d.temperature && temperatureLabel(d.temperature),
@@ -203,7 +207,7 @@ export default function OrderScreen({
         <OrderButton
           testID="checkout-pay"
           tone="kakao"
-          label={recovery ? `${total} 카카오페이로 기존 주문 다시 확인` : `${total} 카카오페이로 결제`}
+          label={retrying ? `${total} 카카오페이로 기존 주문 다시 확인` : priceLabel + '카카오페이로 결제'}
           disabled={
             !token || !terms || !privacy || !q || q.paymentAvailable === false ||
             (!recovery && (quote.isFetching || !!quote.error || !!deal.error || !valid)) || busy
@@ -213,14 +217,14 @@ export default function OrderScreen({
         />
       </View>}
     >
-      <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
-        note={discountPercent > 0 ? '시간 안에 결제하면 ' + discountPercent + '% 할인' : undefined} />
-      {recovery && (
+      {(!unavailable || recovery) && <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
+        note={discountPercent > 0 ? '시간 안에 결제하면 ' + discountPercent + '% 할인' : undefined} />}
+      {recovery && retrying && (
         <View style={[styles.notice, styles.top]}>
           <OText size={13} color={tokens.textSecondary}>
             기존 주문 {quantity}개 · {formatMoney(recovery.quote.total)}의 처리
             결과를 확인하고 있어요. 중복 주문을 막기 위해
-            수량·픽업·요청사항·쿠폰을 고정했어요. 아래 버튼으로 같은 주문을 다시
+            수량·픽업·요청사항을 고정했어요. 아래 버튼으로 같은 주문을 다시
             확인해 주세요.
           </OText>
         </View>
@@ -233,8 +237,11 @@ export default function OrderScreen({
           onPress={() => navigation.navigate('Login')}
         />
       )}
-      {!recovery && !valid && (
-        <Empty message="판매가 종료되었거나 재고가 부족한 타임딜이에요." />
+      {!recovery && !!deal.data && !deal.error && !valid && (
+        <Empty message={selling
+          ? '남은 수량은 ' + deal.data.stock + '개예요. 주문 수량을 줄여 주세요.'
+          : deal.data.stock === 0 ? '이 타임딜은 품절됐어요.' : '지금은 판매 시간이 아니에요.'}
+          onRetry={deal.reload} />
       )}
       <View style={[styles.store, styles.top]}>
         <StoreMark name={d.cafeName} />
@@ -314,22 +321,14 @@ export default function OrderScreen({
           style={styles.note}
         />
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="쿠폰 선택"
-        disabled={editingLocked}
-        onPress={() => {
-          if (canEdit()) setCouponOpen(true);
-        }}
-        style={[orderStyles.card, styles.coupon]}
-      >
+      {/* 견적과 주문 생성 모두 couponId를 허용하지 않는다. 매장 확인용 쿠폰은 쿠폰함에서만 사용한다. */}
+      <View style={[orderStyles.card, styles.coupon]}>
         <Ticket size={20} color={tokens.ink} />
         <OText size={15} weight={700}>쿠폰</OText>
-        <OText size={14} weight={700} color={tokens.green} align="right" numberOfLines={1} style={styles.grow}>
-          {coupon ? `${coupon.title} 적용됨` : '사용 가능한 쿠폰 선택'}
+        <OText size={14} color={tokens.textSecondary} align="right" style={styles.grow}>
+          타임딜에는 쿠폰을 쓸 수 없어요
         </OText>
-        <ChevronRight size={16} color={tokens.ink} />
-      </Pressable>
+      </View>
       <View style={styles.section}>
         <View style={styles.receipt}>
           <View style={styles.receiptHead}>
@@ -347,13 +346,9 @@ export default function OrderScreen({
             </OText>
             <Money amount={dealDiscount} sign="−" color={tokens.amberInk} />
           </View>
-          <View style={styles.receiptRow}>
-            <OText size={15} color={tokens.muted}>쿠폰 할인</OText>
-            <Money amount={couponDiscount} sign="−" color={tokens.green} />
-          </View>
           <DashedRule style={styles.rule} />
           <OrderAmount label="최종 결제 금액" amount={q?.total} large />
-          {!recovery && quote.error && (
+          {!recovery && valid && !deal.error && quote.error && (
             <Empty
               message={quote.error.message}
               onRetry={() => {
@@ -396,6 +391,7 @@ export default function OrderScreen({
       <View style={styles.consent}>
         <View style={styles.grow}>
           <OrderCheck
+            disabled={editingLocked}
             strong
             checked={terms && privacy}
             label="주문 내용 확인과 결제 동의 (필수)"
@@ -422,10 +418,10 @@ export default function OrderScreen({
         개인정보 제3자 제공({d.cafeName}) 포함 · 결제 후 매장이 주문을 수락하면 제조를 시작해요
       </OText>
       {consentOpen && <View style={[orderStyles.card, styles.consentItems]}>
-        <OrderCheck checked={terms} label="주문 내용을 확인했으며 결제에 동의합니다 (필수)" onPress={() => setTerms(v => !v)} />
+        <OrderCheck disabled={editingLocked} checked={terms} label="주문 내용을 확인했으며 결제에 동의합니다 (필수)" onPress={() => setTerms(v => !v)} />
         <View style={styles.privacyRow}>
           <View style={styles.grow}>
-            <OrderCheck checked={privacy} label={`개인정보 제3자 제공 동의 — ${d.cafeName} (필수)`} onPress={() => setPrivacy(v => !v)} />
+            <OrderCheck disabled={editingLocked} checked={privacy} label={`개인정보 제3자 제공 동의 — ${d.cafeName} (필수)`} onPress={() => setPrivacy(v => !v)} />
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="개인정보 제3자 제공 내용 보기" hitSlop={8} onPress={() => setPrivacyOpen(true)}>
             <OText size={12} weight={700} color={tokens.muted}>보기</OText>
@@ -445,75 +441,6 @@ export default function OrderScreen({
           {error}
         </OText>
       )}
-      <Modal
-        transparent
-        visible={couponOpen}
-        animationType="slide"
-        onRequestClose={() => setCouponOpen(false)}
-      >
-        <View style={styles.modal}>
-          <View style={styles.sheet}>
-            <OText size={18} weight={800} tracking={-0.36}>
-              쿠폰 선택
-            </OText>
-            <ScrollView>
-              <View style={styles.sheetList}>
-                <Button
-                  label="쿠폰 적용 안 함"
-                  variant="outline"
-                  disabled={editingLocked}
-                  onPress={() => {
-                    if (!canEdit()) return;
-                    setCoupon(undefined);
-                    setCouponOpen(false);
-                  }}
-                />
-                {coupons.loading && (
-                  <ActivityIndicator accessibilityLabel="쿠폰 불러오는 중" />
-                )}
-                {!coupons.loading &&
-                  !coupons.error &&
-                  !coupons.data?.some(
-                    c =>
-                      c.status === 'ACTIVE' &&
-                      Date.parse(c.expiresAt) > Date.now() &&
-                      (!c.cafeId || c.cafeId === d.cafeId),
-                  ) && <Empty message="사용 가능한 쿠폰이 없습니다." />}
-                {coupons.error ? (
-                  <Empty message={coupons.error} onRetry={coupons.reload} />
-                ) : (
-                  coupons.data
-                    ?.filter(
-                      c =>
-                        c.status === 'ACTIVE' &&
-                        Date.parse(c.expiresAt) > Date.now() &&
-                        (!c.cafeId || c.cafeId === d.cafeId),
-                    )
-                    .map(c => (
-                      <Button
-                        key={c.id}
-                        label={c.title}
-                        variant="outline"
-                        disabled={editingLocked}
-                        onPress={() => {
-                          if (!canEdit()) return;
-                          setCoupon(c);
-                          setCouponOpen(false);
-                        }}
-                      />
-                    ))
-                )}
-              </View>
-            </ScrollView>
-            <Button
-              label="닫기"
-              variant="quiet"
-              onPress={() => setCouponOpen(false)}
-            />
-            <SheetBottomInset />
-          </View>
-        </View>
-      </Modal>
       <Modal
         transparent
         visible={privacyOpen}
@@ -582,5 +509,4 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
   },
-  sheetList: { gap: tokens.space.compact },
 });

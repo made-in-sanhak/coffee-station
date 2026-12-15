@@ -43,6 +43,19 @@ export default function PaymentPendingScreen({
   const order = useOrder(orderId, 2500);
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!paymentUrl || returned || !trustedPaymentUrl(paymentUrl)) return;
+    const open = () => {
+      if (navigation.isFocused?.() === false || opened.current === paymentUrl) return;
+      opened.current = paymentUrl;
+      void Linking.openURL(paymentUrl).catch(() => {
+        setError('카카오페이 결제창을 열지 못했습니다. 아래 버튼으로 다시 열어 주세요.');
+      });
+    };
+    if (navigation.isFocused?.() === false) return navigation.addListener?.('focus', open);
+    open();
+  }, [navigation, paymentUrl, returned]);
   const rotation = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (returned || reduced) return;

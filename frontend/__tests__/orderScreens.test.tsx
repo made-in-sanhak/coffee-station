@@ -79,10 +79,61 @@ beforeEach(() => {
   mockError = null;
   mockLoadingDeal = false;
   jest.clearAllMocks();
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 });
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+test('결제 대기 화면이 결제창을 열고 실행 실패 후 같은 주소로 다시 열 수 있다', async () => {
+  const paymentUrl = 'https://online-payment.kakaopay.com/pay/mobile/token';
+  jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('실행 실패'));
+  let tree!: Renderer.ReactTestRenderer;
+  const props = { navigation, route: { params: { orderId: order.id, paymentUrl } } };
+  await act(async () => {
+    tree = Renderer.create(<PaymentPendingScreen {...(props as any)} />);
+  });
+  try {
+    expect(Linking.openURL).toHaveBeenCalledWith(paymentUrl);
+    expect(renderedText(tree)).toContain('카카오페이 결제창을 열지 못했습니다.');
+    await act(async () => {
+      await tree.root.findAll(node => node.props.label === '카카오톡 다시 열기' &&
+        typeof node.props.onPress === 'function')[0].props.onPress();
+    });
+    expect(Linking.openURL).toHaveBeenCalledTimes(2);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('결제 대기 화면은 화면이 보일 때 결제창을 한 번만 연다', async () => {
+  let focused = false;
+  let focus!: () => void;
+  const nav = {
+    ...navigation,
+    isFocused: () => focused,
+    addListener: jest.fn((_event: string, callback: () => void) => {
+      focus = callback;
+      return jest.fn();
+    }),
+  };
+  const paymentUrl = 'https://online-payment.kakaopay.com/pay/mobile/token';
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<PaymentPendingScreen {...({
+      navigation: nav, route: { params: { orderId: order.id, paymentUrl } },
+    } as any)} />);
+  });
+  try {
+    expect(Linking.openURL).not.toHaveBeenCalled();
+    await act(() => { focused = true; focus(); focus(); });
+    expect(Linking.openURL).toHaveBeenCalledTimes(1);
+    expect(Linking.openURL).toHaveBeenCalledWith(paymentUrl);
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('a provider return URL only reloads server status and never approves payment locally', async () => {

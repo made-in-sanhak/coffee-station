@@ -38,7 +38,7 @@ ownerCommerceRouter.use(requireAuth);
 ownerCommerceRouter.get("/deals", async (req, res) => {
   const cafeId = await cafeFor(res.locals.user.id, req.query.cafeId);
   const [rows] = await pool.query<RowDataPacket[]>(
-    dealSelect + " WHERE d.cafe_id=? ORDER BY d.created_at DESC,d.id LIMIT 200",
+    dealSelect + " WHERE d.cafe_id=? AND d.closed_at IS NULL ORDER BY d.created_at DESC,d.id LIMIT 200",
     [cafeId]
   );
   res.json(ok(rows.map(dealOutput)));
@@ -121,12 +121,14 @@ ownerCommerceRouter.patch("/deals/:id", async (req, res) => {
     const lookup = await dealRow(conn, dealId);
     await owned(conn, String(lookup.cafe_id), res.locals.user.id, true);
     const d = await dealRow(conn, dealId, true);
+    if (d.closed_at)
+      throw new AppError(409, "종료된 이벤트는 수정할 수 없습니다.");
     if (integer(v.revision, "확인한 이벤트 버전", 1, 2147483647) !== d.revision)
       throw new AppError(
         409,
         "재고나 이벤트가 변경됐습니다. 다시 불러온 뒤 수정해 주세요."
       );
-    // A paused/expired deal can always be closed without extending its dates.
+    // 판매 기간을 바꾸지 않고 공개를 중지할 수 있습니다.
     if (
       v.active === false &&
       Object.keys(v).every((k) => ["active", "revision"].includes(k))
@@ -169,7 +171,8 @@ ownerCommerceRouter.delete("/deals/:id", async (req, res) => {
     const d = await dealRow(conn, dealId);
     await owned(conn, String(d.cafe_id), res.locals.user.id, true);
     await conn.query(
-      "UPDATE commerce_deals SET active=FALSE,revision=revision+1 WHERE id=?",
+      "UPDATE commerce_deals SET active=FALSE,closed_at=" + nowSql +
+        ",revision=revision+1 WHERE id=? AND closed_at IS NULL",
       [dealId]
     );
     return dealOutput(await dealRow(conn, dealId));
@@ -198,7 +201,7 @@ for (const action of ["accept", "reject", "ready", "complete"] as const)
   });
 export const dealsRouter = Router();
 const publicWhere =
-  " d.active=TRUE AND d.stock>0 AND p.sale_status='ON_SALE' AND d.starts_at<=" +
+  " d.closed_at IS NULL AND d.active=TRUE AND d.stock>0 AND p.sale_status='ON_SALE' AND d.starts_at<=" +
   nowSql +
   " AND d.ends_at>" +
   nowSql;
@@ -217,7 +220,7 @@ dealsRouter.get("/", async (req, res) => {
 });
 dealsRouter.get("/:id", async (req, res) => {
   const d = await dealRow(pool, uuid(req.params.id));
-  if (!d.active || d.sale_status === "DELETED")
+  if (d.closed_at || !d.active || d.sale_status === "DELETED")
     throw new AppError(404, "공개된 타임딜을 찾을 수 없습니다.");
   res.json(ok(dealOutput(d)));
 });

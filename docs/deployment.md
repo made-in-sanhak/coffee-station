@@ -1,6 +1,6 @@
 # 배포 안내
 
-운영 RDS 갱신 및 지도·AI·OCR 시연은 [운영 시연 절차](production-demo.md)를 따른다. 기능은 기본 차단되며 명시적 설정과 DB CA가 필요하다. 아래 초기 배포 현황은 역사적 설명이다.
+운영 RDS 갱신 및 지도·AI·OCR 시연은 [운영 시연 절차](production-demo.md)를 따른다. 운영 비밀값(DB 비밀번호, JWT, 카카오·카카오페이·Claude·CLOVA 키)은 서버 `.env`가 아니라 [AWS Secrets Manager](secrets-manager.md)에서 읽는다. 기능은 기본 차단되며 명시적 설정과 DB CA가 필요하다. 아래 초기 배포 현황은 역사적 설명이다.
 
 기준: 2026-11-10. 현재 운영 준비 완료가 아니다. [실시간 추천](ai-recommendation.md), [리뷰 작업](ai-review-analysis.md), [미완료 계획](ai-development-plan.md)을 함께 확인한다.
 

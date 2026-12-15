@@ -7,7 +7,7 @@
 **머지 전에 015를 적용해야 한다.** `deploy-backend.yml`은 develop 머지 후 테스트가 성공하면 EC2에 새 코드를 자동 배포하지만 DB 마이그레이션은 실행하지 않는다. `/health`의 `db: ok`는 연결 확인이며 015 적용 확인이 아니다. 스키마가 없는 상태에서도 배포가 성공으로 표시되고 주문·쿠폰·리뷰 API가 실패할 수 있다.
 
 1. RDS 스냅샷을 만들고 모든 백엔드 인스턴스와 주문 유지보수 작업을 중지한다. 아직 PR을 머지하지 않는다.
-2. 서비스 코드 배포와 분리한 작업 디렉터리에 이 PR의 검증된 커밋을 체크아웃하고, 서버의 기존 환경변수·TLS CA로 `cd backend` 후 `npm run db:production`을 실행해 계획을 확인한다. 실행 중인 서버의 체크아웃을 변경하지 않는다. 행신 시드 갱신은 필요하지 않다.
+2. 서비스 코드 배포와 분리한 작업 디렉터리에 이 PR의 검증된 커밋을 체크아웃하고, 서버의 기존 환경변수·TLS CA로 `cd backend` 후 `npm run db:production`을 실행해 계획을 확인한다(서버 `.env`에 `DB_PASSWORD`가 없으면 [운영 DB 관리 명령](secrets-manager.md#운영-db-관리-명령)을 따른다). 실행 중인 서버의 체크아웃을 변경하지 않는다. 행신 시드 갱신은 필요하지 않다.
 3. 대상·백업 확인 후 `npm run db:production -- --apply --confirm-db coffee_station --backup-id 실제_스냅샷_ID --maintenance-confirmed`를 실행한다.
 4. `app_migrations`, `deployment_schema_steps`의 `015_service_completion` 완료를 확인한 뒤 PR을 머지하고 자동 배포를 진행한다. DB 적용에 실패하면 머지·배포를 진행하지 말고 기존 운영 도구의 미완료 단계 복구 절차를 따른다. 015는 기존 주문에 할인 0을 적용하므로 기존 코드와 호환되지만, 새 코드는 015 없이 실행할 수 없다.
 5. 아래 계약을 연결한 APK로 공용 서버에서 검증한다. 이 PR 자체는 EC2 배포나 운영 RDS 변경을 수행하지 않는다.

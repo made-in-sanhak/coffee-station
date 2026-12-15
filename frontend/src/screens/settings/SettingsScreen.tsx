@@ -155,7 +155,7 @@ export default function SettingsScreen({
           label="점주 체험 코드 입력"
           variant="outline"
           disabled={busy}
-          onPress={() => navigation.navigate('OwnerLogin')}
+          onPress={() => navigation.navigate('OwnerLogin', { demo: true })}
         />
       )}
 

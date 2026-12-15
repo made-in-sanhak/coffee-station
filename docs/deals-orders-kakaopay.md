@@ -24,7 +24,7 @@
 | 점주 주문 | GET /api/owner/orders?cafeId=..., POST /api/owner/orders/:id/{accept,reject,ready,complete} |
 | 결제 복귀 | GET /api/payments/kakaopay/{approve,cancel,fail} |
 
-타임딜 생성: 기존 DealInput에 idempotencyKey(8~100자의 영문/숫자/_/-)를 추가한다. 수정은 revision이 필요하다. DELETE는 이력 삭제 없이 비공개로 종료한다.
+타임딜 생성: 기존 DealInput에 idempotencyKey(8~100자의 영문/숫자/_/-)를 추가한다. 수정은 revision이 필요하다. DELETE로 종료하면 점주 목록과 공개 목록에서 빠지고 기존 주문 이력은 보존된다. 종료 요청을 다시 보내도 같은 상태가 유지된다. PATCH로 비공개 전환한 타임딜은 점주 목록에서 계속 수정할 수 있다.
 주문 생성: dealId, quantity(1~20), expectedTotal(확인한 견적 총액), idempotencyKey, termsAccepted:true, privacyAccepted:true, pickupMinutes(10/20/30), requestNote(최대300자), couponId(선택). 쿠폰을 포함한 견적 총액을 확인하고 같은 쿠폰 ID로 주문을 생성한다.
 주문 생성은 재고 예약 전에 expectedTotal과 서버 계산 금액을 비교하고 다르면 409를 반환한다. 앱은 새 견적을 조회하고 주문 확인·개인정보 제공 동의를 다시 받는다. 기존 요청 키는 가격 변경 후에도 원래 주문을 복구하며, 응답 유실 재시도는 확인한 금액과 원래 요청을 그대로 유지한다.
 결제 준비: idempotencyKey(최대120자). 프런트는 주문 키에 -payment를 붙이고 재시도에서도 같은 키를 유지한다.

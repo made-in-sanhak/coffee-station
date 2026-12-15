@@ -1,5 +1,5 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import { Bell, Check, ChevronDown, ChevronRight, MapPin, Plus, ScanLine, Search, Settings, Sparkles, Star, Ticket, Zap } from 'lucide-react-native';
@@ -18,6 +18,7 @@ import { notificationsPath, type NotificationList } from '../../api/notification
 import { useCouponClock } from '../coupon/useCouponClock';
 import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
+import { ActiveOrderEntry } from '../order/ActiveOrderEntry';
 
 const { space, radius } = tokens;
 const MENU = '아이스 아메리카노';
@@ -38,8 +39,21 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
   const average = comparable.length
     ? Math.round(comparable.reduce((total, { menu }) => total + menu.price, 0) / comparable.length)
     : null;
-  const notifications = useResource<NotificationList>(notificationsPath, undefined, isServiceUser && !preview);
-  const unread = isServiceUser && !preview && !notifications.error && !notifications.loading
+  const liveNotifications = isServiceUser && !preview;
+  const notifications = useResource<NotificationList>(notificationsPath, undefined, liveNotifications);
+  const reloadNotifications = notifications.reload;
+  useEffect(() => {
+    if (!liveNotifications) return;
+    const unsubscribe = navigation.addListener?.('focus', reloadNotifications);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && navigation.isFocused?.() !== false) reloadNotifications();
+    });
+    return () => {
+      unsubscribe?.();
+      subscription.remove();
+    };
+  }, [liveNotifications, navigation, reloadNotifications]);
+  const unread = liveNotifications && !notifications.error && !notifications.loading
     ? notifications.data?.unreadCount : undefined;
   const liveCoupons = useResource<Coupon[]>('/api/coupons', undefined, isServiceUser && !preview);
   const couponList = preview
@@ -90,6 +104,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
         <Search size={20} color={tokens.ink} />
         <Text style={s.placeholder}>카페, 메뉴, 이벤트 검색</Text>
       </Pressable>
+      {isServiceUser && !preview && <ActiveOrderEntry navigation={navigation} />}
       <Board style={s.board}>
         <View style={s.row}>
           <Text style={s.boardMeta}>오늘 우리 동네 아아 최저가</Text>

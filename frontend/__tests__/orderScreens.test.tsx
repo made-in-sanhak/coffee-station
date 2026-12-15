@@ -59,6 +59,7 @@ const navigation = {
   replace: jest.fn(),
   goBack: jest.fn(),
   popTo: jest.fn(),
+  reset: jest.fn(),
 };
 function renderedText(tree: Renderer.ReactTestRenderer) {
   return tree.root
@@ -156,6 +157,30 @@ test('시연 결제는 다른 화면을 덮지 않고 재진입 시 서버 확�
   expect(navigation.replace).toHaveBeenCalledWith('OrderComplete', { orderId: 'order-1' });
   await act(() => tree.unmount());
   expect(unsubscribe).toHaveBeenCalledTimes(1);
+});
+test.each([
+  ['결제에서 돌아와 확인 중일 때', { orderId: 'order-1', paymentUrl: 'coffeestation://payment-return?orderId=order-1' }, null],
+  ['주문 상태를 불러오지 못했을 때', { orderId: 'order-1' }, '주문을 불러오지 못했어요'],
+  ['카카오톡 결제를 기다리는 동안', { orderId: 'order-1', paymentUrl: 'https://online-payment.kakaopay.com/pay/mobile/token' }, null],
+] as const)('%s 나중에 확인하기는 주문을 취소하지 않고 메인으로 나간다', async (_name, params, error) => {
+  if (error) {
+    mockError = error;
+    mockData = {};
+  }
+  const props = {
+    navigation,
+    route: { params },
+  } as unknown as React.ComponentProps<typeof PaymentPendingScreen>;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(<PaymentPendingScreen {...props} />); });
+  // 확인 중 로딩 표시가 나오기 전에도 나가기 버튼은 바로 보인다.
+  const leave = tree.root.findByProps({ label: '나중에 확인하기' });
+  await act(() => leave.props.onPress());
+  expect(navigation.reset).toHaveBeenCalledTimes(1);
+  expect(navigation.reset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Home' }] });
+  expect(api.post).not.toHaveBeenCalled();
+  expect(navigation.replace).not.toHaveBeenCalled();
+  await act(() => tree.unmount());
 });
 test('the completed screen withholds success and pickup code until the server confirms payment', async () => {
   let tree: Renderer.ReactTestRenderer;

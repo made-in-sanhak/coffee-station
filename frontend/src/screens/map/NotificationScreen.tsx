@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { Pressable } from '../../components/common/Pressable';
-import { Bell, Calendar, Coffee, Moon, Settings, type LucideIcon } from 'lucide-react-native';
+import { Bell, Calendar, Coffee, Moon, Settings, ShoppingBag, type LucideIcon } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
 import { useResource } from '../../app/api';
 import {
@@ -16,6 +16,7 @@ import { env } from '../../utils/env';
 type Props = RootStackScreenProps<'Notification'>;
 const icons: Record<string, LucideIcon> = {
   CAFFEINE_LIMIT: Coffee, CAFFEINE_LATE: Moon, CAFFEINE_LOG: Coffee, CAFFEINE_REPORT: Calendar,
+  ORDER_READY: ShoppingBag,
 };
 
 export function timeLabel(iso: string, now = Date.now()) {
@@ -36,7 +37,11 @@ export default function NotificationScreen({ navigation }: Props) {
   const pending = useRef(new Set<string>());
   const [feedback, setFeedback] = useState('');
   const data = live ? resource.data : mockNotifications;
-  const items = (data?.items ?? []).map(item => ({ ...item, ...local[item.id] })).filter(item => !item.hidden);
+  const displayed = data && Object.entries(local).reduce(
+    (list, [id, change]) => applyNotificationChange(list, id, change), data,
+  );
+  const items = displayed?.items ?? [];
+  const unread = displayed?.unreadCount ?? 0;
 
   async function act(item: AppNotification, change: Change, request: () => Promise<unknown>) {
     if (pending.current.has(item.id)) return;
@@ -60,12 +65,11 @@ export default function NotificationScreen({ navigation }: Props) {
   function open(item: AppNotification) {
     if (navigation.isFocused?.() === false) return;
     if (!item.readAt) act(item, { readAt: new Date().toISOString() }, () => readNotification(item.id));
-    const target = notificationTarget(item.type);
+    const target = notificationTarget(item.type, item.orderId);
     // 대상 화면 이름과 인자는 notificationTarget이 짝을 맞춰 돌려줍니다.
     if (target) (navigation.navigate as (name: string, params?: object) => void)(target.name, target.params);
   }
 
-  const unread = items.filter(item => !item.readAt).length;
   return (
     <Screen title="알림" navigation={navigation} contentStyle={s.content}
       headerRight={(
@@ -87,7 +91,7 @@ export default function NotificationScreen({ navigation }: Props) {
           <Text style={s.emptyNote}>카페인 기록을 남기면 코치가 필요할 때 알려 드려요.</Text>
         </View>
       )}
-      {items.length > 0 && <Text style={s.count}>읽지 않은 알림 {unread}개</Text>}
+      {(items.length > 0 || unread > 0) && <Text style={s.count}>읽지 않은 알림 {unread}개</Text>}
       {items.map(item => {
         const Icon = icons[item.type] ?? Bell;
         return (

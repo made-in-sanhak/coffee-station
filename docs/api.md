@@ -12,6 +12,8 @@
 
 카페인 섭취 기록은 [카페인 섭취 기록](caffeine-intake-api.md), 카페인 코치(`/api/caffeine/coach/*`)와 앱 안 알림(`/api/notifications`)은 [카페인 코치](caffeine-coach.md)를 따른다.
 
+앱 안 알림에는 주문 알림 `ORDER_READY`도 들어온다. 점주가 픽업 준비 완료(`POST /api/owner/orders/:id/ready`)를 누르면 주문한 손님에게 한 번 생긴다. `GET /api/notifications`에서 주문 알림 항목은 `orderId`(= `targetId`, 주문 UUID)를 함께 내려 주고, 다른 알림에는 이 필드가 없다. 생성 규칙과 알림 설정은 [서버 연결 보완](backend-service-completion.md)을 따른다.
+
 인증, 카페·메뉴, 구매, OCR 등 전체 제품 API 명세는 팀 계약 확정 후 추가한다. 구현되지 않은 경로를 현재 API로 표시하지 않는다.
 
 ## 영수증 메뉴 매칭

@@ -37,7 +37,11 @@ export default function NotificationScreen({ navigation }: Props) {
   const pending = useRef(new Set<string>());
   const [feedback, setFeedback] = useState('');
   const data = live ? resource.data : mockNotifications;
-  const items = (data?.items ?? []).map(item => ({ ...item, ...local[item.id] })).filter(item => !item.hidden);
+  const displayed = data && Object.entries(local).reduce(
+    (list, [id, change]) => applyNotificationChange(list, id, change), data,
+  );
+  const items = displayed?.items ?? [];
+  const unread = displayed?.unreadCount ?? 0;
 
   async function act(item: AppNotification, change: Change, request: () => Promise<unknown>) {
     if (pending.current.has(item.id)) return;
@@ -66,7 +70,6 @@ export default function NotificationScreen({ navigation }: Props) {
     if (target) (navigation.navigate as (name: string, params?: object) => void)(target.name, target.params);
   }
 
-  const unread = items.filter(item => !item.readAt).length;
   return (
     <Screen title="알림" navigation={navigation} contentStyle={s.content}
       headerRight={(
@@ -88,7 +91,7 @@ export default function NotificationScreen({ navigation }: Props) {
           <Text style={s.emptyNote}>카페인 기록을 남기면 코치가 필요할 때 알려 드려요.</Text>
         </View>
       )}
-      {items.length > 0 && <Text style={s.count}>읽지 않은 알림 {unread}개</Text>}
+      {(items.length > 0 || unread > 0) && <Text style={s.count}>읽지 않은 알림 {unread}개</Text>}
       {items.map(item => {
         const Icon = icons[item.type] ?? Bell;
         return (

@@ -81,15 +81,17 @@ test('서버 알림을 보여 주고, 누르면 읽음 처리 후 해당 화면�
 });
 
 test('픽업 준비 완료 알림을 누르면 그 주문의 완료 화면으로 가고, 그만 받기는 없다', async () => {
-  mockResource.data = { unreadCount: 1, items: [
+  mockResource.data = { unreadCount: 51, items: [
     { ...item('3', 'ORDER_READY', '픽업 준비가 끝났어요', 1), body: '행신 카페 · 아메리카노 · 픽업 번호 A12', orderId: 'order-9' },
   ] };
   mockRead.mockResolvedValue(null);
   const { tree, navigation } = render();
   expect(texts(tree)).not.toContain('그만 받기');
+  expect(texts(tree)).toContain('읽지 않은 알림 51개');
   await act(async () => { press(tree, '픽업 준비가 끝났어요. 행신 카페 · 아메리카노 · 픽업 번호 A12').props.onPress(); });
   expect(mockRead).toHaveBeenCalledWith('3');
   expect(navigation.navigate).toHaveBeenCalledWith('OrderComplete', { orderId: 'order-9' });
+  expect(texts(tree)).toContain('읽지 않은 알림 50개');
   act(() => tree.unmount());
 });
 

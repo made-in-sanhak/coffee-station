@@ -75,11 +75,20 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal(result.status,200,JSON.stringify(result));
    assert.equal(result.data.items[0].cafe.id,'101');
    assert.match(result.data.items[0].reasons.join(' '),/고소하고/);
+   // 인증 리뷰 평점이 높아도 더 싼 메뉴보다 먼저 나오면 안 됩니다.
+   await pool.query('UPDATE menu_prices SET price=2900 WHERE price_id=2');
+   try {
+    const cheaper=await call('/recommendations/search','POST',{conditions:{maxPrice:3500}});
+    assert.equal(cheaper.status,200,JSON.stringify(cheaper));
+    assert.deepEqual(cheaper.data.items.map(item=>item.cafe.id),['102','101']);
+   } finally { await pool.query('UPDATE menu_prices SET price=3000 WHERE price_id=2'); }
   });
   let couponId,dealId,orderId;
   await t.test('동일 쿠폰을 다른 주문이 경쟁하면 하나만 예약하고 동일 요청은 원 주문을 복구한다',async()=>{
    const coupons=await call('/coupons');assert.equal(coupons.data.length,1);couponId=coupons.data[0].id;
    assert.equal(coupons.data[0].benefit,'1,000원 할인');
+   const issued=(await call('/notifications')).data.items.find(item=>item.type==='COUPON_ISSUED');
+   assert.equal(issued.targetId,couponId);
    const deal=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
    assert.equal(deal.status,201,JSON.stringify(deal));dealId=deal.data.id;
    const quote=await call('/orders/quote','POST',{dealId,quantity:1,couponId});assert.equal(quote.data.total,1500);
@@ -107,10 +116,19 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
    const list=await call('/notifications');const ready=list.data.items.filter(r=>r.type==='ORDER_READY');
    assert.equal(ready.length,1);assert.equal(ready[0].targetId,orderId);assert.equal(ready[0].orderId,orderId);
-   assert.equal((await call('/notifications/'+ready[0].id+'/mute','POST',{})).status,400);
    assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,409);
   });
   await t.test('설정에 따라 새 알림을 끄고 목록 50개 밖 미확인 알림까지 집계한다',async()=>{
+   // 거래 알림의 mute는 설정을 바꾸지 않은 채 성공했다고 응답하지 않습니다.
+   const before=(await call('/notifications')).data.items;
+   for(const kind of ['ORDER_READY','COUPON_ISSUED']) {
+    const item=before.find(value=>value.type===kind);
+    assert.ok(item,kind);
+    assert.equal((await call('/notifications/'+item.id+'/mute','POST',{})).status,400);
+    const after=(await call('/notifications')).data.items.find(value=>value.id===item.id);
+    assert.equal(after.muted,false);
+   }
+   assert.deepEqual((await call('/notifications/settings')).data,{orderAlert:true,couponAlert:true});
    assert.equal((await call('/notifications/settings','PATCH',{orderAlert:false})).status,200);
    assert.deepEqual((await call('/notifications/settings')).data,{orderAlert:false,couponAlert:true});
    const conn=await pool.getConnection();try {await require('../dist/modules/notifications/service').notify(conn,buyer.id,'ORDER_READY',randomUUID(),'제목','본문');} finally {conn.release();}

@@ -57,7 +57,7 @@
 | GET | `/api/notifications` | 닫지 않은 최근 50개 `{ items: [{ id, type, title, body, targetId, orderId, createdAt, readAt, muted }], unreadCount }`. `orderId`는 주문 알림(`ORDER_*`)에만 있다 |
 | POST | `/api/notifications/{id}/read` | 읽음 |
 | POST | `/api/notifications/{id}/dismiss` | 닫기(목록에서 빠지고, 읽지 않고 닫은 횟수가 쌓이면 그 유형을 잠시 보내지 않음) |
-| POST | `/api/notifications/{id}/mute` | 그만 받기. 코치 알림이면 코치 설정의 해당 알림도 끈다 → `{ type, setting }`. 설정에서 다시 켜면 그만 받기가 풀린다. 주문 알림(`ORDER_*`)은 400 |
+| POST | `/api/notifications/{id}/mute` | 그만 받기. 코치 알림이면 코치 설정의 해당 알림도 끈다 → `{ type, setting }`. 설정에서 다시 켜면 그만 받기가 풀린다. 주문·쿠폰 알림(`ORDER_READY`·`COUPON_ISSUED`)은 400(수신은 `/api/notifications/settings`) |
 
 모두 로그인 필요, 남의 알림은 404. 앱은 알림을 누르면 `notificationTarget`(기준 알림 → 코치 대화, 늦은 시간·기록 도우미 → 오늘 카페인, 리포트 → 코치 리포트)으로 이동한다. 푸시 딥링크도 같은 표를 쓴다.
 

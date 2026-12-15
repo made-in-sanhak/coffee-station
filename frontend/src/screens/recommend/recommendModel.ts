@@ -2,6 +2,7 @@ import type {
   RecommendationRequest,
   RecommendationResult,
 } from '../../app/domain';
+import { featureLabels } from './recommendContract';
 
 export function makeRecommendationRequest(
   input: RecommendationRequest,
@@ -10,6 +11,7 @@ export function makeRecommendationRequest(
     ...input,
     purposes: [...input.purposes],
     tastes: [...input.tastes],
+    ...(input.features?.length ? { features: [...input.features] } : {}),
     query: input.query.trim(),
   };
 }
@@ -32,5 +34,6 @@ export function requestLabels(request: RecommendationRequest) {
       : `${shortWon(request.budget)} 이하`,
     ...request.purposes,
     ...request.tastes,
+    ...featureLabels(request.features),
   ];
 }

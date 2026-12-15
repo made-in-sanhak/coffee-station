@@ -119,3 +119,92 @@ test("owner-confirmed prices remain searchable with their date and provenance", 
     );
   }
 });
+
+// 매장 특징(features) 검색: 가격순 후보 4곳(11~14)과 리뷰 조회를 흉내 냅니다. 14가 가장 비쌉니다.
+const priced = () => [
+  row({cafe_id:'11',price_id:'101',cafe_name:'가 카페',price:2000}),
+  row({cafe_id:'12',price_id:'102',cafe_name:'나 카페',price:2500}),
+  row({cafe_id:'13',price_id:'103',cafe_name:'다 카페',price:3000}),
+  row({cafe_id:'14',price_id:'104',cafe_name:'라 카페',price:6000}),
+];
+const review = (cafe_id, content, verified = 0) => ({cafe_id, content, verified});
+function featureSearch(reviews) {
+  const calls = [];
+  const select = async (sql, params) => {
+    calls.push({sql, params});
+    return /review_rank/.test(sql) ? reviews : priced();
+  };
+  return {calls, select};
+}
+
+test('가격순 3위 밖이어도 리뷰가 특징과 맞는 매장이 1위로 나오고, 미인증 리뷰는 인증처럼 표시하지 않는다', async () => {
+  const {calls, select} = featureSearch([review('14','콘센트 있어서 작업하기 좋은 곳')]);
+  const result = await searchProducts({features:['OUTLET','QUIET']}, select);
+  assert.deepEqual(result.items.map(item => item.cafe.id), ['14']);
+  const [first, ...rest] = result.items[0].reasons;
+  assert.equal(first, '방문자 리뷰: “콘센트 있어서 작업하기 좋은 곳”');
+  assert.ok(rest.includes('조용한지는 아직 리뷰에서 확인되지 않았어요.'));
+  assert.ok(!result.items[0].reasons.some(reason => reason.includes('영수증 인증')));
+  // 리뷰는 후보 전체(자르기 전)를 바인딩해서 한 번 조회하고, 예시 리뷰는 SQL에서 뺀다.
+  const reviewCall = calls.find(call => /review_rank/.test(call.sql));
+  assert.deepEqual(reviewCall.params, ['11','12','13','14']);
+  assert.match(reviewCall.sql, /rv\.source <> 'GENERATED'/);
+  assert.match(reviewCall.sql, /rv\.cafe_id IN \(\?, \?, \?, \?\)/);
+});
+
+test('일치한 특징이 많은 매장이 앞서고, 같으면 가격순이며 인증 리뷰는 인증이라고 쓴다', async () => {
+  const {select} = featureSearch([
+    review('11','조용해요.'),
+    review('13','조용하고 콘센트도 많아요.', 1),
+    review('12','콘센트가 넉넉해요.'),
+  ]);
+  const result = await searchProducts({features:['OUTLET','QUIET']}, select);
+  assert.deepEqual(result.items.map(item => item.cafe.id), ['13','11','12']);
+  assert.equal(result.items[0].reasons[0], '영수증 인증 방문자의 리뷰: “조용하고 콘센트도 많아요.”');
+  assert.equal(result.items[0].reasons.filter(reason => reason.includes('확인되지 않았어요')).length, 0);
+  assert.equal(result.items[1].reasons[1], '콘센트가 있는지는 아직 리뷰에서 확인되지 않았어요.');
+});
+
+test('부정 리뷰만 있거나 부정이 더 많은 매장은 나오지 않고, 맞는 매장이 없으면 빈 결과다', async () => {
+  const {select} = featureSearch([
+    review('11','콘센트가 없어요'),
+    review('12','콘센트 있어요'), review('12','콘센트 자리가 부족해요'), review('12','콘센트가 없네요'),
+    review('13','조용한데 콘센트는 없어요'),
+  ]);
+  assert.deepEqual((await searchProducts({features:['OUTLET']}, select)).items, []);
+  const quiet = await searchProducts({features:['QUIET']}, select);
+  assert.deepEqual(quiet.items.map(item => item.cafe.id), ['13']);
+  assert.equal(quiet.items[0].reasons[0], '방문자 리뷰: “조용한데 콘센트는 없어요”');
+});
+
+test('예시(GENERATED) 리뷰는 근거로 쓰지 않는다', async () => {
+  // SQL이 GENERATED를 빼므로, 조회 결과에 남는 리뷰가 없으면 매장도 나오지 않는다.
+  const {calls, select} = featureSearch([]);
+  assert.deepEqual((await searchProducts({features:['OUTLET']}, select)).items, []);
+  assert.match(calls[1].sql, /rv\.source <> 'GENERATED'/);
+});
+
+test('특징이 없으면 리뷰를 추가로 조회하지 않고 결과가 이전과 같다', async () => {
+  const {calls, select} = featureSearch([review('14','콘센트 있어서 작업하기 좋은 곳')]);
+  const result = await searchProducts({}, select);
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(calls[0].sql, /review_rank/);
+  assert.deepEqual(result.items.map(item => item.cafe.id), ['11','12','13']);
+  assert.deepEqual(result.items[0].reasons, ['아메리카노 ICE 기본 2000원은 선택한 예산 조건에 맞는 가격입니다.']);
+});
+
+test('특징 리뷰 조회 실패는 503이고 DB 내용은 감춘다', async () => {
+  const select = async (sql) => {
+    if (/review_rank/.test(sql)) throw Error('private DB detail');
+    return priced();
+  };
+  await assert.rejects(searchProducts({features:['QUIET']}, select),
+    error => error.status === 503 && !error.message.includes('private'));
+});
+
+test('특징 조건은 허용 코드만, 중복 없이 받고 비어 있으면 키를 두지 않는다', () => {
+  assert.deepEqual(productConditions({features:['OUTLET','QUIET']}), {maxPrice:null,purpose:null,tastes:[],features:['OUTLET','QUIET']});
+  assert.equal(Object.hasOwn(productConditions({features:[]}), 'features'), false);
+  for (const features of [['OUTLET','OUTLET'], ['VIEW'], 'QUIET', [1]])
+    assert.throws(() => productConditions({features}), error => error.status === 422);
+});

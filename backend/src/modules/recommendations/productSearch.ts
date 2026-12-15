@@ -4,6 +4,7 @@ import { pool } from "../../config/db";
 import { env } from "../../config/env";
 import { distanceMeters } from "./repository";
 import { productConditions, type ProductConditions } from "./productContract";
+import { FEATURE_DEFINITIONS, judgeReview, type Feature } from "./reviewFeatures";
 
 type Row = Record<string, unknown>;
 export type SelectProducts = (
@@ -26,6 +27,69 @@ const EARTH_RADIUS_M = 6371000;
 export interface CaffeineBound {
   maxMg?: number;
   overMg?: number;
+}
+
+// 매장 특징 판정에 쓰는 매장별 최근 리뷰 수. 예시 리뷰(GENERATED)는 근거로 쓰지 않습니다.
+const FEATURE_REVIEWS_PER_CAFE = 50;
+const QUOTE_LENGTH = 120;
+interface FeatureMatch {
+  matched: Feature[];
+  quote: { text: string; verified: boolean } | null;
+}
+
+// 후보 매장의 리뷰로 요청한 특징을 판정합니다. 특징마다 긍정 리뷰가 부정 리뷰보다 많아야 일치입니다.
+async function matchFeatures(
+  features: Feature[],
+  cafeIds: string[],
+  query: SelectProducts
+): Promise<Map<string, FeatureMatch>> {
+  const result = new Map<string, FeatureMatch>();
+  if (!cafeIds.length) return result;
+  let rows: Row[];
+  try {
+    rows = await query(
+      `SELECT cafe_id, content, verified FROM (
+      SELECT CAST(rv.cafe_id AS CHAR) AS cafe_id, rv.content,
+      EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.review_id = rv.id) AS verified,
+      ROW_NUMBER() OVER (PARTITION BY rv.cafe_id ORDER BY rv.created_at DESC, rv.id DESC) AS review_rank
+      FROM community_reviews rv
+      WHERE rv.cafe_id IN (${cafeIds.map(() => "?").join(", ")}) AND rv.source <> 'GENERATED') recent
+      WHERE review_rank <= ${FEATURE_REVIEWS_PER_CAFE} ORDER BY cafe_id, review_rank`,
+      cafeIds
+    );
+  } catch {
+    throw new AppError(503, "추천 데이터를 조회할 수 없습니다.");
+  }
+  if (!Array.isArray(rows)) throw new AppError(503, "추천 데이터 형식을 확인할 수 없습니다.");
+  const byCafe = new Map<string, Row[]>();
+  for (const row of rows) {
+    if (!id(row.cafe_id) || typeof row.content !== "string")
+      throw new AppError(503, "추천 데이터 형식을 확인할 수 없습니다.");
+    byCafe.set(row.cafe_id as string, [...(byCafe.get(row.cafe_id as string) ?? []), row]);
+  }
+  for (const [cafeId, reviews] of byCafe) {
+    const tally = new Map<Feature, number>();
+    const judged = reviews.map((review) => ({ verified: Number(review.verified) === 1, ...judgeReview(review.content as string) }));
+    for (const review of judged)
+      for (const feature of features) {
+        const polarity = review.features[feature];
+        if (polarity) tally.set(feature, (tally.get(feature) ?? 0) + polarity);
+      }
+    const matched = features.filter((feature) => (tally.get(feature) ?? 0) > 0);
+    if (!matched.length) continue;
+    // 일치한 특징을 가장 많이 말한 리뷰, 그다음 영수증 인증, 그다음 최신 리뷰의 문장을 보여 줍니다(DB 원문 그대로).
+    let quote: FeatureMatch["quote"] = null, best = -1;
+    for (const review of judged) {
+      const positive = matched.filter((feature) => review.features[feature] === 1 && review.sentences[feature]);
+      const score = positive.length * 2 + (review.verified ? 1 : 0);
+      if (!positive.length || score <= best) continue;
+      best = score;
+      const text = Array.from(review.sentences[positive[0]] as string);
+      quote = { text: text.length > QUOTE_LENGTH ? text.slice(0, QUOTE_LENGTH - 1).join("") + "…" : text.join(""), verified: review.verified };
+    }
+    result.set(cafeId, { matched, quote });
+  }
+  return result;
 }
 
 export async function searchProducts(
@@ -162,15 +226,23 @@ export async function searchProducts(
         priceId: row.price_id as string,
       });
   }
-  // 순위는 가격이 먼저입니다. 인증 리뷰 점수는 같은 가격일 때만 쓰는 보조 기준입니다.
+  // 매장 특징을 요청하면 상위 3곳으로 자르기 전에 리뷰로 판정합니다. 하나 이상 일치한 매장만 남고, 없으면 빈 결과입니다.
+  const features = c.features ?? [];
+  const featureMatches = features.length
+    ? await matchFeatures(features, [...candidates.keys()], query)
+    : undefined;
+  const matchedCount = (cafeId: string) => featureMatches?.get(cafeId)?.matched.length ?? 0;
+  // 순위는 (특징 요청 시) 일치한 특징 수가 먼저이고, 그다음 가격입니다. 인증 리뷰 점수는 같은 가격일 때만 쓰는 보조 기준입니다.
   // 인증 리뷰가 적을 때 한 건의 별점이 순위를 지배하지 않도록 중립값 3점·5건으로 보정합니다.
   const reviewScore = (r: Row) => {
     const n = Number(r.verified_review_count ?? 0), avg = Number(r.verified_review_rating ?? 3);
     return n > 0 && Number.isFinite(avg) ? (avg - 3) * n / (n + 5) : 0;
   };
   const items = [...candidates.values()]
+    .filter((candidate) => !featureMatches || matchedCount(candidate.cafe.cafe_id as string) > 0)
     .sort(
       (a, b) =>
+        matchedCount(b.cafe.cafe_id as string) - matchedCount(a.cafe.cafe_id as string) ||
         a.price - b.price || reviewScore(b.cafe) - reviewScore(a.cafe) ||
         (a.distance ?? Infinity) - (b.distance ?? Infinity) ||
         a.priceId.localeCompare(b.priceId)
@@ -207,8 +279,10 @@ export async function searchProducts(
         caffeineMg: typeof menu.caffeine_mg === "number" && menu.caffeine_mg >= 0 ? menu.caffeine_mg : null,
       },
       reasons: [
-        ...(typeof cafe.review_text === 'string' && cafe.review_text.trim()
-          ? [`영수증 인증 방문자의 리뷰: “${cafe.review_text}”`] : []),
+        ...(featureMatches
+          ? featureReasons(features, featureMatches.get(cafe.cafe_id as string))
+          : typeof cafe.review_text === 'string' && cafe.review_text.trim()
+            ? [`영수증 인증 방문자의 리뷰: “${cafe.review_text}”`] : []),
         `${menu.menu_name} ${menu.option_name} ${
           menu.size
         } ${price}원은 선택한 예산 조건에 맞는 ${
@@ -225,4 +299,15 @@ export async function searchProducts(
         ? "실제 판매 여부와 가격은 매장에서 달라질 수 있습니다."
         : "점주가 확인한 가격입니다. 실제 판매 여부와 가격은 매장에서 달라질 수 있습니다.",
   };
+}
+
+// 특징 검색의 이유: 일치한 리뷰 문장(인증 여부를 사실대로)과, 리뷰에서 확인하지 못한 특징.
+function featureReasons(features: Feature[], match: FeatureMatch | undefined) {
+  if (!match) return [];
+  return [
+    ...(match.quote ? [`${match.quote.verified ? "영수증 인증 방문자의 리뷰" : "방문자 리뷰"}: “${match.quote.text}”`] : []),
+    ...features
+      .filter((feature) => !match.matched.includes(feature))
+      .map((feature) => `${FEATURE_DEFINITIONS[feature].unconfirmed} 아직 리뷰에서 확인되지 않았어요.`),
+  ];
 }

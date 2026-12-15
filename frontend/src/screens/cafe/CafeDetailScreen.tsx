@@ -4,7 +4,6 @@ import {
   Alert,
   BackHandler,
   Linking,
-  Modal,
   ScrollView,
   Share,
   StyleSheet,
@@ -20,7 +19,6 @@ import {
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { api, useResource } from '../../app/api';
 import { native } from '../../app/native';
-import { useSessionStore } from '../../store/sessionStore';
 import { usePersonalStore } from '../../store/personalStore';
 import { useScreenActive } from '../../components/common/useScreenActive';
 import { dealAvailable, eventAvailable } from '../events/promotionModel';
@@ -29,10 +27,7 @@ import type { Cafe, Deal, Menu, Review } from '../../app/domain';
 import {
   Board,
   Button,
-  Card,
   Empty,
-  Field,
-  Chip,
   Screen,
   formatMoney,
   tokens,
@@ -43,7 +38,7 @@ import { withAlpha } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { relativeTime } from '../community/socialModel';
 import {
-  distanceLabel, dottedDate, isDemoSource, optionName, sizeLabel, temperatureLabel,
+  distanceLabel, dottedDate, isDemoSource, optionName, sizeLabel,
 } from '../map/exploreLogic';
 import { remainingTime } from '../order/orderFlow';
 import { env } from '../../utils/env';
@@ -197,7 +192,6 @@ export default function CafeDetailScreen({
 
   const [opening, setOpening] = useState(false);
   const showOpening = useDelayedBusy(opening);
-  const token = useSessionStore(state => state.accessToken);
   const trackedCafe = useRef<string | null>(null);
   const registered = detail.data?.id === cafeId;
 
@@ -224,72 +218,6 @@ export default function CafeDetailScreen({
       recordInteraction('DETAIL_VIEW');
     }
   }, [cafeId, registered, recordInteraction]);
-
-  const [reportMenu, setReportMenu] = useState<Menu | null>(null);
-  const [reportPrice, setReportPrice] = useState('');
-  const [reportNote, setReportNote] = useState('');
-  const [reportBusy, setReportBusy] = useState(false);
-  const [reportError, setReportError] = useState<string | null>(null);
-  const [reportMessage, setReportMessage] = useState<string | null>(null);
-
-  const openPriceRequest = () => {
-    if (!token) {
-      navigation.navigate('Login');
-      return;
-    }
-
-    if (!menus.length) return;
-
-    setReportMenu(menus[0]);
-    setReportPrice('');
-    setReportNote('');
-    setReportError(null);
-    setReportMessage(null);
-  };
-
-  const submitPriceRequest = async () => {
-    if (!reportMenu || reportBusy) return;
-
-    const price = Number(reportPrice);
-
-    if (
-      !/^\d+$/.test(reportPrice) ||
-      !Number.isSafeInteger(price) ||
-      price < 1 ||
-      price > 1000000
-    ) {
-      setReportError(
-        '확인한 가격을 1원 이상 100만 원 이하의 정수로 입력해 주세요.',
-      );
-      return;
-    }
-
-    setReportBusy(true);
-    setReportError(null);
-
-    try {
-      await api.post(
-        `/api/cafes/${encodeURIComponent(cafeId)}/price-requests`,
-        {
-          menuId: reportMenu.id,
-          revision: reportMenu.revision,
-          reportedPrice: price,
-          note: reportNote.trim(),
-        },
-      );
-
-      setReportMenu(null);
-      setReportMessage('가격 확인을 요청했습니다.');
-    } catch (reason) {
-      setReportError(
-        reason instanceof Error
-          ? reason.message
-          : '가격 확인을 요청하지 못했습니다.',
-      );
-    } finally {
-      setReportBusy(false);
-    }
-  };
 
   const directions = async () => {
     if (!cafe || opening) return;
@@ -640,15 +568,6 @@ export default function CafeDetailScreen({
               ) : (
                 <Text style={[fonts.p400, styles.meta]}>등록된 메뉴 가격이 없습니다.</Text>
               )}
-              {menus.length > 0 && (
-                <Pressable accessibilityRole="button" accessibilityLabel="가격 확인 요청" hitSlop={8}
-                  onPress={openPriceRequest} style={styles.request}>
-                  <Text style={[fonts.p600, styles.requestText]}>가격 확인 요청</Text>
-                  <ChevronRight size={14} color={tokens.v2.label} strokeWidth={2} />
-                </Pressable>
-              )}
-              {reportMessage && <Text accessibilityRole="alert" style={[fonts.p400, styles.meta]}>{reportMessage}</Text>}
-
               <View style={[styles.sectionHeading, styles.reviewHeading]}>
                 <Text style={[fonts.p800, styles.sectionTitle]}>
                   리뷰{cafe.reviewCount == null ? '' : ' '}
@@ -704,76 +623,6 @@ export default function CafeDetailScreen({
           }} />
       )}
 
-      <Modal
-        transparent
-        visible={reportMenu !== null}
-        animationType="slide"
-        onRequestClose={() => {
-          if (!reportBusy) setReportMenu(null);
-        }}
-      >
-        <View style={styles.reportScrim}>
-          <Card style={styles.reportCard}>
-            <Text style={[fonts.p800, styles.sectionTitle]}>가격 확인 요청</Text>
-
-            <View style={styles.reportMenus}>
-              {menus.map(menu => (
-                <Chip
-                  key={menu.id}
-                  label={`${menu.name} · ${sizeLabel(menu.size)} · ${temperatureLabel(menu.temperature)}`}
-                  selected={menu.id === reportMenu?.id}
-                  onPress={() => {
-                    if (!reportBusy) setReportMenu(menu);
-                  }}
-                />
-              ))}
-            </View>
-
-            <Text style={[fonts.p400, styles.meta]}>
-              등록 가격 {formatMoney(reportMenu?.price)}
-            </Text>
-
-            <Field
-              label="확인한 가격"
-              accessibilityLabel="확인한 메뉴 가격"
-              value={reportPrice}
-              onChangeText={setReportPrice}
-              keyboardType="number-pad"
-              maxLength={7}
-              editable={!reportBusy}
-            />
-
-            <Field
-              label="메모 (선택)"
-              accessibilityLabel="가격 확인 메모"
-              value={reportNote}
-              onChangeText={setReportNote}
-              maxLength={500}
-              multiline
-              editable={!reportBusy}
-            />
-
-            {reportError ? (
-              <Text accessibilityRole="alert" style={[fonts.p400, styles.reportError]}>
-                {reportError}
-              </Text>
-            ) : null}
-
-            <Button
-              label="요청 보내기"
-              onPress={submitPriceRequest}
-              loading={reportBusy}
-            />
-
-            <Button
-              label="닫기"
-              variant="quiet"
-              disabled={reportBusy}
-              onPress={() => setReportMenu(null)}
-            />
-          </Card>
-        </View>
-      </Modal>
     </Screen>
   );
 }
@@ -864,8 +713,6 @@ const styles = StyleSheet.create({
   },
   source: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, marginTop: 4 },
   sourceText: { flex: 1, fontSize: 12, lineHeight: 16.8, letterSpacing: -0.18, color: tokens.v2.muted },
-  request: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2, marginTop: 10 },
-  requestText: { fontSize: 13, letterSpacing: -0.18, color: tokens.v2.label },
   review: { padding: 18, gap: 8 },
   reviewTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   avatar: {
@@ -909,8 +756,4 @@ const styles = StyleSheet.create({
   orderButton: { flex: 1, height: 56, borderRadius: 16 },
   orderText: { letterSpacing: -0.34 },
   dim: { opacity: 0.5 },
-  reportScrim: { flex: 1, backgroundColor: tokens.scrim, justifyContent: 'center', padding: 20 },
-  reportCard: { gap: tokens.space.md },
-  reportMenus: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  reportError: { color: tokens.sale, fontSize: 13 },
 });

@@ -120,7 +120,8 @@ export async function mockExploreRecommendation(conditions: ProductConditions): 
         ));
         return option ? [{
           cafe, matchedMenu: option, score: cafes.length - index,
-          reasons: ['선택한 조건에 맞는 시연 메뉴가 있어요.'],
+          reasons: ['선택한 조건에 맞는 시연 메뉴가 있어요.',
+            ...(conditions.features?.length ? ['시연 데이터라 매장 특징은 리뷰로 확인하지 않았어요.'] : [])],
         }] : [];
       }).slice(0, 3),
   };

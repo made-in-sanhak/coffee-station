@@ -1,8 +1,16 @@
-import type { Coordinate, RecommendationRequest } from '../../app/domain';
+import type { Coordinate, RecommendationFeature, RecommendationRequest } from '../../app/domain';
 
 // 상품 검색의 지원 조건입니다. 목록을 따로 내려 주는 API는 없습니다.
 export const SEARCH_PURPOSES = ['드라이브스루'];
 export const SEARCH_TASTES = ['디카페인', '우유 들어간'];
+// 매장 특징은 자연어로만 고른다. 리뷰 내용으로 확인한다.
+export const FEATURE_LABELS: Record<RecommendationFeature, string> = {
+  OUTLET: '콘센트', QUIET: '조용한', WORK: '공부·작업', WIFI: '와이파이', SPACIOUS: '넓은', PARKING: '주차',
+};
+const isFeature = (value: unknown): value is RecommendationFeature =>
+  typeof value === 'string' && Object.hasOwn(FEATURE_LABELS, value);
+export const featureLabels = (features?: RecommendationFeature[]) =>
+  (features ?? []).map(feature => FEATURE_LABELS[feature]);
 export const validPriceLimit = (value: number | null) =>
   value === null || (Number.isSafeInteger(value) && value >= 0);
 export const MAX_TRAVEL_MINUTES = 60;
@@ -21,6 +29,7 @@ export interface ProductConditions {
   maxPrice: number | null;
   purpose: 'DRIVE_THRU' | null;
   tastes: Array<'DECAF' | 'MILK'>;
+  features?: RecommendationFeature[];
   knownCaffeineOnly?: boolean;
   lat?: number;
   lng?: number;
@@ -43,7 +52,9 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
   if (unknownPurpose.length || unknownTaste.length) {
     throw new Error('선택한 목적·취향은 아직 검색할 수 없습니다.');
   }
-  if (!validPriceLimit(request.budget) || request.purposes.length > 1 || new Set(request.tastes).size !== request.tastes.length) {
+  const features = request.features ?? [];
+  if (!validPriceLimit(request.budget) || request.purposes.length > 1 || new Set(request.tastes).size !== request.tastes.length
+    || !features.every(isFeature) || new Set(features).size !== features.length) {
     throw new Error('추천 조건을 확인해 주세요.');
   }
   if (request.travelMinutes !== 0 && !validTravelMinutes(request.travelMinutes)) {
@@ -58,6 +69,7 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
       ...(request.tastes.includes('디카페인') ? ['DECAF' as const] : []),
       ...(request.tastes.includes('우유 들어간') ? ['MILK' as const] : []),
     ],
+    ...(features.length ? { features: [...features] } : {}),
     ...(!location ? {} : {
       lat: location.latitude, lng: location.longitude,
       ...(request.travelMinutes > 0 ? { travelMode: request.travelMode, travelMinutes: request.travelMinutes } : {}),
@@ -74,6 +86,7 @@ export function fromProductConditions(conditions: ProductConditions, query: stri
       ...(conditions.tastes.includes('DECAF') ? ['디카페인'] : []),
       ...(conditions.tastes.includes('MILK') ? ['우유 들어간'] : []),
     ],
+    ...(conditions.features?.length ? { features: conditions.features.filter(isFeature) } : {}),
     travelMode: conditions.travelMode ?? 'walk',
     travelMinutes: conditions.travelMinutes ?? 0,
     query,

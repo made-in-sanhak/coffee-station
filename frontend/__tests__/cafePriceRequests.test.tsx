@@ -92,45 +92,31 @@ test('detail entry and successfully opened directions record real interactions o
   await act(() => tree!.unmount());
   jest.restoreAllMocks();
 });
-test('a member submits a positive integer price for the selected menu and sees confirmation', async () => {
+// 사용자 화면에는 가격 확인 요청이 없다. 점주 화면의 요청 목록과 서버 API는 그대로다.
+test.each([
+  ['회원', 'session'],
+  ['비로그인 사용자', null],
+])('%s의 카페 상세에는 가격 확인 요청 버튼과 입력 창이 없다', async (_who, accessToken) => {
+  useSessionStore.setState({ accessToken });
   let tree: Renderer.ReactTestRenderer;
   await act(async () => {
     tree = Renderer.create(<CafeDetailScreen {...props} />);
   });
-  expect(action(tree!, '가격 확인 요청')).toBeDefined();
-  await act(() => action(tree!, '가격 확인 요청').props.onPress());
-  const input = tree!.root.findByProps({
-    accessibilityLabel: '확인한 메뉴 가격',
-  });
-  await act(() => input.props.onChangeText('2500'));
-  await act(async () => action(tree!, '요청 보내기').props.onPress());
-  expect(api.post).toHaveBeenCalledWith('/api/cafes/c/price-requests', {
-    menuId: 'm',
-    revision: 'a'.repeat(64),
-    reportedPrice: 2500,
-    note: '',
-  });
+  expect(action(tree!, '가격 확인 요청')).toBeUndefined();
+  expect(tree!.root.findAllByProps({ accessibilityLabel: '확인한 메뉴 가격' })).toHaveLength(0);
   expect(
     tree!.root
       .findAllByType(Text)
       .map(n => n.props.children)
       .flat(Infinity)
       .join(' '),
-  ).toContain('가격 확인을 요청했습니다.');
-  await act(() => tree!.unmount());
-});
-test('anonymous price requests lead to login without submitting a report', async () => {
-  useSessionStore.setState({ accessToken: null });
-  let tree: Renderer.ReactTestRenderer;
-  await act(async () => {
-    tree = Renderer.create(<CafeDetailScreen {...props} />);
-  });
-  await act(() => action(tree!, '가격 확인 요청').props.onPress());
-  expect(navigation.navigate).toHaveBeenCalledWith('Login');
+  ).not.toContain('가격 확인 요청');
   expect(
     (api.post as jest.Mock).mock.calls.some(c =>
       c[0].endsWith('price-requests'),
     ),
   ).toBe(false);
+  // 길찾기는 상세 화면 하단의 '경유 길찾기'로 계속 쓴다.
+  expect(action(tree!, '경유 길찾기')).toBeDefined();
   await act(() => tree!.unmount());
 });

@@ -7,19 +7,25 @@ import { native } from '../src/app/native';
 import CommunityScreen from '../src/screens/community/CommunityScreen';
 import MeetupDetailScreen from '../src/screens/community/MeetupDetailScreen';
 import RecommendationResultScreen from '../src/screens/recommend/RecommendationResultScreen';
+import { koreanLocalDateTime } from '../src/screens/purchase/caffeineDraft';
 import { useSavedMeetup } from '../src/screens/community/useSavedMeetup';
 import { useSessionStore } from '../src/store/sessionStore';
 
 const mockResources: Record<string, unknown> = {};
+const mockResourceErrors: Record<string, string> = {};
 const mockReloads: Record<string, jest.Mock> = {};
+const mockQueries: Array<[string, unknown]> = [];
 jest.mock('../src/app/api', () => ({
   api: { post: jest.fn(), get: jest.fn(), delete: jest.fn() },
-  useResource: (path: string) => ({
-    data: mockResources[path],
-    loading: false,
-    error: null,
-    reload: mockReloads[path] ?? (mockReloads[path] = jest.fn()),
-  }),
+  useResource: (path: string, query?: unknown) => {
+    mockQueries.push([path, query]);
+    return {
+      data: mockResources[path],
+      loading: false,
+      error: mockResourceErrors[path] ?? null,
+      reload: mockReloads[path] ?? (mockReloads[path] = jest.fn()),
+    };
+  },
 }));
 jest.mock('../src/app/native', () => ({
   native: {
@@ -52,6 +58,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   Object.keys(mockResources).forEach(key => delete mockResources[key]);
   Object.keys(mockReloads).forEach(key => delete mockReloads[key]);
+  Object.keys(mockResourceErrors).forEach(key => delete mockResourceErrors[key]);
+  mockQueries.length = 0;
   useSessionStore.setState({ accessToken: null, user: null });
 });
 
@@ -178,30 +186,33 @@ test('recommendation failure offers retry and never invents cafe results', async
   await act(() => tree!.unmount());
 });
 
-test('a recommendation shows the caffeine warning and decaf option until Korean midnight', async () => {
+const signIn = () => useSessionStore.setState({
+  accessToken: 'test-session',
+  user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
+});
+const assessmentPath = '/api/caffeine/assessment';
+
+test('a recommendation shows the caffeine warning and decaf option without a button until Korean midnight', async () => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-11-30T23:59:59+09:00'));
-  useSessionStore.setState({
-    accessToken: 'test-session',
-    user: { id: '1', nickname: '테스트', profileImageUrl: null, role: 'USER' },
-  });
+  signIn();
   jest.mocked(api.post).mockResolvedValueOnce({ mode: 'rules', items: [{
     cafe: { id: '9007', name: '빽다방 행신역점' }, reasons: [],
     matchedMenu: { id: '102', name: '빽사이즈 아메리카노', price: 3000 },
   }] });
-  const assessment = {
+  mockResources[assessmentPath] = {
     date: '2026-11-30',
     knownCaffeineMg: 456, projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
     unknownCount: 1, recommendationConditions: { tastes: ['DECAF'] },
   };
-  jest.mocked(api.get).mockResolvedValueOnce(assessment);
   const push = jest.fn();
   const props = { ...recommendationProps, navigation: { ...recommendationProps.navigation, push } };
   let tree!: Renderer.ReactTestRenderer;
   try {
     await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
-    await act(async () => button(tree, '예상 카페인 확인').props.onPress());
-    expect(api.get).toHaveBeenCalledWith('/api/caffeine/assessment', { menuId: '102' });
+    // 버튼을 누르지 않아도 카드가 보이면 바로 조회한 값을 보여 준다.
+    expect(button(tree, '예상 카페인 확인')).toBeUndefined();
+    expect(mockQueries).toContainEqual([assessmentPath, { menuId: '102' }]);
     expect(rendered(tree)).toContain('예상 656mg, 기준 400mg');
     expect(rendered(tree)).toContain('함량 미확인 1건 제외');
     const fresh = { mode: 'rules', items: [{ cafe: { id: '13', name: '새 카페' }, reasons: [] }] };
@@ -211,15 +222,125 @@ test('a recommendation shows the caffeine warning and decaf option until Korean 
       initialResult: fresh,
       request: { ...request, tastes: ['디카페인'], knownCaffeineOnly: true },
     });
+    // 자정이 지나면 어제 응답은 숨기고 다시 조회한다.
+    expect(mockReloads[assessmentPath]).not.toHaveBeenCalled();
     await act(() => { jest.advanceTimersByTime(1000); });
     expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
-    jest.mocked(api.get).mockResolvedValueOnce(assessment);
-    await act(async () => button(tree, '예상 카페인 확인').props.onPress());
-    expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
+    expect(mockReloads[assessmentPath]).toHaveBeenCalled();
   } finally {
     await act(() => tree?.unmount());
     jest.useRealTimers();
   }
+});
+
+test('예상 카페인을 기다리는 동안 작게 표시하고, 실패는 그 카드에만 알리며 다시 시도할 수 있다', async () => {
+  signIn();
+  const items = [{
+    cafe: { id: '9007', name: '빽다방 행신역점' }, reasons: ['가격이 맞아요.'],
+    matchedMenu: { id: '102', name: '아메리카노', price: 3000 },
+  }];
+  let tree!: Renderer.ReactTestRenderer;
+  const props = { ...recommendationProps, route: { params: { request, initialResult: { mode: 'rules', items } } } } as unknown as typeof recommendationProps;
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('예상 카페인을 확인하고 있어요');
+  await act(() => tree.unmount());
+
+  mockResourceErrors[assessmentPath] = '서버에 연결할 수 없어요.';
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('예상 카페인을 불러오지 못했어요.');
+  expect(rendered(tree)).toContain('빽다방 행신역점');
+  expect(rendered(tree)).toContain('가격이 맞아요.');
+  const retry = tree.root.findAll(node => node.props.label === '다시 시도' && typeof node.props.onPress === 'function')[0];
+  await act(async () => retry.props.onPress());
+  expect(mockReloads[assessmentPath]).toHaveBeenCalledTimes(1);
+  await act(() => tree.unmount());
+
+  // 다시 조회가 실패하면 이전 값이 남아 있어도 오래된 카드를 보이지 않고 실패와 다시 시도를 보여 준다.
+  mockResources[assessmentPath] = {
+    date: koreanLocalDateTime().slice(0, 10),
+    knownCaffeineMg: 456, projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
+    unknownCount: 0, recommendationConditions: { tastes: ['DECAF'] },
+  };
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('예상 카페인을 불러오지 못했어요.');
+  expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
+  expect(tree.root.findAll(node => node.props.label === '다시 시도' && typeof node.props.onPress === 'function').length).toBeGreaterThan(0);
+  await act(() => tree.unmount());
+});
+
+test('비로그인 사용자는 예상 카페인을 조회하지 않는다', async () => {
+  const items = [{ cafe: { id: '9007', name: '빽다방' }, reasons: [], matchedMenu: { id: '102', name: '아메리카노', price: 3000 } }];
+  const props = { ...recommendationProps, route: { params: { request, initialResult: { mode: 'rules', items } } } } as unknown as typeof recommendationProps;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(mockQueries.some(([path]) => path === assessmentPath)).toBe(false);
+  expect(rendered(tree)).not.toContain('예상 카페인');
+  await act(() => tree.unmount());
+});
+
+test('모든 추천 카드는 같은 모양이고, 매장 정보나 추천 이유를 누르면 카페 상세로 간다', async () => {
+  signIn();
+  const items = ['11', '12', '13'].map((id, index) => ({
+    cafe: { id, name: '카페 ' + id, tags: ['드라이브스루'] }, reasons: ['이유 ' + id],
+    matchedMenu: { id: '10' + index, name: '아메리카노', price: 3000 + index },
+  }));
+  mockResources[assessmentPath] = {
+    date: '2026-11-30', knownCaffeineMg: 0, projectedCaffeineMg: 150, adultReferenceMg: 400, status: 'BELOW_REFERENCE',
+    unknownCount: 0, recommendationConditions: { tastes: ['DECAF'] },
+  };
+  const navigate = jest.fn();
+  const props = {
+    navigation: { ...recommendationProps.navigation, navigate },
+    route: { params: { request, initialResult: { mode: 'rules', items } } },
+  } as unknown as typeof recommendationProps;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  // 첫 카드에만 있던 태그·'카페 보기'·'경유 길찾기'가 없다.
+  expect(rendered(tree)).not.toMatch(/경유 길찾기|드라이브스루/);
+  expect(tree.root.findAll(node => node.props.label === '카페 보기' || node.props.label === '경유 길찾기')).toHaveLength(0);
+  const cards = items.map((item, index) => button(tree, (index + 1) + '위 ' + item.cafe.name + ' 카페 보기'));
+  expect(cards.every(Boolean)).toBe(true);
+  // 카드는 모두 같은 스타일이다(첫 카드만 크게 보이지 않는다).
+  const cardStyles = cards.map(card => JSON.stringify(card.parent?.props.style));
+  expect(new Set(cardStyles).size).toBe(1);
+  // 추천 이유는 카드의 누르는 영역 안에 있고, 카페인 버튼은 그 밖에 있다.
+  const reason = tree.root.findAll(node => node.props.children === '이유 11')[0];
+  let inside = false;
+  for (let node: Renderer.ReactTestInstance | null = reason; node; node = node.parent) if (node === cards[0]) inside = true;
+  expect(inside).toBe(true);
+  const decaf = tree.root.findAll(node => node.props.label === '디카페인으로 다시 찾기')[0];
+  for (let node: Renderer.ReactTestInstance | null = decaf; node; node = node.parent) expect(node).not.toBe(cards[0]);
+  await act(async () => cards[0].props.onPress());
+  expect(navigate).toHaveBeenCalledWith('CafeDetail', { cafeId: '11', cafe: items[0].cafe });
+  await act(async () => cards[2].props.onPress());
+  expect(navigate).toHaveBeenLastCalledWith('CafeDetail', { cafeId: '13', cafe: items[2].cafe });
+  await act(() => tree.unmount());
+});
+
+test('매장 특징 검색은 조건 배지와 정렬 안내에 특징을 보여 주고, 함량 확인 재검색에서도 특징을 유지한다', async () => {
+  signIn();
+  const featureRequest = { ...request, features: ['OUTLET', 'QUIET'] };
+  const items = [{ cafe: { id: '14', name: '작업 카페' }, reasons: ['방문자 리뷰: “콘센트 있어서 작업하기 좋은 곳”'],
+    matchedMenu: { id: '104', name: '아메리카노', price: 6000, caffeineMg: null } }];
+  const push = jest.fn();
+  const props = {
+    navigation: { ...recommendationProps.navigation, push },
+    route: { params: { request: featureRequest, initialResult: { mode: 'rules', items } } },
+  } as unknown as typeof recommendationProps;
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('"콘센트"');
+  expect(rendered(tree)).toContain('"조용한"');
+  expect(rendered(tree)).toContain('리뷰에서 요청한 매장 특징이 많이 확인된 곳을 먼저, 그다음 메뉴 가격순으로 정렬했어요.');
+  jest.mocked(api.post).mockResolvedValueOnce({ mode: 'rules', items });
+  await act(async () => tree.root.findAll(node => node.props.label === '함량 확인된 메뉴 보기' && typeof node.props.onPress === 'function')[0].props.onPress());
+  expect(api.post).toHaveBeenCalledWith('/api/recommendations/search', { conditions: {
+    maxPrice: 5000, purpose: null, tastes: [], features: ['OUTLET', 'QUIET'], knownCaffeineOnly: true,
+  } });
+  expect(push).toHaveBeenCalledWith('RecommendationResult', expect.objectContaining({
+    request: expect.objectContaining({ features: ['OUTLET', 'QUIET'], knownCaffeineOnly: true }),
+  }));
+  await act(() => tree.unmount());
 });
 
 function SavedMeetupHarness() {

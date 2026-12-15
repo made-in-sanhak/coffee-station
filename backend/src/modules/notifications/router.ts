@@ -84,6 +84,9 @@ router.post('/:id/mute', async (req, res) => {
     'SELECT type FROM notifications WHERE notification_id = ? AND user_id = ?', [id, userId],
   );
   if (!rows.length) throw new AppError(404, '알림을 찾을 수 없어요.');
+  // 주문·쿠폰은 전용 설정으로 관리합니다. mute 표시만 바꾸면 이후 알림은 계속 생성되므로 거절합니다.
+  if (['ORDER_READY', 'COUPON_ISSUED'].includes(String(rows[0].type)))
+    throw new AppError(400, '주문·쿠폰 알림은 알림 설정에서 변경해 주세요.');
   await update(userId, id, 'muted_type_at = COALESCE(muted_type_at, CURRENT_TIMESTAMP)');
   const setting = coachSettingOf[String(rows[0].type)];
   if (setting) await settingsStore.update(userId, { [setting]: false });

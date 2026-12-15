@@ -1,5 +1,5 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
 import { notify } from '../notifications/service';
@@ -124,12 +124,11 @@ async function issueReceiptCoupon(conn: PoolConnection, userId: number, nth: num
   for (let attempt = 0; ; attempt++) {
     const code = String(randomInt(1e6, 1e7)) + String(randomInt(1e6, 1e7)); // 14자리 숫자(바코드)
     try {
-      await conn.query(
+      const [inserted] = await conn.query<ResultSetHeader>(
         "INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,min_spend,coupon_code,issued_at,valid_until) VALUES(?,'VERIFICATION',?,?,'FIXED',?,0,?,?,?)",
         [userId, RECEIPT_COUPON.title, issueKey, RECEIPT_COUPON.value, code, now, validUntil],
       );
-      const [[coupon]] = await conn.query<RowDataPacket[]>('SELECT coupon_id FROM coupons WHERE issue_key=?', [issueKey]);
-      await notify(conn, userId, 'COUPON_ISSUED', String(coupon.coupon_id), '영수증 인증 쿠폰이 도착했어요', '영수증 3회 인증으로 1,000원 할인 쿠폰을 받았어요.');
+      await notify(conn, userId, 'COUPON_ISSUED', String(inserted.insertId), '영수증 인증 쿠폰이 도착했어요', '영수증 3회 인증으로 1,000원 할인 쿠폰을 받았어요.');
       return;
     } catch (error) {
       if (!isDuplicate(error) || attempt >= 4) throw error;

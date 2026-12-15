@@ -2,6 +2,8 @@
 
 영수증 인증 리뷰·점주 집계, 주문 쿠폰, 픽업 알림·설정의 계약과 운영 적용 순서는 [서버 연결 보완](backend-service-completion.md)을 따른다.
 
+`ORDER_READY`·`COUPON_ISSUED`의 `POST /api/notifications/:id/mute`는 400이며 알림 상태를 바꾸지 않는다. 수신 설정은 `PATCH /api/notifications/settings`의 `orderAlert`·`couponAlert`로 변경한다. 코치 알림의 mute 계약은 유지한다.
+
 운영 시연의 명시적 활성화·DB 적용·로그인·공유 OCR 예산 계약은 [운영 시연 절차](production-demo.md)를 따른다. 지도 가격 조회와 제품 추천은 기능별 설정으로 열 수 있으며 개발용 추천 경로는 계속 차단한다. 운영 영수증 OCR도 서비스 로그인이 필요하다. 아래 과거의 production 일괄 차단 설명은 기본 비활성 상태를 뜻한다.
 
 > 현재 구현 안내. 제품 목표 API 초안은 `산학프로젝트/최신 문서/커피 주유소 · API 명세서`에 있다. 추천 탭 구현과 검증 범위는 [추천 MVP 구현 기준](recommendation-mvp-implementation.md) 참조.

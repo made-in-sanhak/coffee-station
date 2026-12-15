@@ -18,6 +18,7 @@ import { notificationsPath, type NotificationList } from '../../api/notification
 import { useCouponClock } from '../coupon/useCouponClock';
 import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
 import { useRewardPreview } from '../receipt/useRewardPreview';
+import { ActiveOrderEntry } from '../order/ActiveOrderEntry';
 
 const { space, radius } = tokens;
 const MENU = '아이스 아메리카노';
@@ -90,6 +91,7 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
         <Search size={20} color={tokens.ink} />
         <Text style={s.placeholder}>카페, 메뉴, 이벤트 검색</Text>
       </Pressable>
+      {isServiceUser && !preview && <ActiveOrderEntry navigation={navigation} />}
       <Board style={s.board}>
         <View style={s.row}>
           <Text style={s.boardMeta}>오늘 우리 동네 아아 최저가</Text>

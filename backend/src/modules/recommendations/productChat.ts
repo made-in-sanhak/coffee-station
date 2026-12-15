@@ -8,7 +8,7 @@ import {MysqlQuotaStore} from './mysqlQuota';
 import {createOwnedProposalSigner} from './ownedProposals';
 import {productConditions, type ProductConditions} from './productContract';
 import {createQuota} from './quota';
-import {extractFeatures, FEATURE_DEFINITIONS, FEATURES} from './reviewFeatures';
+import {extractFeatures, FEATURE_DEFINITIONS, FEATURES, requestMentions, type Feature} from './reviewFeatures';
 
 type Extraction = {conditions: ProductConditions; evidence: Record<string,string>; unresolved: string[]};
 export type Extractor = (message: string) => Promise<unknown>;
@@ -28,10 +28,31 @@ const proposals = createOwnedProposalSigner(
 // 모의 추출이 아직 다루지 못하는 조건입니다. 하나라도 있으면 확인 단계로 보내지 않습니다.
 const MOCK_UNSUPPORTED = [
   '산미', '고소', '단맛', '달달', '달콤', '쓴맛', '대화', '수다', '테이크아웃', '포장', '배달',
-  '이동시간', '가까운', '근처', '거리', '분 거리', '아메리카노', '카푸치노', '바닐라', '모카', '에스프레소', '콜드브루',
+  '이동시간', '가까운', '근처', '거리', '아메리카노', '카푸치노', '바닐라', '모카', '에스프레소', '콜드브루',
   '아이스', '따뜻', '뜨거운', '차가운', '사이즈', '그란데', '벤티', '빼고', '말고', '제외', '없이', '전망', '디저트',
 ];
-const MOCK_BUDGET = /(?:(\d[\d,]*)\s*(천|만)?|(천|만))\s*원?\s*(이하|미만|까지|안쪽|이내)/;
+// 조건이 아닌 일반 표현. 인식한 구간을 지운 나머지가 이 말들(과 조사)뿐이어야 확인 단계로 갑니다.
+const MOCK_GENERIC = new Set([
+  '추천', '추천해', '추천해줘', '추천해줘요', '추천해주세요', '찾아', '찾아줘', '찾아줘요', '찾아주세요', '알려줘', '알려주세요',
+  '보여줘', '보여주세요', '카페', '곳', '데', '매장', '가게', '메뉴', '커피', '음료', '있는', '있으면', '있고', '있어', '있어요',
+  '있을까', '있을까요', '있나요', '좀', '수', '하기', '좋은', '좋고', '되는', '되고', '원해', '원해요', '원하는', '싶어', '싶어요',
+  '마실', '마시고', '줘', '주세요', '해줘', '어디', '혹시', '그리고', '및', '중에', '거', '것', '걸', '한', '하고', '하는', '할',
+  '해서', '하면', '인', '이고', '고', '은', '는', '이', '가', '을', '를', '에', '도', '만', '의', '과', '와', '랑', '이랑', '요',
+  '정도', '분위기', '들어간', '들어가는', '포함', '포함된', '되는곳', '곳이요',
+]);
+const MOCK_PARTICLES = ['으로', '에서', '이랑', '을', '를', '이', '가', '은', '는', '도', '만', '에', '로', '와', '과', '랑', '요', '의'];
+// 금액은 숫자부터(또는 단어 경계의 '만'·'천'부터) 끝까지 한 덩어리로 읽어, '1.5만'을 '5만'으로 잘라 읽지 않습니다.
+const MOCK_BUDGET = /(?:\d|(?<![가-힣])[만천])[\d.,만천\s]*?\s*원?\s*(이하|미만|까지|안쪽|이내)/;
+
+/** '5천', '4,500', '1.5만', '1만 5천', '만'을 원으로 바꿉니다. 해석할 수 없으면 null입니다. */
+function parseAmount(text: string): number | null {
+  const value = text.replace(/[\s,]/g, '');
+  const match = /^(?:(\d+(?:\.\d+)?)?(만))?(?:(\d+(?:\.\d+)?)?(천))?(\d+)?$/.exec(value);
+  if (!value || !match || (!match[2] && !match[4] && !match[5])) return null;
+  const part = (digits: string | undefined, unit: number) => (digits === undefined ? 1 : Number(digits)) * unit;
+  const amount = (match[2] ? part(match[1], 10_000) : 0) + (match[4] ? part(match[3], 1_000) : 0) + (match[5] ? Number(match[5]) : 0);
+  return Number.isSafeInteger(amount) ? amount : null;
+}
 
 /** 여러 표현이 모두 들어가는 원문 구간 하나를 돌려줍니다. */
 const spanOf = (message: string, terms: string[]) => {
@@ -43,39 +64,83 @@ const spanOf = (message: string, terms: string[]) => {
 };
 
 export const mockProductExtractor: Extractor = async message => {
-  // Claude 키 없이도 예산·취향·드라이브스루·매장 특징을 함께 뽑고, 모르는 표현은 되묻습니다.
+  // Claude 키 없이도 예산·취향·드라이브스루·매장 특징을 함께 뽑고, 처리하지 못한 표현이 남으면 되묻습니다.
   const conditions: ProductConditions = {maxPrice:null,purpose:null,tastes:[]};
   const evidence: Record<string,string> = {};
   const unresolved: string[] = [];
+  const used = new Array<boolean>(message.length).fill(false);
+  const use = (start: number, end: number) => { for (let i = start; i < end; i++) used[i] = true; };
+  const useAll = (term: string) => { for (let at = message.indexOf(term); at >= 0; at = message.indexOf(term, at + 1)) use(at, at + term.length); };
+
   const budget = MOCK_BUDGET.exec(message);
   if (budget) {
-    const unit = budget[2] ?? budget[3];
-    const amount = Number((budget[1] ?? '1').replace(/,/g,'')) * (unit === '만' ? 10_000 : unit === '천' ? 1_000 : 1);
-    if (Number.isSafeInteger(amount)) {
-      conditions.maxPrice = budget[4] === '미만' ? Math.max(0, amount - 1) : amount;
-      evidence.maxPrice = budget[0].trim();
-    } else unresolved.push(`'${budget[0].trim()}' 예산을 확인하지 못했어요.`);
-  } else if (/\d\s*(천|만)?\s*원|가격|저렴|싸고|싼 |이하|미만|이내/.test(message)) unresolved.push('예산 표현을 확인하지 못했어요. 예) 5천 원 이하');
+    const text = budget[0].trim();
+    const amount = parseAmount(text.slice(0, text.length - budget[1].length).replace(/원\s*$/, ''));
+    if (amount === null) unresolved.push(`'${text}' 금액을 해석하지 못했어요. 예) 15000원 이하처럼 다시 입력해 주세요.`);
+    else {
+      conditions.maxPrice = budget[1] === '미만' ? Math.max(0, amount - 1) : amount;
+      evidence.maxPrice = text;
+    }
+    use(budget.index, budget.index + budget[0].length);
+  } else if (/\d\s*(천|만)?\s*원|가격|저렴|싸고|싼 |이하|미만|이내/.test(message))
+    unresolved.push('예산 표현을 확인하지 못했어요. 예) 5천 원 이하');
+
   const tasteTerms: string[] = [];
   if (message.includes('디카페인')) { conditions.tastes.push('DECAF'); tasteTerms.push('디카페인'); }
   const milk = ['우유','라떼'].filter(term => message.includes(term));
   if (milk.length) { conditions.tastes.push('MILK'); tasteTerms.push(...milk); }
   const tastes = spanOf(message, tasteTerms);
   if (tastes) evidence.tastes = tastes;
-  if (/드라이브\s*스루/.test(message)) {
+  tasteTerms.forEach(useAll);
+  const driveThru = /드라이브\s*스루/.exec(message);
+  if (driveThru) {
     conditions.purpose = 'DRIVE_THRU';
-    evidence.purpose = /드라이브\s*스루/.exec(message)![0];
+    evidence.purpose = driveThru[0];
+    use(driveThru.index, driveThru.index + driveThru[0].length);
   }
+
   const found = extractFeatures(message);
   if (found.features.length && found.evidence) {
     conditions.features = found.features;
     evidence.features = found.evidence;
   }
-  const compact = message.replace(/\s+/g,'');
+  for (const mention of requestMentions(message)) {
+    use(mention.start, mention.end);
+    // "콘센트 없어도 되는", "시끄러운 곳"처럼 특징을 빼거나 반대로 찾는 요청은 검색할 수 없습니다.
+    if (mention.polarity === -1)
+      unresolved.push(`'${message.slice(mention.start, mention.end)}' 같은 제외·반대 조건은 아직 지원하지 않아요.`);
+  }
+
+  const compactMessage = message.replace(/\s+/g,'');
   for (const term of MOCK_UNSUPPORTED)
-    if (compact.includes(term.replace(/\s+/g,''))) unresolved.push(`'${term}' 조건은 아직 지원하지 않아요.`);
-  const recognized = Object.keys(evidence).length > 0;
-  if (!recognized && !unresolved.length)
+    if (compactMessage.includes(term)) { unresolved.push(`'${term}' 조건은 아직 지원하지 않아요.`); useAll(term); }
+
+  // 인식한 구간을 지운 나머지에 조건처럼 보이는 말이 남으면 되묻습니다(예: '창가 자리').
+  // 이미 되물을 이유가 있으면, 인식한 말에 붙은 활용 조각('없어도'의 '어도')은 따로 알리지 않습니다.
+  const tokens: Array<{token: string; attached: boolean}> = [];
+  for (const match of message.matchAll(/[^\s.,!?~·]+/g)) {
+    const start = match.index ?? 0;
+    let token = '', attached = false;
+    for (let i = start; i <= start + match[0].length; i++) {
+      if (i < start + match[0].length && !used[i]) { token += message[i]; continue; }
+      if (token) tokens.push({token, attached: attached || (i < start + match[0].length && used[i])});
+      token = '';
+      attached = true;
+    }
+  }
+  // 띄어 쓰지 않은 '한곳', '은카페'도 일반 표현과 조사로만 나뉘면 일반 표현으로 봅니다.
+  const generic = (token: string) => {
+    const ok = [true, ...new Array<boolean>(token.length).fill(false)];
+    for (let end = 1; end <= token.length; end++)
+      for (let start = 0; start < end && !ok[end]; start++)
+        ok[end] = ok[start] && (MOCK_GENERIC.has(token.slice(start, end)) || MOCK_PARTICLES.includes(token.slice(start, end)));
+    return ok[token.length];
+  };
+  const unknown = [...new Set(tokens.filter(t => !generic(t.token) && !(t.attached && unresolved.length)).map(t => t.token))];
+  if (unknown.length)
+    unresolved.push(`${unknown.slice(0, 3).map(token => `'${token}'`).join(', ')} 조건은 확인할 수 없어요. 조건 칩으로 검색해 주세요.`);
+
+  if (!Object.keys(evidence).length && !unresolved.length)
     unresolved.push('모의 자연어는 예산·디카페인·우유·드라이브스루·매장 특징만 지원합니다. 조건 칩으로 검색해 주세요.');
   return {conditions, evidence, unresolved};
 };
@@ -119,7 +184,7 @@ features는 사용자가 원하는 매장 특징이며 아래 코드만 쓴다(�
 OUTLET: 콘센트·플러그·충전할 수 있는 곳 / QUIET: 조용한·한적한·차분한·시끄럽지 않은 곳 / WORK: 공부·작업·카공·노트북 하기 좋은 곳
 WIFI: 와이파이·인터넷 / SPACIOUS: 넓은·자리가 많은·쾌적한 곳 / PARKING: 주차 가능한 곳
 비어 있지 않은 조건마다 evidence에 원문의 정확한 연속 부분 문자열을 넣고, 조건이 비어 있으면 그 evidence는 null이다.
-evidence.features는 추출한 특징 표현을 모두 포함하는 원문의 연속 부분 문자열 하나다(예: '콘센트 있고 조용').
+evidence.features는 추출한 특징 표현과 그 긍정·부정을 정하는 서술어를 모두 포함하는 원문의 연속 부분 문자열 하나다(예: '콘센트 있고 조용', '시끄럽지 않'). 원하지 않는다고 말한 특징(예: 콘센트는 필요 없고)은 features에 넣지 않고 unresolved에 남긴다.
 '추천해줘'·'찾아줘'·'있으면'·'카페'·'곳'·'메뉴' 같은 일반 표현은 조건이 아니므로 unresolved에 넣지 않는다.
 산미·고소함·단맛·대화·테이크아웃·이동시간·거리·특정 메뉴명(예: 아메리카노)/온도/사이즈 등 지원하지 않는 조건은 unresolved에 남긴다.
 조건 해제나 제외 요청(예: 예산 제한 없이, 우유 빼고)은 현재 지원하지 않으므로 unresolved에 남긴다.
@@ -179,14 +244,18 @@ export async function prepareProductChat(userId: string, input: unknown, extract
         const quote = raw.evidence[k];
         return needed && (typeof quote !== 'string' || !quote.trim() || !message.includes(quote));
       })) throw new Error();
-    // 근거 구간이 각 특징을 실제로 원한다고 말하는지 다시 확인합니다. 근거가 없는 특징은 빼고 되묻습니다.
+    // 근거 구간이 각 특징을 원한다고 말하는지, 근거만 떼어 보지 않고 원문의 해당 절 문맥으로 다시 판정합니다.
+    // 근거와 겹치는 긍정 언급이 있고 부정 언급이 없을 때만 특징을 남기고, 나머지는 빼고 되묻습니다.
     const unresolved = [...raw.unresolved];
     if (conditions.features?.length) {
-      const supported = extractFeatures(raw.evidence.features).features;
-      const unsupported = conditions.features.filter(f => !supported.includes(f));
-      for (const f of unsupported)
+      const quote = raw.evidence.features;
+      const ranges: Array<[number, number]> = [];
+      for (let at = message.indexOf(quote); at >= 0; at = message.indexOf(quote, at + 1)) ranges.push([at, at + quote.length]);
+      const near = requestMentions(message).filter(m => ranges.some(([start, end]) => m.start < end && start < m.end));
+      const supported = (f: Feature) => near.some(m => m.feature === f && m.polarity === 1) && !near.some(m => m.feature === f && m.polarity === -1);
+      for (const f of conditions.features.filter(f => !supported(f)))
         unresolved.push(`'${FEATURE_DEFINITIONS[f].label}' 조건의 근거를 문장에서 확인하지 못했어요.`);
-      conditions.features = conditions.features.filter(f => supported.includes(f));
+      conditions.features = conditions.features.filter(supported);
       if (!conditions.features.length) delete conditions.features;
     }
     const merged = productConditions({

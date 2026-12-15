@@ -119,31 +119,56 @@ function occurrences(value: string): Occurrence[] {
   return found.filter((item, i) => !found.slice(0, i).some(other => other.at <= item.at && item.end <= other.end));
 }
 
-function judge(item: Occurrence, scope: string, before: string, mode: Mode): Polarity | 0 {
-  const has = (cues: string[], text: string) => cues.some(cue => text.includes(cue));
+// 나열된 특징 사이에 오는 말("콘센트랑 와이파이가 있어요", "콘센트도 와이파이도 없어요"). 뒤 특징의 서술어를 함께 씁니다.
+const LIST_JOINER = /^(?:이랑|랑|하고|와|과|및|이나|나|도|이며|며|,|·)?$/;
+
+const firstCue = (cues: string[], text: string) => {
+  let best: { at: number; end: number } | null = null;
+  for (const cue of cues) {
+    const at = text.indexOf(cue);
+    if (at >= 0 && (!best || at < best.at)) best = { at, end: at + cue.length };
+  }
+  return best;
+};
+
+// 판정과 함께, 판정을 정한 서술어가 끝나는 위치(scope 안)와 앞에 붙은 부정어 길이를 돌려줍니다.
+function judge(item: Occurrence, scope: string, before: string, mode: Mode): { polarity: Polarity | 0; cueEnd: number; lead: number } {
   if (item.kind === 'noun') {
-    if (has(NEGATION, scope)) return -1;
-    if (has(AFFIRMATION, scope)) return 1;
+    const negation = firstCue(NEGATION, scope);
+    if (negation) return { polarity: -1, cueEnd: negation.end, lead: 0 };
+    const affirmation = firstCue(AFFIRMATION, scope);
+    if (affirmation) return { polarity: 1, cueEnd: affirmation.end, lead: 0 };
     // 사용자가 "공부할 곳"처럼 말하면 원하는 특징이지만, 리뷰에서는 판정할 수 없는 언급입니다.
-    return mode === 'request' ? 1 : 0;
+    return { polarity: mode === 'request' ? 1 : 0, cueEnd: 0, lead: 0 };
   }
   const ends = STATE_PREDICATE_END.map(cue => scope.indexOf(cue)).filter(at => at >= 0);
   const predicate = ends.length ? scope.slice(0, Math.min(...ends)) : scope;
-  const negated = has(NEGATION, predicate) || NEGATION_BEFORE.some(cue => before.endsWith(cue));
+  const negation = firstCue(NEGATION, predicate);
+  const lead = NEGATION_BEFORE.find(cue => before.endsWith(cue))?.length ?? 0;
   const base: Polarity = item.kind === 'negative' ? -1 : 1;
-  return negated ? (-base as Polarity) : base;
+  return { polarity: negation || lead ? (-base as Polarity) : base, cueEnd: negation?.end ?? 0, lead };
 }
 
 function mentionsIn(clause: string, offset: number, mode: Mode): Mention[] {
   const { value, index } = compact(clause);
   const found = occurrences(value);
+  const nextOf = (i: number) => found.findIndex((other, k) => k > i && other.at >= found[i].end);
   const mentions: Mention[] = [];
   found.forEach((item, i) => {
     // 서술부는 다음 특징 표현 전까지입니다("콘센트 있어서 | 작업하기 좋은 곳").
-    const next = found.slice(i + 1).find(other => other.at >= item.end);
-    const scope = value.slice(item.end, next ? next.at : value.length);
-    const polarity = judge(item, scope, value.slice(0, item.at), mode);
-    if (polarity) mentions.push({ feature: item.feature, polarity, start: offset + index[item.at], end: offset + index[item.end - 1] + 1 });
+    // 다만 명사 특징이 "랑·와·도"로만 이어지면 마지막 특징의 서술어를 함께 씁니다("콘센트랑 와이파이가 | 있어서").
+    let owner = i;
+    for (let next = nextOf(owner); item.kind === 'noun' && next >= 0; next = nextOf(owner)) {
+      if (found[next].kind !== 'noun' || !LIST_JOINER.test(value.slice(found[owner].end, found[next].at))) break;
+      owner = next;
+    }
+    const after = nextOf(owner);
+    const scope = value.slice(found[owner].end, after >= 0 ? found[after].at : value.length);
+    const result = judge(item, scope, value.slice(0, item.at), mode);
+    if (!result.polarity) return;
+    const startAt = item.at - result.lead;
+    const endAt = result.cueEnd ? found[owner].end + result.cueEnd : item.end;
+    mentions.push({ feature: item.feature, polarity: result.polarity, start: offset + index[startAt], end: offset + index[endAt - 1] + 1 });
   });
   return mentions;
 }
@@ -185,6 +210,11 @@ export function judgeReview(text: string): ReviewJudgement {
   const features: Partial<Record<Feature, Polarity>> = {};
   for (const [feature, total] of counts) if (total !== 0) features[feature] = Math.sign(total) as Polarity;
   return { features, sentences };
+}
+
+// 사용자 요청의 특징 언급을 절 문맥으로 판정해 원문 위치(판정을 정한 서술어 포함)와 함께 돌려줍니다.
+export function requestMentions(message: string): Array<{ feature: Feature; polarity: Polarity; start: number; end: number }> {
+  return clauseMentions(message, 'request').flat();
 }
 
 // 사용자 요청에서 원하는 특징(부정하지 않고 말한 것)과 그 표현을 모두 덮는 원문 구간을 찾습니다.

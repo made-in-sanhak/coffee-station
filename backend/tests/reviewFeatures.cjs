@@ -67,3 +67,20 @@ test('긍정인지 부정인지 알 수 없는 언급은 집계하지 않는다'
     assert.deepEqual(judge(text), {}, text);
   assert.deepEqual(judgeReview('주차장 옆이에요.').sentences, {});
 });
+
+test('나열된 특징이 서술어를 공유하면 모두 같은 판정을 받고, 서술어가 따로면 따로 판정한다', () => {
+  assert.deepEqual(judge('콘센트랑 와이파이가 있어서 편해요.'), { OUTLET: 1, WIFI: 1 });
+  assert.deepEqual(judge('콘센트랑 와이파이가 없어요.'), { OUTLET: -1, WIFI: -1 });
+  assert.deepEqual(judge('콘센트도 와이파이도 있어요'), { OUTLET: 1, WIFI: 1 });
+  assert.equal(judgeReview('콘센트랑 와이파이가 있어서 편해요.').sentences.OUTLET, '콘센트랑 와이파이가 있어서 편해요.');
+  assert.deepEqual(judge('콘센트 있고 와이파이는 없어요'), { OUTLET: 1, WIFI: -1 });
+  assert.deepEqual(judge('콘센트는 많지만 와이파이는 없어요'), { OUTLET: 1, WIFI: -1 });
+});
+
+test('요청의 특징 근거는 긍정·부정을 정한 서술어까지 포함한다', () => {
+  assert.deepEqual(extractFeatures('시끄럽지 않은 곳 추천해줘'), { features: ['QUIET'], evidence: '시끄럽지 않' });
+  assert.deepEqual(extractFeatures('노트북 하기 좋은 카페'), { features: ['WORK'], evidence: '노트북 하기 좋' });
+  assert.deepEqual(extractFeatures('콘센트랑 와이파이 있는 곳'), { features: ['OUTLET', 'WIFI'], evidence: '콘센트랑 와이파이 있' });
+  // 원하지 않는다고 말한 특징은 뽑지 않는다.
+  assert.deepEqual(extractFeatures('콘센트는 필요 없고 조용한 곳 추천해줘'), { features: ['QUIET'], evidence: '조용' });
+});

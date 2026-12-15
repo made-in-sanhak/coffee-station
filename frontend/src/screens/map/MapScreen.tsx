@@ -30,7 +30,7 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { usePersonalStore } from '../../store/personalStore';
 import { sizeChoiceLabel, sizeChoices, sizeChoiceValue, sizeGroupMembers } from '../../utils/sizeGroups';
 import {
-  cheapestMenu, distanceLabel, filterCafes, isDemoSource, MAP_MENUS, mapMenuChoices, optionName, priceSummary,
+  cheapestMenu, directoryPrices, distanceLabel, filterCafes, isDemoSource, MAP_MENUS, mapMenuChoices, optionName, priceSummary,
   sizeLabel, temperatureLabel, walkLabel, type CafeSort,
 } from './exploreLogic';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
@@ -100,7 +100,9 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const compact = width < 360 || fontScale > 1.1;
   const preferences = usePersonalStore(state => state.preferences);
   const onboarded = usePersonalStore(state => state.onboarded);
-  const preferredMenu = mapMenuChoices(preferences.menus)[0] ?? MAP_MENUS[0];
+  const favorites = useMemo(() => mapMenuChoices(preferences.menus), [preferences.menus]);
+  const preferredMenu = favorites[0] ?? MAP_MENUS[0];
+  const menuChoices = [...favorites, ...MAP_MENUS.filter(value => !favorites.includes(value))];
   const preferredSize = onboarded ? preferences.sizes[0] ?? null : null;
   // 지도에서는 온도를 고르지 않지만 서버에는 비교 기준이 필요합니다.
   const temperature = preferences.temperatures[0] === 'HOT' ? 'HOT' : 'ICE';
@@ -111,13 +113,13 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const searchLabel = command?.type === 'search' ? command.query : pin?.name ?? placeName;
   const [menu, setMenu] = useState(preferredMenu);
   const [size, setSize] = useState<string | null>(preferredSize);
-  const sizeOptions = useResource<string[]>('/api/cafes/options');
   const [driveThrough, setDriveThrough] = useState(false);
   const [openOnly, setOpenOnly] = useState(false);
   const [priceLimit, setPriceLimit] = useState(false);
   const [sort, setSort] = useState<CafeSort>('price');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const filterBar = useRef<React.ElementRef<typeof ScrollView>>(null);
   const cafeList = useRef<React.ElementRef<typeof ScrollView>>(null);
   const scrollTarget = useRef<string | null>(null);
   const reducedMotion = useReducedMotion();
@@ -136,17 +138,26 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const sheet = useMapSheet(mapHeight, controlsBottom);
   const sheetExpanded = sheet.expanded;
 
-  // 사이즈는 서버에 보내지 않고 매장의 모든 사이즈를 받아, 고른 묶음(utils/sizeGroups)에 속한 사이즈만 앱에서 고릅니다.
-  // 서버의 사이즈 조건은 이름이 정확히 같아야 해서 '레귤러' 묶음의 기본·Tall 가격을 한 번에 받을 수 없습니다.
-  const response = useResource<Cafe[]>('/api/cafes', {
-    latitude: center.latitude,
-    longitude: center.longitude,
-    radius: 1000,
-    menu,
-    temperature,
-    // 가격순·거리순 모두 같은 반경의 전체 결과다. 순서만 바꿀 때 조회 키를 바꾸지 않는다.
-    sort: 'price',
-  }, true);
+  // 구버전의 /options 응답은 사이즈 배열이다. 서버가 추가 메뉴와 DT 태그 지원을
+  // 알리기 전까지는 같은 반경의 매장 목록 한 번으로 해당 옵션을 비교한다.
+  const area = { latitude: center.latitude, longitude: center.longitude, radius: 1000 };
+  const sizeOptions = useResource<string[] | { sizes: string[]; menus: string[] }>(
+    '/api/cafes/options', { includeMenus: true }, true, 60000,
+  );
+  const options = sizeOptions.data;
+  const sizesFromServer = Array.isArray(options) ? options : options?.sizes;
+  const extended = !sizeOptions.error && !Array.isArray(options) && Array.isArray(options?.menus)
+    && options.menus.includes(menu);
+  const basic = menu === '아메리카노' || menu === '카페라떼';
+  const needsDirectory = !extended && (!basic || driveThrough || openOnly);
+  const waitingForOptions = needsDirectory && sizeOptions.loading;
+  const directory = useResource<Cafe[]>('/api/cafes', area,
+    !sizeOptions.loading && (needsDirectory || (!extended && chooser === 'conditions')), 30000);
+  const prices = useResource<Cafe[]>('/api/cafes', {
+    ...area, menu, temperature, sort: 'price',
+  }, !needsDirectory);
+  const active = needsDirectory ? directory : prices;
+  const response = waitingForOptions ? { ...active, loading: true, error: null } : active;
   // 정상 응답이 빈 배열인 경우에만 0곳으로 안내한다. 실패한 조회의 이전 가격은 지도에도 남기지 않는다.
   const pricesReady = !response.loading && !response.error && Array.isArray(response.data);
   const changeConditions = response.errorStatus === 422;
@@ -155,21 +166,29 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
     lastArea.target.latitude === center.latitude && lastArea.target.longitude === center.longitude &&
     lastArea.menu === menu && lastArea.temperature === temperature && lastArea.size === size
     ? lastArea.cafes : null;
-  const cafes = useMemo(() => pricesReady ? response.data ?? [] : previous ?? [], [pricesReady, response.data, previous]);
+  const cafes = useMemo(() => {
+    if (!pricesReady || !response.data) return previous ?? [];
+    return needsDirectory ? directoryPrices(response.data, menu, temperature) : response.data;
+  }, [pricesReady, response.data, previous, needsDirectory, menu, temperature]);
   useEffect(() => {
     if (!response.loading || response.error || command) setLastArea(null);
   }, [response.loading, response.error, command]);
-  const hasDriveThrough = cafes.some(cafe => cafe.tags?.some(tag => tag === 'DT' || tag === '드라이브스루'));
-  const hasOpeningHours = cafes.some(cafe => cafe.tags?.some(tag => tag === 'OPEN' || tag === '영업 중'));
+  const facilitySource = extended ? prices : directory;
+  const facilities = !facilitySource.error && Array.isArray(facilitySource.data) ? facilitySource.data : [];
+  const hasDriveThrough = facilities.some(cafe => cafe.tags?.some(tag => tag === 'DT' || tag === '드라이브스루'));
+  const hasOpeningHours = facilities.some(cafe => cafe.tags?.some(tag => tag === 'OPEN' || tag === '영업 중'));
   useEffect(() => useExploreSession.getState().setCafes(pricesReady ? cafes : []), [cafes, pricesReady]);
   useEffect(() => setMenu(preferredMenu), [preferredMenu]);
+  useEffect(() => {
+    filterBar.current?.scrollTo({ x: 0, animated: !reducedMotion });
+  }, [menu, reducedMotion]);
   useEffect(() => setSize(preferredSize), [preferredSize]);
 
   const sizes = useMemo(() => [...new Set([
-    ...(Array.isArray(sizeOptions.data) ? sizeOptions.data : []),
+    ...(basic && !needsDirectory && Array.isArray(sizesFromServer) ? sizesFromServer : []),
     ...(size ? [size] : []),
     ...cafes.flatMap(cafe => (cafe.menus ?? []).map(item => item.size)),
-  ])], [sizeOptions.data, size, cafes]);
+  ])], [sizesFromServer, size, cafes, basic, needsDirectory]);
   const sizeMembers = useMemo(() => size === null ? null : sizeGroupMembers(size, sizes), [size, sizes]);
   const visible = useMemo(() => filterCafes(
     cafes.filter(cafe => cheapestMenu(cafe, menu, sizeMembers, temperature) !== null),
@@ -308,15 +327,16 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
   const sizeText = size ? sizeChoiceLabel(size) : '전체 사이즈';
   const comparisonBasis = [menu, temperatureLabel(temperature), sizeText].join(' · ');
   const inlineHeading = !placeName && !compact;
-  const showSizeLoading = useDelayedBusy(sizeOptions.loading);
-  const sizeNotice = sizeOptions.error ? (
-    <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeOptions.reload} style={styles.sizeRetry}>
+  const sizeSource = !basic || needsDirectory ? response : sizeOptions;
+  const showSizeLoading = useDelayedBusy(sizeSource.loading);
+  const sizeNotice = sizeSource.error ? (
+    <Pressable accessibilityRole="button" accessibilityLabel="사이즈 다시 불러오기" onPress={sizeSource.reload} style={styles.sizeRetry}>
       <Text style={[fonts.p400, styles.sheetSubtitle]}>사이즈 목록을 불러오지 못했어요.</Text>
       <Text style={[fonts.p700, styles.retryText]}>다시 불러오기</Text>
     </Pressable>
-  ) : !sizes.length && (!sizeOptions.loading || showSizeLoading) ? (
+  ) : !sizes.length && (!sizeSource.loading || showSizeLoading) ? (
     <Text style={[fonts.p400, styles.sheetSubtitle]}>
-      {sizeOptions.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
+      {sizeSource.loading ? '등록된 사이즈를 불러오고 있어요.' : '등록된 사이즈가 없어요.'}
     </Text>
   ) : null;
   const filterAction = response.loading ? '카페 찾는 중'
@@ -381,12 +401,16 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
               </>
             )}
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+          <ScrollView ref={filterBar} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
             <MapChip compact={compact} testID="menu-filter-AMERICANO" dark icon={CupSoda} chevron label={menu}
               accessibilityLabel={'지도 메뉴 ' + menu} onPress={() => setChooser('menu')} />
             <MapChip compact={compact} chevron label={size ? sizeChoiceLabel(size) : '사이즈'}
               accessibilityLabel={'사이즈 ' + (size ? sizeChoiceLabel(size) : '선택')} onPress={() => setChooser('size')} />
             <MapChip compact={compact} icon={SlidersHorizontal} label="조건" accessibilityLabel="조건" onPress={() => setChooser('conditions')} />
+            {favorites.filter(label => label !== menu).map(label => (
+              <MapChip key={label} compact={compact} label={label} accessibilityLabel={'선호 메뉴 ' + label}
+                onPress={() => selectMenu(label)} />
+            ))}
           </ScrollView>
         </View>
 
@@ -570,12 +594,10 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                 <View style={styles.conditionSection}>
                   <Text style={[fonts.p700, styles.sectionLabel]}>메뉴</Text>
                   <View style={styles.chipWrap}>
-                    {MAP_MENUS.map(label => (
+                    {menuChoices.map(label => (
                       <FilterChip key={label} label={label} selected={menu === label}
                         onPress={() => selectMenu(label)} />
                     ))}
-                    <FilterChip label="바닐라라떼" disabled />
-                    <FilterChip label="콜드브루" disabled />
                   </View>
                 </View>
                 <View style={styles.conditionSection}>
@@ -599,6 +621,13 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
                       disabled={!hasOpeningHours && !openOnly} onPress={() => setOpenOnly(value => !value)} />
                     <FilterChip label="3천원 이하" tone="check" selected={priceLimit} onPress={() => setPriceLimit(value => !value)} />
                   </View>
+                  {!extended && directory.error && !needsDirectory ? (
+                    <Pressable accessibilityRole="button" onPress={directory.reload}>
+                      <Text style={[fonts.p600, styles.retryText]}>매장 시설 정보 다시 불러오기</Text>
+                    </Pressable>
+                  ) : !facilitySource.error && Array.isArray(facilitySource.data) && !hasDriveThrough && (
+                    <Text style={[fonts.p400, styles.sheetSubtitle]}>{extended ? '이 메뉴를 판매하는 드라이브스루 등록 매장이 없어요.' : '주변에 드라이브스루로 등록된 매장이 없어요.'}</Text>
+                  )}
                 </View>
               </ScrollView>
               <Button label={filterAction} onPress={response.error && !changeConditions ? response.reload : closeChooser}
@@ -628,7 +657,7 @@ export default function MapScreen({ navigation }: RootStackScreenProps<'Map'>) {
             ) : sizeNotice
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled">
-              {chooser === 'menu' ? MAP_MENUS.map(label => (
+              {chooser === 'menu' ? menuChoices.map(label => (
                 <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: menu === label }}
                   onPress={() => selectMenu(label)} style={styles.choiceRow}>
                   <Text style={[fonts.p600, styles.choiceText, menu === label && styles.selectedChoice]}>{label}</Text>

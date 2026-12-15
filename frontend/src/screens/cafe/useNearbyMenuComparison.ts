@@ -2,19 +2,18 @@ import { useResources } from '../../app/api';
 import type { Cafe, Comparison, ComparisonItem, Menu } from '../../app/domain';
 import type { ComparedMenuOption } from '../../navigation/types';
 import { sizeGroupServerNames } from '../../utils/sizeGroups';
-import { priceSummary, type CafeSort } from '../map/exploreLogic';
+import { canonicalMenu, priceSummary, type CafeSort } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
 
-const normalizeName = (name: string) => name.replace(/\s/g, '').toLowerCase();
 const normalizeSize = (size: string) => size === '기본' ? 'regular' : size.toLowerCase();
 
 export function findComparedMenu(menus: Menu[], option: ComparedMenuOption) {
   // 비교 API는 아이스 접두사와 디카페인 여부를 메뉴명에서 분리하고 기본/Regular를 같은 사이즈로 봅니다.
-  const name = normalizeName(option.menu.trim().replace(/^아이스\s+/, '').replace(/^디카페인\s*/, ''));
+  const name = canonicalMenu(option.menu.replace(/디카페인/g, ''));
   const decaf = option.menu.includes('디카페인');
   const size = normalizeSize(option.size);
   return menus.filter(menu =>
-    normalizeName(menu.name.replace(/^아이스\s+/, '').replace(/디카페인/g, '')) === name &&
+    menu.available !== false && canonicalMenu(menu.name.replace(/디카페인/g, '')) === name &&
     menu.name.includes('디카페인') === decaf &&
     normalizeSize(menu.size) === size &&
     menu.temperature === option.temperature &&
@@ -83,9 +82,12 @@ export function useNearbyMenuComparison(
   const center = useExploreSession(state => state.center);
   const enabled = !!menu && !!size && (temperature === 'ICE' || temperature === 'HOT');
   const sizes = size ? comparisonRequestSizes(size) : [undefined];
+  // 비교 API는 공백만 없애므로, 두 표기가 모두 등록된 경우 매장별 최저가로 합친다.
+  const names = menu && canonicalMenu(menu) === '카라멜마키아또'
+    ? ['카라멜 마키아또', '카라멜 마끼아또'] : [menu];
   const result = useResources<Comparison>(
     '/api/menus/compare',
-    sizes.map(value => ({ menu, size: value, temperature, ...center, radius: 1000, sort })),
+    names.flatMap(name => sizes.map(value => ({ menu: name, size: value, temperature, ...center, radius: 1000, sort }))),
     enabled,
   );
   const { data, error } = settleComparisons(menu, result.data, result.error);

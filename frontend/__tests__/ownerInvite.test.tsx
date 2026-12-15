@@ -3,8 +3,7 @@ import Renderer, { act } from 'react-test-renderer';
 import { Text, TextInput } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  applyInviteCodeInput,
-  emptyInviteCode,
+  inviteCodeFrom,
   inviteErrorMessage,
   parseOwnerInviteUrl,
 } from '../src/screens/owner/invite/inviteCode';
@@ -68,12 +67,8 @@ const nav = () => ({
 const route = <T,>(name: string, params: T) => ({ key: name, name, params });
 const pressable = (tree: Renderer.ReactTestRenderer, testID: string) =>
   tree.root.findAll(node => node.props.testID === testID && typeof node.props.onPress === 'function')[0];
-const digitInputs = (tree: Renderer.ReactTestRenderer) =>
-  Array.from({ length: 6 }, (_, index) =>
-    tree.root.findAll(
-      node => node.props.testID === `owner-invite-digit-${index}` && node.props.onChangeText,
-    )[0],
-  );
+const codeInput = (tree: Renderer.ReactTestRenderer) =>
+  tree.root.findAllByType(TextInput).find(node => node.props.testID === 'owner-invite-code')!;
 const hasText = (tree: Renderer.ReactTestRenderer, text: string) =>
   tree.root.findAllByType(Text).some(node => node.props.children === text);
 // 숫자만 다른 글꼴로 감싼 문장(예: '남은 시도 4회')은 안쪽 글자를 이어 붙여 확인합니다.
@@ -93,16 +88,10 @@ beforeEach(() => {
   useOwnerInviteStore.setState({ pendingCode: null });
 });
 
-test('code input uppercases, moves to the next box, replaces a filled box and accepts a pasted code', () => {
-  let state = applyInviteCodeInput(emptyInviteCode(), 0, 'k');
-  expect(state).toEqual({ digits: ['K', '', '', '', '', ''], focusIndex: 1 });
-  state = applyInviteCodeInput(state.digits, 0, 'K7');
-  expect(state).toEqual({ digits: ['7', '', '', '', '', ''], focusIndex: 1 });
-  state = applyInviteCodeInput(emptyInviteCode(), 2, ' k7-2m q8 ');
-  expect(state).toEqual({ digits: ['K', '7', '2', 'M', 'Q', '8'], focusIndex: 5 });
-  state = applyInviteCodeInput(state.digits, 3, '');
-  expect(state.digits).toEqual(['K', '7', '2', '', 'Q', '8']);
-  expect(applyInviteCodeInput(emptyInviteCode(), 1, '!').digits).toEqual(emptyInviteCode());
+test('초대 코드 붙여넣기는 구분 문자를 제거하고 영문 대문자와 숫자 여섯 자리만 남긴다', () => {
+  expect(inviteCodeFrom(' k7-2m q8 ')).toBe('K72MQ8');
+  expect(inviteCodeFrom('ABCdefg')).toBe('ABCDEF');
+  expect(inviteCodeFrom('!')).toBe('');
 });
 
 test('deep links only yield complete six character codes', () => {
@@ -129,6 +118,24 @@ test('mock api counts attempts and links the owner only with the right code', ()
   resetMockOwnerInvite();
 });
 
+test('초대 코드 연속 입력과 수정, 지우기를 마지막 입력값 기준으로 반영한다', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => {
+    tree = Renderer.create(<OwnerInviteScreen {...({ navigation: nav(), route: route('OwnerInvite', undefined) } as any)} />);
+  });
+  try {
+    await act(() => {
+      const change = codeInput(tree).props.onChangeText;
+      for (const text of ['k', 'kk', 'kk1', 'kk11', 'kk11j', 'kk11jh']) change(text);
+    });
+    expect(codeInput(tree).props.value).toBe('KK11JH');
+    await act(() => codeInput(tree).props.onChangeText('KK21JH'));
+    expect(codeInput(tree).props.value).toBe('KK21JH');
+    await act(() => codeInput(tree).props.onChangeText('KK21J'));
+    expect(pressable(tree, 'owner-invite-submit').props.disabled).toBe(true);
+  } finally { await act(() => tree.unmount()); }
+});
+
 test('confirm stays disabled until six characters, a wrong code shows the error and a right code opens store confirm', async () => {
   const navigation = nav();
   let tree!: Renderer.ReactTestRenderer;
@@ -139,8 +146,8 @@ test('confirm stays disabled until six characters, a wrong code shows the error 
   });
   expect(pressable(tree, 'owner-invite-submit').props.disabled).toBe(true);
   expect(hasText(tree, '영문 대문자와 숫자 6자리')).toBe(true);
-  await act(() => digitInputs(tree)[0].props.onChangeText('k72mq9'));
-  expect(digitInputs(tree).map(input => input.props.value).join('')).toBe('K72MQ9');
+  await act(() => codeInput(tree).props.onChangeText('k72mq9'));
+  expect(codeInput(tree).props.value).toBe('K72MQ9');
   expect(pressable(tree, 'owner-invite-submit').props.disabled).toBe(false);
 
   mockVerify.mockResolvedValueOnce({ valid: false, cafe: null, remainingAttempts: 4 });
@@ -151,9 +158,7 @@ test('confirm stays disabled until six characters, a wrong code shows the error 
   expect(hasText(tree, '코드가 맞지 않아요. 다시 확인해 주세요')).toBe(true);
   expect(hasJoinedText(tree, '남은 시도 4회')).toBe(true);
   expect(pressable(tree, 'owner-invite-submit').props.label).toBe('다시 입력하기');
-  expect(digitInputs(tree)[0].props.style).toEqual(expect.arrayContaining([expect.objectContaining({ borderWidth: 2 })]));
-
-  await act(() => digitInputs(tree)[5].props.onChangeText('8'));
+  await act(() => codeInput(tree).props.onChangeText('K72MQ8'));
   expect(tree.root.findAll(node => node.props.testID === 'owner-invite-error')).toHaveLength(0);
   mockVerify.mockResolvedValueOnce({ valid: true, cafe, remainingAttempts: 4 });
   await act(async () => {
@@ -172,7 +177,7 @@ test('a deep link code is filled in and an already linked owner goes straight to
       <OwnerInviteScreen {...({ navigation, route: route('OwnerInvite', undefined) } as any)} />,
     );
   });
-  expect(digitInputs(tree).map(input => input.props.value).join('')).toBe('K72MQ8');
+  expect(codeInput(tree).props.value).toBe('K72MQ8');
   expect(useOwnerInviteStore.getState().pendingCode).toBeNull();
   expect(navigation.replace).not.toHaveBeenCalled();
   await act(() => tree.unmount());
@@ -355,8 +360,8 @@ test('the production owner login collects the invite only on the screen after Ka
     await act(() => {
       tree.update(<OwnerInviteScreen {...({ navigation, route: route('OwnerInvite', undefined) } as any)} />);
     });
-    await act(() => digitInputs(tree)[0].props.onChangeText(' k7-2m q8 '));
-    expect(digitInputs(tree).map(input => input.props.value).join('')).toBe('K72MQ8');
+    await act(() => codeInput(tree).props.onChangeText(' k7-2m q8 '));
+    expect(codeInput(tree).props.value).toBe('K72MQ8');
   } finally {
     await act(() => tree?.unmount());
   }

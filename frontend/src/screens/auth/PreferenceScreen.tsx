@@ -51,7 +51,6 @@ export default function PreferenceScreen({
 }: PreferenceScreenProps) {
   const [step, setStep] = useState(1);
   const [brands, setBrands] = useState(initialPreferences?.brands ?? []);
-  // 개인 취향은 여덟 가지 모두 보존하고, 지도 기본 표시만 가격 조회가 가능한 메뉴에 붙인다.
   const mapDefault = mapMenuChoices(brands)[0];
   const [size, setSize] = useState(initialPreferences?.size ?? '');
   const [orderMethod, setOrderMethod] = useState(initialPreferences?.orderMethod ?? '');
@@ -84,7 +83,7 @@ export default function PreferenceScreen({
         {(editing || step === 1) && (
           <>
             <Text style={s.title}>{'자주 마시는 메뉴를\n골라 주세요'}</Text>
-            <Text style={s.subtitle}>{'지도에서는 아메리카노와 카페라떼 중\n먼저 고른 메뉴의 가격을 보여 드려요.'}</Text>
+            <Text style={s.subtitle}>{'처음 고른 메뉴의 가격을 지도에 표시해요.\n다른 메뉴도 지도 위에서 바로 바꿀 수 있어요.'}</Text>
             <View style={s.tiles}>
               {menus.map((item, index) => {
                 const active = brands.includes(item);

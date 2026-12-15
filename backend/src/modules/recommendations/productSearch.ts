@@ -162,6 +162,7 @@ export async function searchProducts(
         priceId: row.price_id as string,
       });
   }
+  // 순위는 가격이 먼저입니다. 인증 리뷰 점수는 같은 가격일 때만 쓰는 보조 기준입니다.
   // 인증 리뷰가 적을 때 한 건의 별점이 순위를 지배하지 않도록 중립값 3점·5건으로 보정합니다.
   const reviewScore = (r: Row) => {
     const n = Number(r.verified_review_count ?? 0), avg = Number(r.verified_review_rating ?? 3);
@@ -170,7 +171,7 @@ export async function searchProducts(
   const items = [...candidates.values()]
     .sort(
       (a, b) =>
-        reviewScore(b.cafe) - reviewScore(a.cafe) || a.price - b.price ||
+        a.price - b.price || reviewScore(b.cafe) - reviewScore(a.cafe) ||
         (a.distance ?? Infinity) - (b.distance ?? Infinity) ||
         a.priceId.localeCompare(b.priceId)
     )

@@ -25,14 +25,17 @@ router.get('/', async (_req, res) => {
   // 닫은 알림은 목록에서 빼고 최근 50개만 보여 줍니다.
   const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT CAST(notification_id AS CHAR) AS id, type, title, body,
-       CASE WHEN type='ORDER_READY' THEN SUBSTRING(dedupe_key,13) ELSE CAST(target_id AS CHAR) END AS target_id,
+       CASE WHEN type='ORDER_READY' THEN SUBSTRING(dedupe_key, CHAR_LENGTH('ORDER_READY:') + 1) ELSE CAST(target_id AS CHAR) END AS target_id,
        UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(read_at) AS read_at, muted_type_at IS NOT NULL AS muted
      FROM notifications WHERE user_id = ? AND dismissed_at IS NULL ORDER BY notification_id DESC LIMIT 50`,
     [userId],
   );
   const items = rows.map(row => ({
     id: String(row.id), type: String(row.type), title: String(row.title), body: row.body ?? null,
-    targetId: row.target_id ?? null, createdAt: iso(row.created_at), readAt: iso(row.read_at), muted: Boolean(Number(row.muted)),
+    targetId: row.target_id ?? null,
+    // 주문 알림은 주문 UUID를 orderId로도 내려 줍니다(앱이 OrderComplete로 이동할 때 사용).
+    ...(String(row.type) === 'ORDER_READY' ? { orderId: row.target_id ?? null } : {}),
+    createdAt: iso(row.created_at), readAt: iso(row.read_at), muted: Boolean(Number(row.muted)),
   }));
   const [[count]] = await pool.execute<RowDataPacket[]>('SELECT COUNT(*) total FROM notifications WHERE user_id=? AND dismissed_at IS NULL AND read_at IS NULL', [userId]);
   res.set('Cache-Control', 'no-store').json(ok({ items, unreadCount: Number(count.total) }));

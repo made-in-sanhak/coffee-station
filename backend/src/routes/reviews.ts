@@ -74,18 +74,22 @@ router.post('/',async(req,res)=>{
  const user=(await actor(req,true))!;const body=object(req.body);
  const cafeId=id(body.cafeId,'매장 ID'),rating=integer(body.rating,'별점',1,5),content=text(body.text,'리뷰',2000),cat=category(body.category),images=photos(body.images);
  const review=randomUUID();
- const receiptId=receiptIdOf(body.receiptId);
+ // 영수증을 함께 보내면 인증 리뷰로 저장합니다. 앱이 영수증 선택을 붙이기 전까지는 영수증 없는 리뷰도
+ // 미인증(verified=false)으로 받습니다. 인증 여부는 언제나 서버가 판단합니다.
+ const receiptId=body.receiptId==null?null:receiptIdOf(body.receiptId);
  await transaction(async connection=>{
    const [cafes]=await connection.execute<RowDataPacket[]>('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE',[cafeId]);
    if(!cafes.length)throw new AppError(404,'매장을 찾을 수 없습니다.');
+   if(receiptId){
    const [receipts]=await connection.execute<RowDataPacket[]>(`SELECT r.receipt_id FROM receipts r
      JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
      WHERE r.receipt_id=? AND r.user_id=? AND r.status='CONFIRMED' AND rc.cafe_id=? FOR UPDATE`,[receiptId,user.id,cafeId]);
    if(!receipts.length)throw new AppError(403,'이 매장에서 인증한 본인 영수증이 필요합니다.');
    const [used]=await connection.execute<RowDataPacket[]>('SELECT review_id FROM review_receipts WHERE receipt_id=?',[receiptId]);
    if(used.length)throw new AppError(409,'이미 리뷰를 작성한 영수증입니다.');
+   }
    await connection.execute('INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content,category) VALUES(?,?,?,?,?,?,?)',[review,cafeId,user.id,user.nickname,rating,content,cat]);
-   await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
+   if(receiptId)await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
    for(let i=0;i<images.length;i++)await connection.execute('INSERT INTO community_review_images(id,review_id,position,mime_type,image_data) VALUES(?,?,?,?,?)',[randomUUID(),review,i,images[i].type,images[i].data]);
    await connection.execute(`UPDATE cafes SET review_count=(SELECT COUNT(*) FROM community_reviews WHERE cafe_id=?),rating_avg=(SELECT COALESCE(AVG(rating),0) FROM community_reviews WHERE cafe_id=?) WHERE cafe_id=?`,[cafeId,cafeId,cafeId]);
  });

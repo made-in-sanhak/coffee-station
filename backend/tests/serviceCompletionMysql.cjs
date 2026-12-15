@@ -59,9 +59,12 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal(stats.data.dailyVerifiedReceipts.reduce((n,r)=>n+r.count,0),3);
    assert.equal((await call('/owner/statistics?cafeId=101','GET',null,other)).status,403);
   });
-  await t.test('인증한 본인 매장 영수증만 리뷰에 쓰고 재사용·다른 매장·다른 계정은 막는다',async()=>{
+  await t.test('인증한 본인 매장 영수증만 인증 리뷰가 되고 재사용·다른 매장·다른 계정은 막는다',async()=>{
    const input={cafeId:'101',receiptId:receiptIds[0],rating:5,text:'커피가 고소하고 매장이 쾌적해요',category:'리뷰'};
-   assert.equal((await call('/reviews','POST',{...input,receiptId:undefined})).status,400);
+   // 앱이 영수증 선택을 붙이기 전까지 영수증 없는 리뷰는 미인증으로 저장한다(다른 매장에 써서 인증 집계와 분리).
+   const plain=await call('/reviews','POST',{...input,cafeId:'102',receiptId:undefined});
+   assert.equal(plain.status,201,JSON.stringify(plain));assert.equal(plain.data.verified,false);
+   assert.equal((await call('/reviews','POST',{...input,receiptId:'not-a-receipt'})).status,400);
    assert.equal((await call('/reviews','POST',input,other)).status,403);
    assert.equal((await call('/reviews','POST',{...input,cafeId:'102'})).status,403);
    const reviews=await Promise.all([call('/reviews','POST',input),call('/reviews','POST',input)]);
@@ -103,7 +106,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
    assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
    const list=await call('/notifications');const ready=list.data.items.filter(r=>r.type==='ORDER_READY');
-   assert.equal(ready.length,1);assert.equal(ready[0].targetId,orderId);
+   assert.equal(ready.length,1);assert.equal(ready[0].targetId,orderId);assert.equal(ready[0].orderId,orderId);
    assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,409);
   });
   await t.test('설정에 따라 새 알림을 끄고 목록 50개 밖 미확인 알림까지 집계한다',async()=>{

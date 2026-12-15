@@ -170,13 +170,16 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal(edited.data.text,update.text);
    assert.equal(edited.data.verified,true);
    const [[cafe]] = await pool.query('SELECT rating_avg,review_count FROM cafes WHERE cafe_id=101');
-   assert.equal(Number(cafe.rating_avg),2);
-   assert.equal(cafe.review_count,1);
-   const plain = (await call('/reviews?cafeId=102')).data[0];
-   const plainPath = '/reviews/'+plain.id;
-   assert.equal((await call(plainPath,'DELETE',null)).status,200);
-   assert.equal((await call(plainPath)).status,404);
-   assert.deepEqual((await call('/reviews?cafeId=102')).data,[]);
+   assert.equal(Number(cafe.rating_avg),3.5);
+   assert.equal(cafe.review_count,2);
+   assert.equal((await call(path,'DELETE',null)).status,200);
+   assert.equal((await call(path)).status,404);
+   const remaining = (await call('/reviews?cafeId=101')).data;
+   assert.equal(remaining.length,1);
+   assert.equal(remaining[0].rating,5);
+   const [[afterDelete]] = await pool.query('SELECT rating_avg,review_count FROM cafes WHERE cafe_id=101');
+   assert.equal(Number(afterDelete.rating_avg),5);
+   assert.equal(afterDelete.review_count,1);
   });
   let couponId,dealId,orderId;
   await t.test('동일 쿠폰을 다른 주문이 경쟁하면 하나만 예약하고 동일 요청은 원 주문을 복구한다',async()=>{

@@ -372,9 +372,9 @@ async function deploy(conn, opts, log = console.log, sqlDirectory = SQL) {
   }
 }
 
-async function main() {
-  const opts = options(process.argv.slice(2));
-  const { caFile, ...settings } = connectionSettings(process.env);
+async function main(args = process.argv.slice(2), values = process.env) {
+  const opts = options(args);
+  const { caFile, ...settings } = connectionSettings(values);
   const conn = await mysql.createConnection({
     ...settings,
     ssl: {
@@ -400,6 +400,7 @@ if (require.main === module)
     process.exitCode = 1;
   });
 module.exports = {
+  main,
   deploy,
   options,
   connectionSettings,

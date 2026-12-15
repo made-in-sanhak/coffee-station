@@ -17,7 +17,8 @@
     "typecheck": "tsc --noEmit",
     "db:community": "npm run build && node scripts/apply-community.cjs",
     "dev:watch": "tsx watch src/server.ts",
-    "db:production": "node scripts/production-db.cjs"
+    "db:production": "node scripts/production-db.cjs",
+    "db:production:secrets": "node scripts/production-db-with-secrets.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",

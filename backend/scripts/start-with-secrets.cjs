@@ -53,8 +53,24 @@ async function fetchSecretString(secretId, { client, timeoutMs = TIMEOUT_MS }) {
   }
 }
 
-// 허용 목록의 키만 env에 넣습니다. 시크릿 값이 기존 값(.env)을 덮어씁니다.
-function applySecret(secretString, env, log = console) {
+// 서버가 시작하려면 시크릿에 꼭 있어야 하는 키. DB·로그인 키는 항상, 나머지는 켜져 있는 기능의 키만 요구합니다.
+// 기능을 켜는 조건은 각 모듈(config/env.ts, commerce/gateway.ts, menuBoard/ocr.ts, routes/receipts.ts)과 같습니다.
+function requiredServerKeys(env) {
+  const text = (key) => env[key]?.trim() ?? '';
+  const required = ['DB_PASSWORD', 'JWT_SECRET', 'KAKAO_REST_API_KEY'];
+  if (['claude', 'gemini'].includes(text('EXTRACTION_MODE'))) required.push('ANTHROPIC_API_KEY');
+  if (text('PAYMENT_MODE').toLowerCase() !== 'mock' && text('KAKAOPAY_CID') && text('KAKAOPAY_CALLBACK_BASE_URL'))
+    required.push('KAKAOPAY_SECRET_KEY');
+  if (text('PRODUCTION_DEMO_OCR_ENABLED') === 'true') {
+    if (text('CLOVA_OCR_URL')) required.push('CLOVA_OCR_SECRET');
+    if (text('RECEIPT_OCR_ENABLED') === 'true' && text('CLOVA_RECEIPT_OCR_URL')) required.push('CLOVA_RECEIPT_OCR_SECRET');
+  }
+  return required;
+}
+
+// keys에 있는 키만 env에 넣습니다. 시크릿 값이 기존 값(.env)을 덮어씁니다.
+// 시크릿에 없는 키는 기존 값을 남기지 않고 빈 값으로 바꿉니다. 지우기만 하면 dotenv가 .env 파일에서 다시 채울 수 있습니다.
+function applySecret(secretString, env, log = console, { keys = ALLOWED_KEYS, required = [] } = {}) {
   let parsed;
   try {
     parsed = JSON.parse(secretString);
@@ -64,29 +80,35 @@ function applySecret(secretString, env, log = console) {
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
     throw new SecretsError('시크릿은 키/값 JSON 객체여야 합니다.');
+  const has = (key) => Object.prototype.hasOwnProperty.call(parsed, key);
   const ignored = Object.keys(parsed).filter((key) => !ALLOWED_KEYS.includes(key));
-  const applied = [];
-  for (const key of ALLOWED_KEYS) {
-    if (!Object.prototype.hasOwnProperty.call(parsed, key)) continue;
-    const value = parsed[key];
-    if (typeof value !== 'string' || value === '')
+  const applied = keys.filter(has);
+  for (const key of applied) {
+    if (typeof parsed[key] !== 'string' || !parsed[key].trim())
       throw new SecretsError(`${key} 값은 비어 있지 않은 문자열이어야 합니다.`);
-    applied.push(key);
   }
+  const missing = required.filter((key) => !has(key));
+  if (missing.length) throw new SecretsError(`시크릿에 필요한 키가 없습니다: ${missing.join(', ')}`);
   // 모두 확인한 뒤에 한 번에 적용합니다(일부만 바뀐 채 실패하지 않게).
-  for (const key of applied) env[key] = parsed[key];
+  const cleared = keys.filter((key) => !has(key) && env[key]);
+  for (const key of keys) env[key] = has(key) ? parsed[key] : '';
   if (ignored.length) log.warn(`[secrets] 허용 목록에 없는 키를 무시했습니다: ${ignored.join(', ')}`);
+  if (cleared.length) log.warn(`[secrets] 시크릿에 없어 기존 환경변수 값을 쓰지 않습니다: ${cleared.join(', ')}`);
   log.log(`[secrets] Secrets Manager에서 ${applied.length}개 키 적용: ${applied.join(', ') || '(없음)'}`);
-  return { applied, ignored };
+  return { applied, ignored, cleared };
 }
 
 // COFFEE_SECRETS_ID가 없으면 아무것도 하지 않고 null을 돌려줍니다.
-async function loadSecrets({ env = process.env, clientFactory = createClient, log = console, timeoutMs } = {}) {
+// keys·required를 주지 않으면 서버 기준입니다. DB 관리 명령은 DB_PASSWORD만 지정합니다.
+async function loadSecrets({
+  env = process.env, clientFactory = createClient, log = console, timeoutMs,
+  keys = ALLOWED_KEYS, required = requiredServerKeys(env),
+} = {}) {
   const secretId = env.COFFEE_SECRETS_ID?.trim();
   if (!secretId) return null;
   const client = clientFactory(env.AWS_REGION?.trim() || DEFAULT_REGION);
   try {
-    return applySecret(await fetchSecretString(secretId, { client, timeoutMs }), env, log);
+    return applySecret(await fetchSecretString(secretId, { client, timeoutMs }), env, log, { keys, required });
   } finally {
     client.destroy?.();
   }
@@ -112,6 +134,6 @@ async function main({ env = process.env, clientFactory, log = console, start = s
   return start();
 }
 
-module.exports = { ALLOWED_KEYS, applySecret, fetchSecretString, loadSecrets, main };
+module.exports = { ALLOWED_KEYS, SecretsError, requiredServerKeys, applySecret, fetchSecretString, loadSecrets, main };
 
 if (require.main === module) main();

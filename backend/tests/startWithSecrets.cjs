@@ -1,7 +1,7 @@
 process.env.NODE_ENV = 'test';
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { ALLOWED_KEYS, applySecret, loadSecrets, main } = require('../scripts/start-with-secrets.cjs');
+const { ALLOWED_KEYS, applySecret, loadSecrets, main, requiredServerKeys } = require('../scripts/start-with-secrets.cjs');
 
 // 실제 비밀값이 아닌 테스트용 표식입니다. 로그에 이 표식이 한 번이라도 나오면 값이 샌 것입니다.
 const MARK = 'zz-test-value-';
@@ -10,6 +10,8 @@ const capture = () => {
   const push = (...args) => lines.push(args.join(' '));
   return { lines, log: { log: push, warn: push, error: push }, text: () => lines.join('\n') };
 };
+// 서버가 항상 요구하는 키만 담은 시크릿
+const BASE = { DB_PASSWORD: MARK + 'db', JWT_SECRET: MARK + 'jwt', KAKAO_REST_API_KEY: MARK + 'kakao' };
 const fakeClient = (respond) => {
   const calls = [];
   return {
@@ -62,12 +64,12 @@ test('허용 목록의 키만 적용하고 .env 값을 덮어쓰며, 목록 밖 
 });
 
 test('AWS_REGION이 있으면 그 리전을 쓴다', async () => {
-  const aws = fakeClient(() => ({ SecretString: JSON.stringify({ JWT_SECRET: MARK + 'jwt' }) }));
+  const aws = fakeClient(() => ({ SecretString: JSON.stringify(BASE) }));
   const out = capture();
   const env = { COFFEE_SECRETS_ID: 'coffee/prod/backend', AWS_REGION: 'us-east-1' };
   await loadSecrets({ env, clientFactory: aws.factory, log: out.log });
   assert.equal(aws.calls[0].region, 'us-east-1');
-  assert.match(out.text(), /1개 키 적용: JWT_SECRET/);
+  assert.match(out.text(), /3개 키 적용: DB_PASSWORD, JWT_SECRET, KAKAO_REST_API_KEY/);
 });
 
 test('조회 실패, 시간 초과, 잘못된 형식이면 서버를 시작하지 않고 1로 끝내며 값은 로그에 남기지 않는다', async () => {
@@ -77,12 +79,19 @@ test('조회 실패, 시간 초과, 잘못된 형식이면 서버를 시작하�
     ['JSON 배열', () => ({ SecretString: JSON.stringify([MARK + 'array']) }), /키\/값 JSON 객체/],
     ['문자열이 아닌 값', () => ({ SecretString: JSON.stringify({ DB_PASSWORD: 1234, JWT_SECRET: MARK + 'jwt' }) }), /DB_PASSWORD 값은/],
     ['빈 값', () => ({ SecretString: JSON.stringify({ JWT_SECRET: '' }) }), /JWT_SECRET 값은/],
+    ['공백 값', () => ({ SecretString: JSON.stringify({ ...BASE, DB_PASSWORD: '  ' }) }), /DB_PASSWORD 값은/],
+    ['빈 객체', () => ({ SecretString: '{}' }), /필요한 키가 없습니다: DB_PASSWORD, JWT_SECRET, KAKAO_REST_API_KEY/],
+    ...Object.keys(BASE).map((key) => [`${key} 누락`, () => {
+      const { [key]: _omitted, ...rest } = BASE;
+      return { SecretString: JSON.stringify(rest) };
+    }, new RegExp(`필요한 키가 없습니다: ${key}`)]),
     ['바이너리 시크릿', () => ({ SecretBinary: new Uint8Array([1]) }), /문자열\(JSON\) 시크릿이 아닙니다/],
   ];
   for (const [name, respond, message] of cases) {
     const aws = fakeClient(respond);
     const out = capture();
-    const env = { COFFEE_SECRETS_ID: 'coffee/prod/backend', JWT_SECRET: 'from-dotenv' };
+    // .env에 예전 비밀값이 모두 남아 있어도 그 값으로 시작하면 안 된다.
+    const env = { COFFEE_SECRETS_ID: 'coffee/prod/backend', ...Object.fromEntries(ALLOWED_KEYS.map((key) => [key, 'from-dotenv'])) };
     let started = 0, exited = null;
     await main({ env, clientFactory: aws.factory, log: out.log, start: () => { started++; }, exit: (code) => { exited = code; } });
     assert.equal(exited, 1, name);
@@ -91,7 +100,7 @@ test('조회 실패, 시간 초과, 잘못된 형식이면 서버를 시작하�
     assert.match(out.text(), /서버를 시작하지 않습니다/, name);
     assert.doesNotMatch(out.text(), new RegExp(MARK), name);
     // 실패하면 일부 키만 바뀐 채로 남지 않는다
-    assert.equal(env.JWT_SECRET, 'from-dotenv', name);
+    for (const key of ALLOWED_KEYS) assert.equal(env[key], 'from-dotenv', name);
   }
 
   // 응답이 오지 않으면 시간 제한 뒤 요청을 끊고 실패한다.
@@ -106,6 +115,49 @@ test('조회 실패, 시간 초과, 잘못된 형식이면 서버를 시작하�
     /응답이 없습니다/,
   );
   assert.equal(aborted, true);
+});
+
+test('켜져 있는 기능의 키만 필수로 요구한다', () => {
+  const base = Object.keys(BASE);
+  const extra = (env) => requiredServerKeys(env).filter((key) => !base.includes(key));
+  const pay = { KAKAOPAY_CID: 'cid', KAKAOPAY_CALLBACK_BASE_URL: 'https://pay.test' };
+  const ocr = { CLOVA_OCR_URL: 'https://ocr.test', RECEIPT_OCR_ENABLED: 'true', CLOVA_RECEIPT_OCR_URL: 'https://receipt.test' };
+  assert.deepEqual(requiredServerKeys({}), base);
+  assert.deepEqual(extra({ EXTRACTION_MODE: 'mock', PAYMENT_MODE: 'mock', ...pay, ...ocr }), []);
+  assert.deepEqual(extra({ EXTRACTION_MODE: 'claude' }), ['ANTHROPIC_API_KEY']);
+  assert.deepEqual(extra({ EXTRACTION_MODE: 'gemini' }), ['ANTHROPIC_API_KEY']);
+  assert.deepEqual(extra(pay), ['KAKAOPAY_SECRET_KEY']);
+  assert.deepEqual(extra({ ...ocr, PRODUCTION_DEMO_OCR_ENABLED: 'true' }), ['CLOVA_OCR_SECRET', 'CLOVA_RECEIPT_OCR_SECRET']);
+  assert.deepEqual(extra({ ...ocr, PRODUCTION_DEMO_OCR_ENABLED: 'true', RECEIPT_OCR_ENABLED: 'false' }), ['CLOVA_OCR_SECRET']);
+});
+
+test('켜진 기능의 키가 시크릿에 없으면 기존 env에 값이 있어도 시작하지 않는다', async () => {
+  const aws = fakeClient(() => ({ SecretString: JSON.stringify(BASE) }));
+  const out = capture();
+  let started = 0, exited = null;
+  await main({
+    env: { COFFEE_SECRETS_ID: 'coffee/prod/backend', EXTRACTION_MODE: 'claude', ANTHROPIC_API_KEY: 'from-dotenv' },
+    clientFactory: aws.factory, log: out.log, start: () => { started++; }, exit: (code) => { exited = code; },
+  });
+  assert.equal(started, 0);
+  assert.equal(exited, 1);
+  assert.match(out.text(), /필요한 키가 없습니다: ANTHROPIC_API_KEY/);
+});
+
+test('쓰지 않는 기능의 키는 없어도 시작하되 기존 env 값과 .env 파일 값으로 대체되지 않는다', async () => {
+  const aws = fakeClient(() => ({ SecretString: JSON.stringify(BASE) }));
+  const out = capture();
+  const env = { COFFEE_SECRETS_ID: 'coffee/prod/backend', CLOVA_OCR_SECRET: MARK + 'old' };
+  let started = 0;
+  await main({ env, clientFactory: aws.factory, log: out.log, start: () => { started++; }, exit: () => assert.fail('exit') });
+  assert.equal(started, 1);
+  assert.equal(env.CLOVA_OCR_SECRET, '');
+  assert.match(out.text(), /기존 환경변수 값을 쓰지 않습니다: CLOVA_OCR_SECRET\n/);
+  assert.doesNotMatch(out.text(), new RegExp(MARK));
+  // 설정 모듈이 나중에 읽는 .env도 빈 값으로 막아 둔 키를 다시 채우지 못한다.
+  require('dotenv').populate(env, { CLOVA_OCR_SECRET: 'from-file', KAKAO_CLIENT_SECRET: 'from-file' });
+  assert.equal(env.CLOVA_OCR_SECRET, '');
+  assert.equal(env.KAKAO_CLIENT_SECRET, '');
 });
 
 test('applySecret은 오류 메시지에도 시크릿 원문을 넣지 않는다', () => {

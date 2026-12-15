@@ -7,6 +7,7 @@ import { native } from '../src/app/native';
 import CommunityScreen from '../src/screens/community/CommunityScreen';
 import MeetupDetailScreen from '../src/screens/community/MeetupDetailScreen';
 import RecommendationResultScreen from '../src/screens/recommend/RecommendationResultScreen';
+import { koreanLocalDateTime } from '../src/screens/purchase/caffeineDraft';
 import { useSavedMeetup } from '../src/screens/community/useSavedMeetup';
 import { useSessionStore } from '../src/store/sessionStore';
 
@@ -252,6 +253,18 @@ test('예상 카페인을 기다리는 동안 작게 표시하고, 실패는 그
   const retry = tree.root.findAll(node => node.props.label === '다시 시도' && typeof node.props.onPress === 'function')[0];
   await act(async () => retry.props.onPress());
   expect(mockReloads[assessmentPath]).toHaveBeenCalledTimes(1);
+  await act(() => tree.unmount());
+
+  // 다시 조회가 실패하면 이전 값이 남아 있어도 오래된 카드를 보이지 않고 실패와 다시 시도를 보여 준다.
+  mockResources[assessmentPath] = {
+    date: koreanLocalDateTime().slice(0, 10),
+    knownCaffeineMg: 456, projectedCaffeineMg: 656, adultReferenceMg: 400, status: 'ABOVE_REFERENCE',
+    unknownCount: 0, recommendationConditions: { tastes: ['DECAF'] },
+  };
+  await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('예상 카페인을 불러오지 못했어요.');
+  expect(rendered(tree)).not.toMatch(/656mg|기준 400mg|디카페인으로 다시 찾기/);
+  expect(tree.root.findAll(node => node.props.label === '다시 시도' && typeof node.props.onPress === 'function').length).toBeGreaterThan(0);
   await act(() => tree.unmount());
 });
 

@@ -8,7 +8,7 @@ import {MysqlQuotaStore} from './mysqlQuota';
 import {createOwnedProposalSigner} from './ownedProposals';
 import {productConditions, type ProductConditions} from './productContract';
 import {createQuota} from './quota';
-import {extractFeatures, FEATURES} from './reviewFeatures';
+import {extractFeatures, FEATURE_DEFINITIONS, FEATURES} from './reviewFeatures';
 
 type Extraction = {conditions: ProductConditions; evidence: Record<string,string>; unresolved: string[]};
 export type Extractor = (message: string) => Promise<unknown>;
@@ -25,17 +25,59 @@ const proposals = createOwnedProposalSigner(
   },
 );
 
+// 모의 추출이 아직 다루지 못하는 조건입니다. 하나라도 있으면 확인 단계로 보내지 않습니다.
+const MOCK_UNSUPPORTED = [
+  '산미', '고소', '단맛', '달달', '달콤', '쓴맛', '대화', '수다', '테이크아웃', '포장', '배달',
+  '이동시간', '가까운', '근처', '거리', '분 거리', '아메리카노', '카푸치노', '바닐라', '모카', '에스프레소', '콜드브루',
+  '아이스', '따뜻', '뜨거운', '차가운', '사이즈', '그란데', '벤티', '빼고', '말고', '제외', '없이', '전망', '디저트',
+];
+const MOCK_BUDGET = /(?:(\d[\d,]*)\s*(천|만)?|(천|만))\s*원?\s*(이하|미만|까지|안쪽|이내)/;
+
+/** 여러 표현이 모두 들어가는 원문 구간 하나를 돌려줍니다. */
+const spanOf = (message: string, terms: string[]) => {
+  const found = terms.map(term => ({start: message.indexOf(term), term})).filter(x => x.start >= 0);
+  if (!found.length) return null;
+  const start = Math.min(...found.map(x => x.start));
+  const end = Math.max(...found.map(x => x.start + x.term.length));
+  return message.slice(start, end);
+};
+
 export const mockProductExtractor: Extractor = async message => {
-  if (message === '5천 원 이하 디카페인 메뉴를 찾아줘') return {
-    conditions:{maxPrice:5000,purpose:null,tastes:['DECAF']},
-    evidence:{maxPrice:'5천 원 이하',tastes:'디카페인'},unresolved:[]};
-  // Claude 키 없이도 매장 특징 요청(콘센트·조용한 등)은 특징 사전으로 확인할 수 있게 합니다.
+  // Claude 키 없이도 예산·취향·드라이브스루·매장 특징을 함께 뽑고, 모르는 표현은 되묻습니다.
+  const conditions: ProductConditions = {maxPrice:null,purpose:null,tastes:[]};
+  const evidence: Record<string,string> = {};
+  const unresolved: string[] = [];
+  const budget = MOCK_BUDGET.exec(message);
+  if (budget) {
+    const unit = budget[2] ?? budget[3];
+    const amount = Number((budget[1] ?? '1').replace(/,/g,'')) * (unit === '만' ? 10_000 : unit === '천' ? 1_000 : 1);
+    if (Number.isSafeInteger(amount)) {
+      conditions.maxPrice = budget[4] === '미만' ? Math.max(0, amount - 1) : amount;
+      evidence.maxPrice = budget[0].trim();
+    } else unresolved.push(`'${budget[0].trim()}' 예산을 확인하지 못했어요.`);
+  } else if (/\d\s*(천|만)?\s*원|가격|저렴|싸고|싼 |이하|미만|이내/.test(message)) unresolved.push('예산 표현을 확인하지 못했어요. 예) 5천 원 이하');
+  const tasteTerms: string[] = [];
+  if (message.includes('디카페인')) { conditions.tastes.push('DECAF'); tasteTerms.push('디카페인'); }
+  const milk = ['우유','라떼'].filter(term => message.includes(term));
+  if (milk.length) { conditions.tastes.push('MILK'); tasteTerms.push(...milk); }
+  const tastes = spanOf(message, tasteTerms);
+  if (tastes) evidence.tastes = tastes;
+  if (/드라이브\s*스루/.test(message)) {
+    conditions.purpose = 'DRIVE_THRU';
+    evidence.purpose = /드라이브\s*스루/.exec(message)![0];
+  }
   const found = extractFeatures(message);
-  if (found.features.length && found.evidence) return {
-    conditions:{maxPrice:null,purpose:null,tastes:[],features:found.features},
-    evidence:{features:found.evidence},unresolved:[]};
-  return {conditions:{maxPrice:null,purpose:null,tastes:[]},evidence:{},
-    unresolved:['모의 자연어는 예시 문장만 지원합니다. 조건 칩으로 검색해 주세요.']};
+  if (found.features.length && found.evidence) {
+    conditions.features = found.features;
+    evidence.features = found.evidence;
+  }
+  const compact = message.replace(/\s+/g,'');
+  for (const term of MOCK_UNSUPPORTED)
+    if (compact.includes(term.replace(/\s+/g,''))) unresolved.push(`'${term}' 조건은 아직 지원하지 않아요.`);
+  const recognized = Object.keys(evidence).length > 0;
+  if (!recognized && !unresolved.length)
+    unresolved.push('모의 자연어는 예산·디카페인·우유·드라이브스루·매장 특징만 지원합니다. 조건 칩으로 검색해 주세요.');
+  return {conditions, evidence, unresolved};
 };
 
 const quote = nullable({type:'string'});
@@ -137,6 +179,16 @@ export async function prepareProductChat(userId: string, input: unknown, extract
         const quote = raw.evidence[k];
         return needed && (typeof quote !== 'string' || !quote.trim() || !message.includes(quote));
       })) throw new Error();
+    // 근거 구간이 각 특징을 실제로 원한다고 말하는지 다시 확인합니다. 근거가 없는 특징은 빼고 되묻습니다.
+    const unresolved = [...raw.unresolved];
+    if (conditions.features?.length) {
+      const supported = extractFeatures(raw.evidence.features).features;
+      const unsupported = conditions.features.filter(f => !supported.includes(f));
+      for (const f of unsupported)
+        unresolved.push(`'${FEATURE_DEFINITIONS[f].label}' 조건의 근거를 문장에서 확인하지 못했어요.`);
+      conditions.features = conditions.features.filter(f => supported.includes(f));
+      if (!conditions.features.length) delete conditions.features;
+    }
     const merged = productConditions({
       ...conditions,
       ...(selected.travelMinutes === undefined ? {} : {
@@ -150,7 +202,7 @@ export async function prepareProductChat(userId: string, input: unknown, extract
       tastes: [...new Set([...selected.tastes, ...conditions.tastes])],
       features: [...new Set([...(selected.features ?? []), ...(conditions.features ?? [])])],
     });
-    extraction = {conditions:merged,evidence:{...raw.evidence},unresolved:[...raw.unresolved]};
+    extraction = {conditions:merged,evidence:{...raw.evidence},unresolved};
   } catch (error) {
     if (error instanceof AppError && [429,503,504].includes(error.status)) throw error;
     throw new AppError(502,'자연어 조건을 검증할 수 없습니다.');

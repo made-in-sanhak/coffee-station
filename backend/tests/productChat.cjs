@@ -119,3 +119,41 @@ test('산미처럼 지원하지 않는 조건이 섞이면 특징이 있어도 �
   assert.equal(proposal.status,'NEEDS_CLARIFICATION');
   assert.throws(()=>confirmProductChat('1',proposal.proposalId),e=>e.status===409);
 });
+
+test('기본 모의 추출은 특징과 함께 쓴 예산·취향을 버리지 않는다',async()=>{
+  const proposal=await prepareProductChat('1','조용하고 5천 원 이하 디카페인 메뉴를 찾아줘');
+  assert.equal(proposal.status,'AWAITING_CONFIRMATION');
+  assert.deepEqual(proposal.evidence,{maxPrice:'5천 원 이하',tastes:'디카페인',features:'조용'});
+  assert.deepEqual(confirmProductChat('1',proposal.proposalId),{
+    maxPrice:5000,purpose:null,tastes:['DECAF'],features:['QUIET'],
+  });
+});
+
+test('기본 모의 추출도 처리하지 못한 표현이 섞이면 되묻는다',async()=>{
+  const proposal=await prepareProductChat('1','산미 적고 조용한 곳');
+  assert.equal(proposal.status,'NEEDS_CLARIFICATION');
+  assert.ok(proposal.unresolved.some(x=>x.includes('산미')));
+  assert.throws(()=>confirmProductChat('1',proposal.proposalId),e=>e.status===409);
+  for (const message of ['3천 원 이상 라떼','아이스 디카페인','우유 빼고 조용한 곳']) {
+    const p=await prepareProductChat('1',message);
+    assert.equal(p.status,'NEEDS_CLARIFICATION',message);
+  }
+});
+
+test('근거가 일부 특징만 뒷받침하면 나머지 특징은 빼고 되묻는다',async()=>{
+  const proposal=await prepareProductChat('1','조용한 카페 추천해줘',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['QUIET','PARKING']},
+    evidence:{features:'조용한'},unresolved:[],
+  }));
+  assert.equal(proposal.status,'NEEDS_CLARIFICATION');
+  assert.deepEqual(proposal.conditions.features,['QUIET']);
+  assert.ok(proposal.unresolved.some(x=>x.includes('주차')));
+  assert.throws(()=>confirmProductChat('1',proposal.proposalId),e=>e.status===409);
+  // 근거 문장이 특징을 원하지 않는다고 말하면 그 특징도 뺀다.
+  const negated=await prepareProductChat('1','콘센트 없어도 되는 조용한 곳',async()=>({
+    conditions:{maxPrice:null,purpose:null,tastes:[],features:['OUTLET','QUIET']},
+    evidence:{features:'콘센트 없어도 되는 조용'},unresolved:[],
+  }));
+  assert.equal(negated.status,'NEEDS_CLARIFICATION');
+  assert.deepEqual(negated.conditions.features,['QUIET']);
+});

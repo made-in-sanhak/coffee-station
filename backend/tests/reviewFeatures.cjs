@@ -53,3 +53,17 @@ test('사용자 요청에서 원하는 특징과 그 표현을 모두 덮는 원
   assert.deepEqual(extractFeatures('산미 적은 커피'), { features: [], evidence: null });
   assert.deepEqual(extractFeatures('5천 원 이하 디카페인 메뉴를 찾아줘'), { features: [], evidence: null });
 });
+
+test('특징을 언급만 해도 긍정이 되지 않고, 금지·고장은 부정으로 판정한다', () => {
+  assert.deepEqual(judge('주차 금지입니다.'), { PARKING: -1 });
+  assert.deepEqual(judge('콘센트가 고장 났어요.'), { OUTLET: -1 });
+  assert.deepEqual(judge('노트북 사용을 금지하는 매장이에요.'), { WORK: -1 });
+  // '조용해서'가 꾸미는 것은 매장이고, 뒤의 '없어요'는 사람을 말한다.
+  assert.deepEqual(judge('조용해서 사람도 없어요.'), { QUIET: 1 });
+});
+
+test('긍정인지 부정인지 알 수 없는 언급은 집계하지 않는다', () => {
+  for (const text of ['주차장 옆이에요.', '콘센트 위치를 물어봤어요.', '주차는 건물 뒤편이에요', '노트북 든 손님이 들어왔어요'])
+    assert.deepEqual(judge(text), {}, text);
+  assert.deepEqual(judgeReview('주차장 옆이에요.').sentences, {});
+});

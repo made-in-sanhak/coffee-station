@@ -45,7 +45,8 @@ function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
   const stale = !!resource.data && resource.data.date !== today;
   const { reload } = resource;
   useEffect(() => { if (stale) reload(); }, [stale, reload]);
-  const assessment = stale ? null : resource.data ?? null;
+  // 다시 조회가 실패하면 React Query가 이전 값을 함께 돌려주므로, 오래된 값 대신 실패와 다시 시도를 보여 줍니다.
+  const assessment = stale || resource.error ? null : resource.data ?? null;
   const total = assessment?.projectedCaffeineMg;
   const reference = assessment?.adultReferenceMg;
   const above = assessment?.status === 'ABOVE_REFERENCE';
@@ -75,7 +76,7 @@ function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
             {assessment.unknownCount > 0 ? ' · 함량 미확인 ' + assessment.unknownCount + '건 제외' : ''}
           </Text>
         </View>
-      ) : resource.error && !assessment ? (
+      ) : resource.error ? (
         // 실패는 이 카드에만 알리고 추천 결과는 그대로 둔다.
         <View style={styles.caffeineFailed}>
           <Text style={styles.caffeineFailedText}>예상 카페인을 불러오지 못했어요. {resource.error}</Text>

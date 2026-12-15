@@ -27,6 +27,8 @@ test(
         "migrations/008_owner_management.sql",
         "migrations/007_caffeine_intakes.sql",
         "migrations/011_commerce.sql",
+        // 픽업 준비 완료 알림이 notifications(013)에 저장된다.
+        "migrations/013_caffeine_coach.sql",
       ]) {
         const sql = require("node:fs").readFileSync(
           require("node:path").join(__dirname, "../sql", file),
@@ -548,6 +550,15 @@ test(
               .status,
             409
           );
+          // ready 전이가 같은 트랜잭션에서 손님에게 알림을 정확히 하나 남겼다.
+          const [notes] = await pool.query(
+            "SELECT user_id,type,target_id FROM notifications WHERE dedupe_key=?",
+            ["ORDER_READY:" + o.id]
+          );
+          assert.equal(notes.length, 1);
+          assert.equal(Number(notes[0].user_id), Number(buyer.id));
+          assert.equal(notes[0].type, "ORDER_READY");
+          assert.equal(notes[0].target_id, null);
           const dashboard = await request("/api/owner/dashboard?cafeId=101");
           assert.equal(dashboard.status, 200, JSON.stringify(dashboard));
           assert.ok(dashboard.data.todaySales >= 2500);

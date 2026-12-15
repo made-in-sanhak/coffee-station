@@ -47,10 +47,10 @@ async function reserveAi(userId: number): Promise<(() => Promise<void>) | null> 
 
 // 질문과 답변을 한 문장으로 함께 저장합니다. 따로 저장하면 답변 저장이 실패했을 때 질문만 남아,
 // 앱이 같은 질문을 다시 보내면 대화 기록에 질문이 두 번 쌓입니다.
-async function saveExchange(userId: number, question: string, answer: string, context: unknown) {
+async function saveExchange(userId: number, question: string, answer: string, context: unknown, now: Date) {
   await pool.execute(
-    `INSERT INTO caffeine_coach_messages (user_id, role, content, context) VALUES (?, 'USER', ?, NULL), (?, 'COACH', ?, ?)`,
-    [userId, question, userId, answer, JSON.stringify(context)],
+    `INSERT INTO caffeine_coach_messages (user_id, role, content, context, created_at) VALUES (?, 'USER', ?, NULL, FROM_UNIXTIME(?)), (?, 'COACH', ?, ?, FROM_UNIXTIME(?))`,
+    [userId, question, Math.floor(now.getTime()/1000), userId, answer, JSON.stringify(context), Math.floor(now.getTime()/1000)],
   );
 }
 
@@ -120,11 +120,13 @@ export async function chat(userId: number, message: string, location?: Location,
       ...today(snapshot), priceIds: outcome.menus?.recommended.map(menu => menu.priceId) ?? [],
       state: nextState,
     };
-    await saveExchange(userId, message, reply, context);
+    const createdAt = new Date(Math.floor(Date.now()/1000)*1000);
+    await saveExchange(userId, message, reply, context, createdAt);
     return {
       intent: primary,
       intents: filled.intents,
       reply,
+      createdAt: createdAt.toISOString(),
       model,
       today: today(snapshot),
       menus: outcome.menus ?? { recommended: [] as MenuCard[], excluded: [] as Array<MenuCard & { reason: string }>, notice: null },

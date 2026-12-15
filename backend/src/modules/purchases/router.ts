@@ -176,9 +176,12 @@ router.post("/batch", async (req, res) => {
     // 같은 요청 키로 다시 보내면(응답 유실 후 재시도) 인증·발급 없이 저장된 기록만 돌려줍니다.
     if (!existing.length && receiptId)
       await confirmReceipt(conn, userId, receiptId, idempotencyKey);
+    const [matchedCafes] = receiptId ? await conn.query<RowDataPacket[]>(
+      `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
+       JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]) : [[]];
     if (!existing.length)
       for (const r of records) {
-        if (r.cafeId) {
+        if (!receiptId && r.cafeId) {
           const [cafes] = await conn.query<RowDataPacket[]>(
             "SELECT cafe_id FROM cafes WHERE cafe_id=?",
             [r.cafeId]
@@ -192,8 +195,8 @@ router.post("/batch", async (req, res) => {
             randomUUID(),
             userId,
             idempotencyKey,
-            r.cafeId,
-            r.cafeName,
+            receiptId ? matchedCafes[0]?.cafeId ?? null : r.cafeId,
+            receiptId ? matchedCafes[0]?.cafeName ?? r.cafeName : r.cafeName,
             r.menuName,
             r.quantity,
             r.unitPrice,

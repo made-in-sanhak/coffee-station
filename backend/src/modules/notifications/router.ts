@@ -24,7 +24,8 @@ router.get('/', async (_req, res) => {
   const userId = authOf(res).userId;
   // 닫은 알림은 목록에서 빼고 최근 50개만 보여 줍니다.
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT CAST(notification_id AS CHAR) AS id, type, title, body, CAST(target_id AS CHAR) AS target_id,
+    `SELECT CAST(notification_id AS CHAR) AS id, type, title, body,
+       CASE WHEN type='ORDER_READY' THEN SUBSTRING(dedupe_key,13) ELSE CAST(target_id AS CHAR) END AS target_id,
        UNIX_TIMESTAMP(created_at) AS created_at, UNIX_TIMESTAMP(read_at) AS read_at, muted_type_at IS NOT NULL AS muted
      FROM notifications WHERE user_id = ? AND dismissed_at IS NULL ORDER BY notification_id DESC LIMIT 50`,
     [userId],
@@ -33,7 +34,23 @@ router.get('/', async (_req, res) => {
     id: String(row.id), type: String(row.type), title: String(row.title), body: row.body ?? null,
     targetId: row.target_id ?? null, createdAt: iso(row.created_at), readAt: iso(row.read_at), muted: Boolean(Number(row.muted)),
   }));
-  res.json(ok({ items, unreadCount: items.filter(item => !item.readAt).length }));
+  const [[count]] = await pool.execute<RowDataPacket[]>('SELECT COUNT(*) total FROM notifications WHERE user_id=? AND dismissed_at IS NULL AND read_at IS NULL', [userId]);
+  res.set('Cache-Control', 'no-store').json(ok({ items, unreadCount: Number(count.total) }));
+});
+
+router.get('/settings', async (_req, res) => {
+  const [rows] = await pool.execute<RowDataPacket[]>('SELECT order_alert,coupon_alert FROM notification_settings WHERE user_id=?', [authOf(res).userId]);
+  res.json(ok({ orderAlert: rows[0] ? !!Number(rows[0].order_alert) : true, couponAlert: rows[0] ? !!Number(rows[0].coupon_alert) : true }));
+});
+router.patch('/settings', async (req, res) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length ||
+    Object.keys(body).some(key => !['orderAlert','couponAlert'].includes(key) || typeof body[key] !== 'boolean'))
+    throw new AppError(400, '알림 설정 값을 확인해 주세요.');
+  await pool.execute(`INSERT INTO notification_settings(user_id,order_alert,coupon_alert) VALUES(?,?,?) AS incoming
+    ON DUPLICATE KEY UPDATE order_alert=IF(?,incoming.order_alert,notification_settings.order_alert),coupon_alert=IF(?,incoming.coupon_alert,notification_settings.coupon_alert)`,
+  [authOf(res).userId, body.orderAlert ?? true, body.couponAlert ?? true, 'orderAlert' in body, 'couponAlert' in body]);
+  res.json(ok(null));
 });
 
 function notificationId(value: string) {

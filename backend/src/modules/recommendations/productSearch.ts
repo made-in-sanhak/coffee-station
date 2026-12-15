@@ -85,7 +85,12 @@ export async function searchProducts(
   let rows: Row[];
   try {
     rows = await query(
-      `SELECT * FROM (SELECT CAST(f.cafe_id AS CHAR) AS cafe_id, f.name AS cafe_name,
+      `SELECT ranked.*,
+      (SELECT COUNT(*) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id WHERE rv.cafe_id=ranked.cafe_id) verified_review_count,
+      (SELECT AVG(rv.rating) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id WHERE rv.cafe_id=ranked.cafe_id) verified_review_rating,
+      (SELECT LEFT(rv.content,120) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id
+        WHERE rv.cafe_id=ranked.cafe_id AND rv.rating>=4 ORDER BY rv.created_at DESC,rv.id DESC LIMIT 1) review_text
+      FROM (SELECT CAST(f.cafe_id AS CHAR) AS cafe_id, f.name AS cafe_name,
       f.address, f.latitude, f.longitude, f.rating_avg, f.review_count,
       f.has_drive_thru, CAST(p.price_id AS CHAR) AS price_id,
       m.standard_name AS menu_name, m.category, p.size, p.option_name,
@@ -157,10 +162,15 @@ export async function searchProducts(
         priceId: row.price_id as string,
       });
   }
+  // 인증 리뷰가 적을 때 한 건의 별점이 순위를 지배하지 않도록 중립값 3점·5건으로 보정합니다.
+  const reviewScore = (r: Row) => {
+    const n = Number(r.verified_review_count ?? 0), avg = Number(r.verified_review_rating ?? 3);
+    return n > 0 && Number.isFinite(avg) ? (avg - 3) * n / (n + 5) : 0;
+  };
   const items = [...candidates.values()]
     .sort(
       (a, b) =>
-        a.price - b.price ||
+        reviewScore(b.cafe) - reviewScore(a.cafe) || a.price - b.price ||
         (a.distance ?? Infinity) - (b.distance ?? Infinity) ||
         a.priceId.localeCompare(b.priceId)
     )
@@ -180,7 +190,7 @@ export async function searchProducts(
           menu.source === "OWNER" ? "점주 확인" : null,
         ].filter(Boolean),
       },
-      score: 0,
+      score: reviewScore(cafe),
       matchedMenu: {
         id: menu.price_id as string,
         cafeId: cafe.cafe_id as string,
@@ -196,6 +206,8 @@ export async function searchProducts(
         caffeineMg: typeof menu.caffeine_mg === "number" && menu.caffeine_mg >= 0 ? menu.caffeine_mg : null,
       },
       reasons: [
+        ...(typeof cafe.review_text === 'string' && cafe.review_text.trim()
+          ? [`영수증 인증 방문자의 리뷰: “${cafe.review_text}”`] : []),
         `${menu.menu_name} ${menu.option_name} ${
           menu.size
         } ${price}원은 선택한 예산 조건에 맞는 ${

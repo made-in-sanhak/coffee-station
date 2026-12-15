@@ -1,4 +1,5 @@
 import { AppError } from '../../common/AppError';
+import { isReceiptNonMenu } from './lineItems';
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -70,6 +71,7 @@ export function parseReceipt(value: unknown) {
       const item = object(entry);
       const name = field(item.name);
       const menuName = name.length <= 100 ? name : '';
+      if (isReceiptNonMenu(menuName)) return [];
 
       const count = amount(item.count);
       const quantity = count !== null && count >= 1 && count <= 100 ? count : null;

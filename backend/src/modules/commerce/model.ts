@@ -4,6 +4,7 @@ import { pool } from "../../config/db";
 import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { id, integer, object, text } from "../community/validation";
+import { couponIdOf, couponDiscount, reserveCoupon, settleCoupon } from './coupons';
 export type Db = typeof pool | PoolConnection;
 export const nowSql = "(UTC_TIMESTAMP(3) + INTERVAL 9 HOUR)";
 export const fingerprint = (v: unknown) =>
@@ -111,7 +112,7 @@ export function saleable(r: RowDataPacket, quantity: number, now = Date.now()) {
     throw new AppError(409, "판매 기간이 아니거나 재고가 부족한 타임딜입니다.");
 }
 export const orderSelect =
-  "SELECT o.*,d.cafe_id,d.menu_name,c.name cafe_name,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=d.cafe_id LEFT JOIN commerce_payments p ON p.order_id=o.id";
+  "SELECT o.*,d.cafe_id,d.menu_name,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=d.cafe_id LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
 export async function orderRow(db: Db, orderId: string, lock = false) {
   const [r] = await db.query<RowDataPacket[]>(
     orderSelect + " WHERE o.id=?" + (lock ? " FOR UPDATE" : ""),
@@ -129,12 +130,13 @@ export function orderOutput(r: RowDataPacket) {
     menuName: r.menu_name,
     quantity: r.quantity,
     unitPrice: r.unit_price,
-    subtotal: r.total,
-    discount: 0,
+    subtotal: r.unit_price * r.quantity,
+    discount: Number(r.coupon_discount ?? 0),
     total: r.total,
     originalSubtotal: r.original_price * r.quantity,
     dealDiscount: (r.original_price - r.unit_price) * r.quantity,
-    couponDiscount: 0,
+    couponDiscount: Number(r.coupon_discount ?? 0),
+    ...(r.coupon_id == null ? {} : { couponId: String(r.coupon_id) }),
     status: r.status,
     pickupCode: r.pickup_code,
     pickupMinutes: r.pickup_minutes,
@@ -171,6 +173,8 @@ export async function terminal(
       "UPDATE commerce_deals SET stock=stock+?,revision=revision+1 WHERE id=?",
       [r.quantity, r.deal_id]
     );
+  // 생성과 같은 매장 재고 → 쿠폰 잠금 순서를 유지합니다.
+  await settleCoupon(conn, r.id, String(r.cafe_id), false);
   await conn.query(
     "UPDATE commerce_orders SET status=?,stock_reserved=FALSE,updated_at=? WHERE id=?",
     [status, new Date(), r.id]
@@ -182,6 +186,7 @@ export async function paid(conn: PoolConnection, r: RowDataPacket) {
   if (r.status !== "PENDING_PAYMENT")
     throw new AppError(409, "종료된 주문의 결제 결과를 확인해야 합니다.");
   const now = new Date();
+  await settleCoupon(conn, r.id, String(r.cafe_id), true);
   await conn.query(
     "UPDATE commerce_orders SET status='PAID',paid_at=?,accept_deadline=?,updated_at=? WHERE id=?",
     [now, new Date(now.getTime() + 180000), now, r.id]
@@ -192,12 +197,11 @@ export function orderInput(value: unknown) {
   const v = object(value);
   if (v.termsAccepted !== true || v.privacyAccepted !== true)
     throw new AppError(400, "주문 확인과 개인정보 제공 동의가 필요합니다.");
-  if (v.couponId != null)
-    throw new AppError(400, "현재 쿠폰 적용을 지원하지 않습니다.");
   const pickup = integer(v.pickupMinutes ?? 10, "픽업 시간", 10, 30);
   if (![10, 20, 30].includes(pickup))
     throw new AppError(400, "픽업 시간을 확인해 주세요.");
   return {
+    couponId: couponIdOf(v.couponId),
     dealId: uuid(v.dealId),
     quantity: integer(v.quantity, "수량", 1, 20),
     expectedTotal: integer(v.expectedTotal, "확인한 결제 금액", 1, 20000000),
@@ -212,7 +216,8 @@ export async function createOrder(userId: number, value: unknown) {
     input = orderInput(v),
     key = requestKey(v.idempotencyKey);
   // Price confirmation gates new reservations, not recovery of an existing key.
-  const { expectedTotal, ...identity } = input;
+  const { expectedTotal, couponId, ...oldIdentity } = input;
+  const identity = couponId ? { ...oldIdentity, couponId } : oldIdentity;
   const hash = fingerprint(identity);
   return transaction(async (conn) => {
     // Serialize this account's request identities before reserving stock.
@@ -230,7 +235,9 @@ export async function createOrder(userId: number, value: unknown) {
     }
     const d = await dealRow(conn, input.dealId, true);
     saleable(d, input.quantity);
-    if (d.price * input.quantity !== expectedTotal)
+    const subtotal = d.price * input.quantity;
+    const discount = await couponDiscount(conn, input.couponId, userId, String(d.cafe_id), subtotal, true);
+    if (subtotal - discount !== expectedTotal)
       throw new AppError(
         409,
         "결제 금액이 변경됐습니다. 새 금액을 확인하고 다시 동의해 주세요."
@@ -242,7 +249,7 @@ export async function createOrder(userId: number, value: unknown) {
       [input.quantity, d.id]
     );
     await conn.query(
-      "INSERT INTO commerce_orders(id,user_id,deal_id,request_key,fingerprint,quantity,unit_price,original_price,total,status,pickup_code,pickup_minutes,request_note,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO commerce_orders(id,user_id,deal_id,request_key,fingerprint,quantity,unit_price,original_price,total,coupon_discount,status,pickup_code,pickup_minutes,request_note,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [
         orderId,
         userId,
@@ -252,7 +259,8 @@ export async function createOrder(userId: number, value: unknown) {
         input.quantity,
         d.price,
         d.original_price,
-        d.price * input.quantity,
+        subtotal - discount,
+        discount,
         "PENDING_PAYMENT",
         orderId.slice(0, 8).toUpperCase(),
         input.pickupMinutes,
@@ -262,6 +270,7 @@ export async function createOrder(userId: number, value: unknown) {
         now,
       ]
     );
+    await reserveCoupon(conn, input.couponId, orderId, discount);
     await conn.query(
       "INSERT INTO commerce_payments(order_id,state,updated_at) VALUES(?,'NONE',?)",
       [orderId, now]

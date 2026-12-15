@@ -1,0 +1,184 @@
+process.env.NODE_ENV='test';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {randomUUID,randomBytes}=require('node:crypto');
+const {once}=require('node:events');
+const port=process.env.SERVICE_COMPLETION_TEST_PORT;
+const password=process.env.SERVICE_COMPLETION_TEST_PASSWORD ?? 'completion-test-only';
+if(port) Object.assign(process.env,{DB_HOST:'127.0.0.1',DB_PORT:port,DB_USER:'root',DB_PASSWORD:password,
+ DB_NAME:'coffee_completion_test_'+process.pid,JWT_SECRET:randomBytes(32).toString('hex'),MVP_CATALOG_MODE:'mysql-seed',PAYMENT_MODE:'mock'});
+
+test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천, 쿠폰 경쟁·환불, 픽업 알림·설정', {skip:!port,timeout:60000},async t=>{
+ const mysql=require('mysql2/promise');
+ const db=process.env.DB_NAME;
+ assert.match(db,/^coffee_completion_test_\d+$/);
+ const admin=await mysql.createConnection({host:'127.0.0.1',port:Number(port),user:'root',password,multipleStatements:true});
+ const {pool}=require('../dist/config/db');
+ let server;
+ try {
+  await admin.query('CREATE DATABASE '+db+' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+  await admin.changeUser({database:db});
+  const {deploy}=require('../scripts/production-db.cjs');
+  const opts={apply:true,database:db,backup:'isolated-test',maintenance:true,seed:false};
+  await deploy(admin,opts,()=>{});
+  await deploy(admin,opts,()=>{});
+  assert.equal((await admin.query("SELECT COUNT(*) n FROM app_migrations WHERE id='015_service_completion'"))[0][0].n,1);
+  const {userStore}=require('../dist/modules/auth/userStore');
+  const {newRefreshToken,signAccessToken}=require('../dist/modules/auth/tokens');
+  async function login(name){
+   const user=await userStore.upsertKakaoUser({kakaoId:name,nickname:name,profileImageUrl:null});
+   const refresh=newRefreshToken(),sessionId=randomUUID();
+   await userStore.saveRefreshToken(user.id,refresh.hash,refresh.expiresAt,sessionId);
+   return {...user,token:signAccessToken({userId:user.id,role:user.role,sessionId})};
+  }
+  const owner=await login('owner'),buyer=await login('buyer'),other=await login('other');
+  await pool.query("INSERT INTO cafes(cafe_id,owner_id,name,address,latitude,longitude) VALUES(101,?,'Made_In_Sanhak','경기도 고양시 덕양구 중앙로 100',37.62,126.83),(102,?,'다른 매장','경기도 고양시 덕양구 중앙로 101',37.62,126.83)",[owner.id,other.id]);
+  await pool.query("INSERT INTO menus(menu_id,standard_name,category) VALUES(1,'아메리카노','COFFEE')");
+  await pool.query("INSERT INTO menu_prices(price_id,cafe_id,menu_id,size,option_name,price,source,owner_verified,verified_at) VALUES(1,101,1,'Regular','ICE',3000,'OWNER',1,CURRENT_DATE),(2,102,1,'Regular','ICE',3000,'OWNER',1,CURRENT_DATE)");
+  server=require('../dist/app').app.listen(0,'127.0.0.1');await once(server,'listening');
+  async function call(path,method='GET',body,user=buyer){
+   const r=await fetch('http://127.0.0.1:'+server.address().port+'/api'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+user.token},...(body?{body:JSON.stringify(body)}:{})});
+   return {status:r.status,...await r.json()};
+  }
+  const {registerReceiptScan}=require('../dist/modules/coupons/rewards');
+  const {matchReceiptMenus}=require('../dist/modules/receipts/menuMatching');
+  const receiptIds=[];
+  await t.test('주소로 매칭한 서버 영수증을 인증하고 점주 집계는 한 장당 한 번만 센다',async()=>{
+   for(let n=0;n<3;n++){
+    const raw={storeName:'Made_In_Sanhak',storeAddresses:['경기 고양시 덕양구 중앙로 100'],purchasedAt:new Date(Date.now()-60000*(n+1)).toISOString(),total:3000,items:[],scanned:true,verified:false};
+    const matched=await matchReceiptMenus(raw);assert.equal(matched.matchedCafeId,'101');
+    const receipt=await registerReceiptScan(buyer.id,{...raw,matchedCafeId:matched.matchedCafeId},randomUUID());
+    receiptIds.push(receipt.id);
+    const input={idempotencyKey:randomUUID(),items:[{cafeId:'102',cafeName:'사용자가 바꾼 매장',menuName:'아메리카노',quantity:1,unitPrice:3000,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]};
+    const saved=await call('/purchases/batch','POST',input);assert.equal(saved.status,200);
+    assert.equal(saved.data[0].cafeId,'101');
+    assert.equal((await call('/purchases/batch','POST',input)).status,200);
+   }
+   const stats=await call('/owner/statistics?cafeId=101','GET',null,owner);
+   assert.equal(stats.status,200,JSON.stringify(stats));assert.equal(stats.data.verifiedReceipts,3);
+   assert.equal(stats.data.dailyVerifiedReceipts.reduce((n,r)=>n+r.count,0),3);
+   assert.equal((await call('/owner/statistics?cafeId=101','GET',null,other)).status,403);
+  });
+  await t.test('인증한 본인 매장 영수증만 리뷰에 쓰고 재사용·다른 매장·다른 계정은 막는다',async()=>{
+   const input={cafeId:'101',receiptId:receiptIds[0],rating:5,text:'커피가 고소하고 매장이 쾌적해요',category:'리뷰'};
+   assert.equal((await call('/reviews','POST',{...input,receiptId:undefined})).status,400);
+   assert.equal((await call('/reviews','POST',input,other)).status,403);
+   assert.equal((await call('/reviews','POST',{...input,cafeId:'102'})).status,403);
+   const reviews=await Promise.all([call('/reviews','POST',input),call('/reviews','POST',input)]);
+   assert.deepEqual(reviews.map(r=>r.status).sort(),[201,409]);
+   assert.equal(reviews.find(r=>r.status===201).data.verified,true);
+   assert.equal((await call('/reviews/eligibility?cafeId=101')).data.receipts.length,2);
+   const result=await call('/recommendations/search','POST',{conditions:{maxPrice:3500}});
+   assert.equal(result.status,200,JSON.stringify(result));
+   assert.equal(result.data.items[0].cafe.id,'101');
+   assert.match(result.data.items[0].reasons.join(' '),/고소하고/);
+  });
+  let couponId,dealId,orderId;
+  await t.test('동일 쿠폰을 다른 주문이 경쟁하면 하나만 예약하고 동일 요청은 원 주문을 복구한다',async()=>{
+   const coupons=await call('/coupons');assert.equal(coupons.data.length,1);couponId=coupons.data[0].id;
+   assert.equal(coupons.data[0].benefit,'1,000원 할인');
+   const deal=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
+   assert.equal(deal.status,201,JSON.stringify(deal));dealId=deal.data.id;
+   const quote=await call('/orders/quote','POST',{dealId,quantity:1,couponId});assert.equal(quote.data.total,1500);
+   const input={dealId,quantity:1,couponId,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()};
+   const orders=await Promise.all([call('/orders','POST',input),call('/orders','POST',{...input,idempotencyKey:randomUUID()})]);
+   assert.deepEqual(orders.map(r=>r.status).sort(),[201,409]);orderId=orders.find(r=>r.status===201).data.id;
+   const winningKey=(await pool.query('SELECT request_key FROM commerce_orders WHERE id=?',[orderId]))[0][0].request_key;
+   const retry=await call('/orders','POST',{...input,idempotencyKey:winningKey});assert.equal(retry.data.id,orderId);assert.equal(retry.data.couponDiscount,1000);
+   assert.equal((await call('/deals')).data.length,0);
+   assert.equal((await call('/coupons/'+couponId+'/use','POST',{})).status,409);
+   assert.equal((await call('/coupons')).data[0].reserved,true);
+  });
+  await t.test('결제 확정·픽업 준비 알림·재요청 중복 방지·환불 후 쿠폰과 재고 복구',async()=>{
+   assert.equal((await call('/orders/'+orderId+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
+   assert.equal((await call('/coupons')).data[0].status,'USED');
+   assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,200);
+   assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,200);
+   assert.equal((await call('/coupons')).data[0].status,'ACTIVE');assert.equal((await call('/coupons')).data[0].reserved,false);
+   assert.equal((await call('/deals')).data.length,1);
+   const next=await call('/orders','POST',{dealId,couponId,quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
+   assert.equal(next.status,201);orderId=next.data.id;
+   assert.equal((await call('/orders/'+orderId+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
+   assert.equal((await call('/owner/orders/'+orderId+'/accept','POST',{},owner)).status,200);
+   assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
+   assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
+   const list=await call('/notifications');const ready=list.data.items.filter(r=>r.type==='ORDER_READY');
+   assert.equal(ready.length,1);assert.equal(ready[0].targetId,orderId);
+   assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,409);
+  });
+  await t.test('설정에 따라 새 알림을 끄고 목록 50개 밖 미확인 알림까지 집계한다',async()=>{
+   assert.equal((await call('/notifications/settings','PATCH',{orderAlert:false})).status,200);
+   assert.deepEqual((await call('/notifications/settings')).data,{orderAlert:false,couponAlert:true});
+   const conn=await pool.getConnection();try {await require('../dist/modules/notifications/service').notify(conn,buyer.id,'ORDER_READY',randomUUID(),'제목','본문');} finally {conn.release();}
+   assert.equal((await call('/notifications')).data.items.filter(r=>r.type==='ORDER_READY').length,1);
+   for(let n=0;n<55;n++)await pool.query("INSERT INTO notifications(user_id,type,title) VALUES(?,'TEST','테스트')",[buyer.id]);
+   const list=await call('/notifications');assert.equal(list.data.items.length,50);assert.equal(list.data.unreadCount,57);
+  });
+  await t.test('기존 기록에 마이그레이션을 재실행해도 주문·인증·리뷰·쿠폰을 보존한다',async()=>{
+   await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/015_service_completion.sql'),'utf8'));
+   assert.equal((await call('/owner/statistics?cafeId=101','GET',null,owner)).data.verifiedReceipts,3);
+   assert.equal((await call('/reviews?cafeId=101')).data.length,1);
+  });
+  await t.test('결제사 승인·환불 응답이 유실돼도 조회로 복구하기 전에는 쿠폰을 풀지 않는다',async()=>{
+   const gateway=require('../dist/modules/commerce/gateway').paymentGateway, saved={...gateway};
+   const payments=require('../dist/modules/commerce/payments');
+   const previous={...process.env};
+   try {
+    Object.assign(process.env,{PAYMENT_MODE:'',KAKAOPAY_SECRET_KEY:'test-only',KAKAOPAY_CID:'TC0ONETIME',KAKAOPAY_CALLBACK_BASE_URL:'https://payment.example'});
+    const [issued]=await pool.query("INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,coupon_code,valid_until) VALUES(?,'VERIFICATION','테스트','lost-response','FIXED',1000,'12345678901234',DATE_ADD(NOW(),INTERVAL 1 DAY))",[buyer.id]);
+    const d=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
+    const o=await call('/orders','POST',{dealId:d.data.id,couponId:String(issued.insertId),quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
+    assert.equal(o.status,201,JSON.stringify(o));
+    let state,provider,cancelCalls=0;
+    gateway.ready=async(input,token)=>{state=token;provider={tid:'T'+input.id,partner_order_id:input.id,partner_user_id:input.userId,amount:{total:input.total},status:'READY',canceled_amount:{total:0}};return {tid:provider.tid,url:'https://online-payment.kakaopay.com/test'};};
+    gateway.lookup=async()=>provider;
+    gateway.approve=async()=>{provider={...provider,status:'SUCCESS_PAYMENT'};throw new Error('approval response lost');};
+    gateway.cancel=async(_tid,total)=>{cancelCalls++;assert.equal(total,1500);provider={...provider,status:'CANCEL_PAYMENT',canceled_amount:{total}};throw new Error('refund response lost');};
+    await payments.preparePayment(o.data.id,buyer.id,randomUUID());
+    await assert.rejects(payments.paymentCallback(o.data.id,state,'approve','test-pg'));
+    assert.equal((await call('/orders/'+o.data.id)).data.status,'PAID');
+    await assert.rejects(payments.cancelOrder(o.data.id,buyer.id));
+    const [[held]]=await pool.query('SELECT status FROM coupons WHERE coupon_id=?',[issued.insertId]);assert.equal(held.status,'USED');
+    assert.equal((await call('/orders/'+o.data.id)).data.status,'CANCELLED');
+    assert.equal((await call('/orders/'+o.data.id)).data.status,'CANCELLED');
+    const [[restored]]=await pool.query('SELECT status FROM coupons WHERE coupon_id=?',[issued.insertId]);assert.equal(restored.status,'ACTIVE');assert.equal(cancelCalls,1);
+   } finally {
+    Object.assign(gateway,saved);
+    for(const key of Object.keys(process.env))if(!(key in previous))delete process.env[key];
+    Object.assign(process.env,previous);
+   }
+  });
+  await t.test('서로 다른 타임딜 주문도 같은 쿠폰을 동시에 예약할 수 없고 미결제 취소 후 다시 쓴다',async()=>{
+   const [coupon]=await pool.query("INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,coupon_code,valid_until) VALUES(?,'VERIFICATION','경쟁 테스트','coupon-race','FIXED',1000,'22345678901234',DATE_ADD(NOW(),INTERVAL 1 DAY))",[buyer.id]);
+   const deals=[];
+   for(let n=0;n<2;n++)deals.push((await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner)).data.id);
+   const input={couponId:String(coupon.insertId),quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true};
+   const results=await Promise.all(deals.map(dealId=>call('/orders','POST',{...input,dealId,idempotencyKey:randomUUID()})));
+   assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+   const winner=results.find(r=>r.status===201).data;
+   assert.equal((await call('/orders/'+winner.id+'/cancel','POST',{})).status,200);
+   const next=await call('/orders','POST',{...input,dealId:deals[0],idempotencyKey:randomUUID()});assert.equal(next.status,201);
+   assert.equal((await call('/orders/'+next.data.id+'/cancel','POST',{})).status,200);
+  });
+  await t.test('015 이전 주문·인증이 있는 DB를 업그레이드해도 금액·ID를 보존한다',async()=>{
+   const legacy=db+'_legacy';
+   await admin.query('CREATE DATABASE '+legacy+' CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci');
+   try {
+    await admin.changeUser({database:legacy});
+    const read=async name=>require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql',name),'utf8');
+    for(const name of ['schema.sql','migrations/006_community_schema.sql','migrations/011_commerce.sql','migrations/014_receipt_coupons.sql'])await admin.query(await read(name));
+    const deal=randomUUID(),order=randomUUID(),receipt=randomUUID();
+    await admin.query("INSERT INTO users(user_id,kakao_id,nickname) VALUES(1,'legacy','기존 회원'); INSERT INTO cafes(cafe_id,name,address,latitude,longitude) VALUES(1,'기존 매장','중앙로 1',37,127); INSERT INTO menus(menu_id,standard_name,category) VALUES(1,'커피','COFFEE'); INSERT INTO menu_prices(price_id,cafe_id,menu_id,size,option_name,price,source,verified_at) VALUES(1,1,1,'Regular','ICE',3000,'OWNER',CURRENT_DATE)");
+    await admin.query("INSERT INTO commerce_deals(id,cafe_id,price_id,menu_name,size,temperature,original_price,price,stock,active,starts_at,ends_at,created_at,create_key,create_hash) VALUES(?,1,1,'커피','Regular','ICE',3000,2500,1,TRUE,NOW(),DATE_ADD(NOW(),INTERVAL 1 DAY),NOW(),'legacy',REPEAT('a',64))",[deal]);
+    await admin.query("INSERT INTO commerce_orders(id,user_id,deal_id,request_key,fingerprint,quantity,unit_price,original_price,total,status,pickup_code,pickup_minutes,request_note,created_at,expires_at,updated_at) VALUES(?,1,?,'legacy',REPEAT('b',64),1,2500,3000,2500,'PENDING_PAYMENT','LEGACY',10,'',NOW(),DATE_ADD(NOW(),INTERVAL 1 HOUR),NOW())",[order,deal]);
+    await admin.query("INSERT INTO receipts(receipt_id,user_id,image_hash,store_name_raw,paid_at,total_amount,dedupe_hash,confirmed_hash,request_key,status,confirmed_at) VALUES(?,1,REPEAT('a',64),'기존 매장',NOW(),3000,REPEAT('c',64),REPEAT('c',64),'legacy','CONFIRMED',NOW())",[receipt]);
+    await admin.query(await read('migrations/015_service_completion.sql'));
+    const [[row]]=await admin.query('SELECT id,total,coupon_discount FROM commerce_orders');assert.deepEqual(row,{id:order,total:2500,coupon_discount:0});
+    assert.equal((await admin.query('SELECT cafe_id FROM receipt_cafes WHERE receipt_id=?',[receipt]))[0][0].cafe_id,1);
+   } finally {await admin.changeUser({database:db});await admin.query('DROP DATABASE IF EXISTS '+legacy);}
+  });
+ } finally {
+  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
+  await pool.end();await admin.query('DROP DATABASE IF EXISTS '+db);await admin.end();
+ }
+});

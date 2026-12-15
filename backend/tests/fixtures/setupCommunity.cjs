@@ -12,7 +12,11 @@ async function setup(conn, { legacy = false } = {}) {
   await apply('sql/migrations/002_community_features.sql');
   if (legacy) await apply('sql/migrations/004_service_auth.sql');
   else await require('../../scripts/migrate-auth.cjs').migrateAuth(conn);
-  if (!legacy) await apply('tests/fixtures/community.sql');
+  if (!legacy) {
+    await apply('tests/fixtures/community.sql');
+    for (const name of ['011_commerce','013_caffeine_coach','014_receipt_coupons','015_service_completion'])
+      await apply('sql/migrations/'+name+'.sql');
+  }
 }
 if (require.main === module) {
   process.env.NODE_ENV = 'test';

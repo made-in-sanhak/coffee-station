@@ -6,6 +6,7 @@ import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
+import { couponDiscount, couponIdOf } from './coupons';
 import { id, integer, object, text } from "../community/validation";
 import {
   cafeFor,
@@ -243,22 +244,21 @@ export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
 ordersRouter.post("/quote", async (req, res) => {
   const v = object(req.body);
-  if (v.couponId != null)
-    throw new AppError(400, "현재 쿠폰 적용을 지원하지 않습니다.");
   const quantity = integer(v.quantity, "수량", 1, 20),
     d = await dealRow(pool, uuid(v.dealId));
   saleable(d, quantity);
+  const discount = await couponDiscount(pool, couponIdOf(v.couponId), res.locals.user.id, String(d.cafe_id), d.price * quantity);
   res.json(
     ok({
       dealId: d.id,
       quantity,
       unitPrice: d.price,
       subtotal: d.price * quantity,
-      total: d.price * quantity,
-      discount: 0,
+      total: d.price * quantity - discount,
+      discount,
       originalSubtotal: d.original_price * quantity,
       dealDiscount: (d.original_price - d.price) * quantity,
-      couponDiscount: 0,
+      couponDiscount: discount,
       paymentAvailable: paymentAvailable(),
     })
   );

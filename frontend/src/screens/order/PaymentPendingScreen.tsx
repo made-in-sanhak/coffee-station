@@ -106,6 +106,9 @@ export default function PaymentPendingScreen({
       setError('카카오페이 결제창을 열지 못했습니다.');
     }
   }
+  // 주문을 취소하거나 서버 상태를 바꾸지 않고 메인으로 나간다. 진행 중인 주문은 홈에서 다시 열 수 있다.
+  const leave = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+  const leaveButton = <Button label="나중에 확인하기" variant="quiet" onPress={leave} />;
   async function cancel() {
     setBusy(true);
     try {
@@ -129,6 +132,7 @@ export default function PaymentPendingScreen({
                 <Button label="결제 상태 다시 확인" variant="outline" onPress={order.reload} />
               </CoffeeLoading>
             )}
+        {leaveButton}
       </Screen>
     );
   }
@@ -142,6 +146,7 @@ export default function PaymentPendingScreen({
         <OrderButton label="카카오톡 다시 열기" tone="kakao" onPress={reopen}
           icon={MessageCircle} iconSize={22} />
         <OrderButton label="결제 취소" tone="quiet" loading={busy} onPress={cancel} />
+        {leaveButton}
       </View>}
     >
       <OrderHeader

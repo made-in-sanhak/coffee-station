@@ -51,6 +51,7 @@ ai-jobs (`ai-jobs/`, Python 3.11+, after installing `requirements.txt`):
 ## Configuration
 
 - One root `.env` serves both apps; `.env.example` lists names only. Do not read, edit or commit `.env`.
+- Production secrets are filled into `process.env` by `backend/scripts/start-with-secrets.cjs` from AWS Secrets Manager (`COFFEE_SECRETS_ID`, read with the EC2 instance role) before the server loads. Add a new secret both to its allowlist and to the secret. See `docs/secrets-manager.md`.
 - Backend: add new settings to `loadSettings` in `src/config/env.ts` instead of reading `process.env` in feature code (the existing OCR, KakaoPay, `PAYMENT_MODE` and `DEV_OWNER_*` reads are exceptions). With `NODE_ENV=test` the `.env` file is not loaded.
 - Frontend: `babel.config.js` allowlists the few `.env` values that may enter the bundle. Server secrets must never be added there. Server addresses come from `config/app-environments.json`.
 - `EXTRACTION_MODE` (`mock` | `claude`) selects natural-language extraction (`claude` needs `ANTHROPIC_API_KEY`; the old value `gemini` is mapped to `claude` when the key is set; without it development falls back to `mock` with a warning and production refuses to start). All Claude calls go through `src/common/llm.ts` (structured JSON output, server-side validation; tests replace `llm.extract`/`llm.json`); `MVP_CATALOG_MODE` (`mock` | `mysql-seed`) selects the catalog. Product recommendation search requires `mysql-seed`. It serves DEMO rows and owner-verified OWNER rows: never present DEMO prices as verified.

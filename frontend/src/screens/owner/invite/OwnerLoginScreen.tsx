@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -24,8 +24,8 @@ import { INVITE_CODE_LENGTH, sanitizeInviteCode } from './inviteCode';
 const OWNER_DEMO_CODE = 'DEVOWN';
 
 const STEPS = [
-  { title: '초대 코드 6자리', note: '팀에서 받은 코드' },
   { title: '카카오로 로그인', note: '점주 계정 확인' },
+  { title: '초대 코드 6자리', note: '팀에서 받은 코드' },
   { title: '매장 확인', note: '맞으면 바로 연결' },
 ];
 const FEATURES = [
@@ -37,12 +37,9 @@ const FEATURES = [
 // 14-0-1 점주 로그인(리디자인 v2): 01 로그인과 같은 틀에 점주용 검은 바탕.
 export default function OwnerLoginScreen({
   navigation,
+  route,
 }: RootStackScreenProps<'OwnerLogin'>) {
-  const pendingCode = useOwnerInviteStore(state => state.pendingCode);
-  const [inviteCode, setInviteCode] = useState(pendingCode ?? '');
-  useEffect(() => {
-    if (pendingCode) setInviteCode(pendingCode);
-  }, [pendingCode]);
+  const [demoCode, setDemoCode] = useState('');
   const [developerCode, setDeveloperCode] = useState('');
   const [busy, setBusy] = useState(false);
   const developmentLogin = async () => {
@@ -57,15 +54,11 @@ export default function OwnerLoginScreen({
     } finally { setBusy(false); }
   };
   const startKakao = () => {
-    if (inviteCode && inviteCode.length !== INVITE_CODE_LENGTH) {
-      Alert.alert('초대 코드 확인', '영문과 숫자로 된 초대 코드 6자리를 입력해 주세요.');
-      return;
-    }
     if (env.useMockApi && !env.kakaoRestApiKey) {
       Alert.alert('카카오 로그인 연결 오류', '카카오 로그인을 시작할 수 없습니다.');
       return;
     }
-    useOwnerInviteStore.getState().takePendingCode();
+    const inviteCode = useOwnerInviteStore.getState().takePendingCode();
     navigation.navigate('KakaoLogin', {
       returnTo: inviteCode === OWNER_DEMO_CODE ? { name: 'OwnerDemo', params: undefined } : {
         name: 'OwnerInvite',
@@ -73,13 +66,12 @@ export default function OwnerLoginScreen({
       },
     });
   };
-  const confirmInvite = () => {
-    if (inviteCode !== OWNER_DEMO_CODE) {
-      startKakao();
+  const confirmDemoCode = () => {
+    if (demoCode !== OWNER_DEMO_CODE) {
+      Alert.alert('점주 체험 코드 확인', '점주 체험 코드를 다시 확인해 주세요.');
       return;
     }
     Keyboard.dismiss();
-    useOwnerInviteStore.getState().takePendingCode();
     navigation.navigate('OwnerDemo');
   };
   return (
@@ -100,7 +92,7 @@ export default function OwnerLoginScreen({
           </View>
           <Text style={styles.headline}>메뉴판 한 장으로{'\n'}우리 매장 가격을 관리해요</Text>
           <Text style={styles.subtitle}>
-            초대 코드를 입력하고 카카오로 로그인하면{'\n'}커피 주유소 팀이 확인한 매장에 연결돼요.
+            카카오로 로그인하고 초대 코드를 입력하면{'\n'}커피 주유소 팀이 확인한 매장에 연결돼요.
           </Text>
           <View style={styles.board}>
             <Text style={styles.boardTitle}>점주 연결은 이렇게 해요</Text>
@@ -139,29 +131,28 @@ export default function OwnerLoginScreen({
             <Button testID="owner-dev-login" label="개발용 점주로 시작" variant="soft" disabled={developerCode.length !== 6}
               loading={busy} onPress={developmentLogin} style={styles.devButton} textStyle={styles.devButtonLabel} />
           </View>}
-          <View style={styles.codeRow}>
+          {route.params?.demo && <View style={styles.codeRow}>
             <TextInput
-              testID="owner-invite-code"
-              accessibilityLabel="점주 초대 코드"
-              accessibilityHint="이미 연결된 점주는 비워 두고 로그인할 수 있어요"
-              value={inviteCode}
-              onChangeText={value => setInviteCode(sanitizeInviteCode(value).slice(0, INVITE_CODE_LENGTH))}
+              testID="owner-demo-code"
+              accessibilityLabel="점주 체험 코드"
+              value={demoCode}
+              onChangeText={value => setDemoCode(sanitizeInviteCode(value).slice(0, INVITE_CODE_LENGTH))}
               autoCapitalize="characters"
               autoCorrect={false}
-              placeholder="점주 초대 코드 6자리"
+              placeholder="점주 체험 코드 6자리"
               placeholderTextColor={tokens.onDarkFaint}
               style={[styles.codeInput, styles.grow]}
             />
             <Button
-              testID="owner-invite-confirm"
+              testID="owner-demo-confirm"
               label="확인"
               variant="soft"
-              disabled={inviteCode.length !== INVITE_CODE_LENGTH || busy}
-              onPress={confirmInvite}
+              disabled={demoCode.length !== INVITE_CODE_LENGTH}
+              onPress={confirmDemoCode}
               style={styles.devButton}
               textStyle={styles.devButtonLabel}
             />
-          </View>
+          </View>}
           <Pressable
             testID="owner-login-kakao"
             accessibilityRole="button"

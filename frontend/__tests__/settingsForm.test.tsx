@@ -125,7 +125,7 @@ test('a signed-in release user can reopen the demonstration code entry without c
   const navigate = await renderSettings();
 
   await act(() => button('점주 체험 코드 입력').props.onPress());
-  expect(navigate).toHaveBeenCalledWith('OwnerLogin');
+  expect(navigate).toHaveBeenCalledWith('OwnerLogin', { demo: true });
   expect(useAuthStore.getState()).toMatchObject(session);
   expect(apiFetch).not.toHaveBeenCalled();
 });

@@ -21,7 +21,7 @@ export type RootStackParamList = {
   Notification: undefined;
   Login: { owner?: boolean; returnTo?: LoginReturnTarget } | undefined;
   KakaoLogin: { returnTo?: LoginReturnTarget } | undefined;
-  OwnerLogin: undefined;
+  OwnerLogin: { demo: true } | undefined;
   OwnerDemo: undefined;
   OwnerInvite: { code?: string } | undefined;
   OwnerStoreConfirm: { code: string; cafe: OwnerInviteCafe; development?: boolean };

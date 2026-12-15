@@ -112,8 +112,9 @@ export function saleable(r: RowDataPacket, quantity: number, now = Date.now()) {
   )
     throw new AppError(409, "판매 기간이 아니거나 재고가 부족한 타임딜입니다.");
 }
+export const orderCafe = "COALESCE(d.cafe_id,o.regular_cafe_id)";
 export const orderSelect =
-  "SELECT o.*,d.cafe_id,d.menu_name,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=d.cafe_id LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
+  "SELECT o.*," + orderCafe + " cafe_id,COALESCE(d.menu_name,o.regular_menu_name) menu_name,COALESCE(d.size,o.regular_size) menu_size,COALESCE(d.temperature,o.regular_temperature) menu_temperature,c.name cafe_name,od.coupon_id,COALESCE(od.discount,0) coupon_discount,p.state payment_state,p.tid,p.request_key payment_key,p.callback_hash,p.payment_url,p.pg_token FROM commerce_orders o LEFT JOIN commerce_deals d ON d.id=o.deal_id JOIN cafes c ON c.cafe_id=" + orderCafe + " LEFT JOIN commerce_payments p ON p.order_id=o.id LEFT JOIN commerce_order_discounts od ON od.order_id=o.id";
 export async function orderRow(db: Db, orderId: string, lock = false) {
   const [r] = await db.query<RowDataPacket[]>(
     orderSelect + " WHERE o.id=?" + (lock ? " FOR UPDATE" : ""),
@@ -126,9 +127,12 @@ export function orderOutput(r: RowDataPacket) {
   return {
     id: r.id,
     dealId: r.deal_id,
+    ...(r.regular_price_id == null ? {} : { menuId: String(r.regular_price_id) }),
     cafeId: String(r.cafe_id),
     cafeName: r.cafe_name,
     menuName: r.menu_name,
+    size: r.menu_size ?? undefined,
+    temperature: r.menu_temperature ?? undefined,
     quantity: r.quantity,
     unitPrice: r.unit_price,
     subtotal: r.unit_price * r.quantity,
@@ -194,6 +198,30 @@ export async function paid(conn: PoolConnection, r: RowDataPacket) {
   );
   await history(conn, r.id, "PAID", "PROVIDER_CONFIRMED");
 }
+export function orderSource(v: Record<string, unknown>) {
+  if (v.dealId !== undefined) {
+    if (v.cafeId !== undefined || v.menuId !== undefined)
+      throw new AppError(400, "타임딜 또는 일반 메뉴 중 하나를 선택해 주세요.");
+    return { dealId: uuid(v.dealId) };
+  }
+  return { cafeId: id(v.cafeId, "매장 번호"), menuId: id(v.menuId, "메뉴 옵션 번호") };
+}
+export async function orderItem(db: Db, source: ReturnType<typeof orderSource>, quantity: number, lock = false) {
+  if (source.dealId) {
+    const deal = await dealRow(db, source.dealId, lock);
+    saleable(deal, quantity);
+    return deal;
+  }
+  const [[menu]] = await db.query<RowDataPacket[]>(
+    "SELECT p.cafe_id,p.price,p.price original_price,m.standard_name menu_name,p.size,p.option_name temperature,p.sale_status,c.owner_id " +
+      "FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id JOIN cafes c ON c.cafe_id=p.cafe_id " +
+      "WHERE p.price_id=? AND p.cafe_id=?" + (lock ? " FOR UPDATE" : ""),
+    [source.menuId, source.cafeId]
+  );
+  if (!menu?.owner_id || menu.sale_status !== "ON_SALE" || menu.price <= 0)
+    throw new AppError(409, "현재 주문할 수 없는 매장 메뉴입니다.");
+  return menu;
+}
 export function orderInput(value: unknown) {
   const v = object(value);
   if (v.termsAccepted !== true || v.privacyAccepted !== true)
@@ -203,7 +231,7 @@ export function orderInput(value: unknown) {
     throw new AppError(400, "픽업 시간을 확인해 주세요.");
   return {
     couponId: couponIdOf(v.couponId),
-    dealId: uuid(v.dealId),
+    ...orderSource(v),
     quantity: integer(v.quantity, "수량", 1, 20),
     expectedTotal: integer(v.expectedTotal, "확인한 결제 금액", 1, 20000000),
     pickupMinutes: pickup,
@@ -234,8 +262,7 @@ export async function createOrder(userId: number, value: unknown) {
         throw new AppError(409, "이미 다른 주문으로 사용한 요청 키입니다.");
       return orderOutput(await orderRow(conn, existing[0].id));
     }
-    const d = await dealRow(conn, input.dealId, true);
-    saleable(d, input.quantity);
+    const d = await orderItem(conn, input, input.quantity, true);
     const subtotal = d.price * input.quantity;
     const discount = await couponDiscount(conn, input.couponId, userId, String(d.cafe_id), subtotal, true);
     if (subtotal - discount !== expectedTotal)
@@ -245,16 +272,17 @@ export async function createOrder(userId: number, value: unknown) {
       );
     const orderId = randomUUID(),
       now = new Date();
+    if (input.dealId)
+      await conn.query(
+        "UPDATE commerce_deals SET stock=stock-?,revision=revision+1 WHERE id=?",
+        [input.quantity, input.dealId]
+      );
     await conn.query(
-      "UPDATE commerce_deals SET stock=stock-?,revision=revision+1 WHERE id=?",
-      [input.quantity, d.id]
-    );
-    await conn.query(
-      "INSERT INTO commerce_orders(id,user_id,deal_id,request_key,fingerprint,quantity,unit_price,original_price,total,coupon_discount,status,pickup_code,pickup_minutes,request_note,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO commerce_orders(id,user_id,deal_id,request_key,fingerprint,quantity,unit_price,original_price,total,coupon_discount,status,pickup_code,pickup_minutes,request_note,created_at,expires_at,updated_at,stock_reserved,regular_cafe_id,regular_price_id,regular_menu_name,regular_size,regular_temperature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [
         orderId,
         userId,
-        d.id,
+        input.dealId ?? null,
         key,
         hash,
         input.quantity,
@@ -269,6 +297,12 @@ export async function createOrder(userId: number, value: unknown) {
         now,
         new Date(now.getTime() + 900000),
         now,
+        !!input.dealId,
+        input.dealId ? null : d.cafe_id,
+        input.menuId ?? null,
+        input.dealId ? null : d.menu_name,
+        input.dealId ? null : d.size,
+        input.dealId ? null : d.temperature,
       ]
     );
     await reserveCoupon(conn, input.couponId, orderId, discount);

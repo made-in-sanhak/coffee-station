@@ -12,6 +12,7 @@ import { P, Row, Tag, Txt, ownerType as t } from './ownerUi';
 import { ActionButton } from './menuBoard/MenuBoardParts';
 import OrderReception, { useOrderReception } from './OrderReception';
 import { remainingTime } from '../order/orderFlow';
+import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
 
 export default function OwnerOrdersScreen({
   navigation,
@@ -147,6 +148,11 @@ export default function OwnerOrdersScreen({
             <Txt size={fresh ? 17 : 16} style={fresh ? [t.p800, styles.menuLarge] : [t.p700, styles.menu]}>
               {o.menuName} × {o.quantity}
             </Txt>
+            {!o.dealId && (o.size || o.temperature) && (
+              <Txt size={13} color={tokens.muted}>
+                {[o.temperature && temperatureLabel(o.temperature), o.size && sizeLabel(o.size)].filter(Boolean).join(' · ')}
+              </Txt>
+            )}
             {o.requestNote && (
               <View style={styles.note}>
                 <MessageSquare size={18} color={tokens.owner.requestInk} />

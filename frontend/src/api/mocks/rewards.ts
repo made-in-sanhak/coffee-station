@@ -7,7 +7,6 @@ import type {
 } from '../../app/domain';
 
 export const mockReceiptId = 'mock-receipt-redesign';
-export const mockVerifiedProgress = 2;
 
 const seoulDay = (date: Date) =>
   new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 10);

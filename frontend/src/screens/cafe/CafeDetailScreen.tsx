@@ -14,7 +14,7 @@ import {
 import { useDelayedBusy } from '../../components/common/useDelayedBusy';
 import { Pressable } from '../../components/common/Pressable';
 import {
-  BadgeCheck, Car, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Heart, Info, Megaphone, Plus, Route,
+  BadgeCheck, Car, ChevronDown, ChevronLeft, ChevronRight, Heart, Info, Megaphone, Plus, Route,
   Share2, Star, Timer, TrendingDown,
 } from 'lucide-react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
@@ -37,7 +37,6 @@ import {
   formatMoney,
   tokens,
 } from '../../app/ui';
-import { mockMenuOrderOptions } from '../../api/mocks/menuOrder';
 import { Pill, PriceText, StoreLogo, fonts } from '../../components/map/ExploreParts';
 import { withAlpha } from '../../components/map/storeBrand';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -46,7 +45,6 @@ import {
   distanceLabel, dottedDate, isDemoSource, optionName, sizeLabel, temperatureLabel,
 } from '../map/exploreLogic';
 import { remainingTime } from '../order/orderFlow';
-import { env } from '../../utils/env';
 import MenuOptionSheet from './MenuOptionSheet';
 import { findComparedMenu, useNearbyMenuComparison } from './useNearbyMenuComparison';
 
@@ -354,10 +352,7 @@ export default function CafeDetailScreen({
     .filter((item, index, values) => values.findIndex(value => value.name === item.name) === index).slice(0, 3);
   const overviewMenus = [representative, ...secondaryMenus.slice(0, 2)].filter((item): item is Menu => !!item);
   const dealPercent = (item: Deal) => item.originalPrice > 0 ? Math.round((1 - item.price / item.originalPrice) * 100) : 0;
-  // 대표 메뉴에만 샷 추가 안내를 붙입니다. 샷 옵션은 모의 주문 미리보기에서만 고를 수 있습니다.
-  const optionMeta = (menu: Menu) => sizeLabel(menu.size) +
-    (env.useMockApi && menu.id === representative?.id && getMenuCategory(menu) === '커피'
-      ? ' · 샷 추가 +' + formatMoney(mockMenuOrderOptions.shotPrice) : '');
+  const optionMeta = (menu: Menu) => sizeLabel(menu.size);
   const compareMenu = (menu: Menu) => navigation.navigate('Compare', (comparedMenu && comparedOption) || {
     menu: menu.name, size: menu.size,
     ...(menu.temperature === 'ICE' || menu.temperature === 'HOT' ? { temperature: menu.temperature } : {}),
@@ -514,12 +509,6 @@ export default function CafeDetailScreen({
           ) : (
             <>
               <View style={styles.statusRow}>
-                {representative && env.useMockApi && (
-                  <View style={[styles.status, styles.statusGreen]}>
-                    <CircleCheck size={16} color={tokens.green} strokeWidth={2} />
-                    <Text style={[fonts.p700, styles.statusText, styles.statusTextGreen]}>주문 미리보기</Text>
-                  </View>
-                )}
                 {open && (
                   <View style={styles.status}>
                     <Text style={[fonts.p700, styles.statusText]}>
@@ -693,14 +682,9 @@ export default function CafeDetailScreen({
       {cafe && optionMenu && (
         <MenuOptionSheet key={optionMenu.id} cafeName={cafe.name} menus={availableMenus} menu={optionMenu}
           onClose={() => setOptionMenu(null)}
-          onSubmit={(menu, shotCount, quantity) => {
-            // TODO(백엔드 협의): 일반 주문은 모의 주문서에서만 진행합니다.
-            if (!env.useMockApi) return;
+          onSubmit={(menu, quantity) => {
             setOptionMenu(null);
-            navigation.navigate('MenuOrderPreview', {
-              cafeName: cafe.name, menuName: menu.name, size: menu.size, temperature: menu.temperature,
-              unitPrice: menu.price, shotCount, quantity,
-            });
+            navigation.navigate('Order', { cafeId, menuId: menu.id, quantity });
           }} />
       )}
 
@@ -805,9 +789,7 @@ const styles = StyleSheet.create({
     height: 26, paddingHorizontal: 9, borderRadius: 8, backgroundColor: tokens.v2.pale,
     flexDirection: 'row', alignItems: 'center', gap: 3,
   },
-  statusGreen: { backgroundColor: tokens.v2.greenTint },
   statusText: { fontSize: 13, lineHeight: 18.85, letterSpacing: -0.13, color: tokens.v2.label },
-  statusTextGreen: { color: tokens.green },
   boardTarget: { marginTop: 16 },
   board: { paddingHorizontal: 20, paddingTop: 17, paddingBottom: 17, borderRadius: 22, gap: 0 },
   boardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

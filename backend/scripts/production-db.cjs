@@ -20,6 +20,7 @@ const migrations = [
   "014_receipt_coupons",
   "015_service_completion",
   "016_commerce_deal_closure",
+  "017_regular_orders",
 ];
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 

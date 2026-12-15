@@ -4,9 +4,9 @@ const { once } = require("node:events");
 const { randomUUID } = require("node:crypto");
 process.env.NODE_ENV = "test";
 
-// 영수증 인증 → 도장 → 3장마다 쿠폰 → 쿠폰함 조회·사용을 실제 MySQL에서 확인합니다.
+// 영수증 한 장당 쿠폰 한 장, 중복 방지와 쿠폰 사용을 실제 MySQL에서 확인합니다.
 test(
-  "real MySQL receipt verification issues one coupon per three receipts and coupons are used once",
+  "real MySQL receipt verification issues one coupon per receipt and coupons are used once",
   { skip: !process.env.COUPON_TEST_DB },
   async () => {
     assert.match(process.env.DB_NAME || "", /^coffee_coupon_test_\d+$/);
@@ -90,7 +90,7 @@ test(
       assert.ok("verificationNote" in (await scan(alice, receipt(60 * 24 * 31))));
       assert.ok("verificationNote" in (await scan(alice, receipt(-30))));
 
-      // 처음 두 장: 도장만 찍히고 쿠폰은 없습니다. 서로 다른 영수증·요청 키를 동시에 저장해도
+      // 서로 다른 영수증·요청 키를 동시에 저장해도
       // 회원 잠금을 먼저 잡으므로 교착 상태 없이 둘 다 저장돼야 합니다(PR #84 리뷰).
       const first = await scan(alice, receipt(1));
       const second = await scan(alice, receipt(2));
@@ -103,9 +103,9 @@ test(
         assert.ok(saved.data.every((p) => p.verified && p.source === "ocr"));
       }
       let stats = await request("/users/me/statistics");
-      assert.deepEqual(stats.data.receiptReward, { total: 2, progress: 2, target: 3 });
+      assert.deepEqual(stats.data.receiptReward, { total: 2, progress: 0, target: 1 });
       assert.equal(stats.data.stamps, 2);
-      assert.deepEqual((await request("/coupons")).data, []);
+      assert.equal((await request("/coupons")).data.length, 2);
 
       // 다른 사람이 받은 영수증 id로는 인증할 수 없습니다.
       const third = await scan(alice, receipt(3));
@@ -120,11 +120,11 @@ test(
       assert.equal(again.status, 409);
       assert.equal(again.code, "RECEIPT_REJECTED");
 
-      // 세 번째 인증에서 1,000원 쿠폰 1장이 30일 기한으로 발급됩니다.
+      // 세 번째 영수증 역시 30일 기한의 1,000원 쿠폰을 한 장 발급합니다.
       stats = await request("/users/me/statistics");
-      assert.deepEqual(stats.data.receiptReward, { total: 3, progress: 0, target: 3 });
+      assert.deepEqual(stats.data.receiptReward, { total: 3, progress: 0, target: 1 });
       let coupons = (await request("/coupons")).data;
-      assert.equal(coupons.length, 1);
+      assert.equal(coupons.length, 3);
       const [coupon] = coupons;
       assert.equal(coupon.type, "FIXED");
       assert.equal(coupon.value, 1000);
@@ -145,6 +145,8 @@ test(
       assert.equal(lost.status, 409);
       assert.equal(lost.code, "RECEIPT_REJECTED");
       assert.match(lost.message, /한 번만/);
+      assert.equal((await request("/coupons")).data.length, 3);
+      assert.equal((await request("/coupons", "GET", bob)).data.length, 1);
       // 거절된 요청은 롤백되어, 같은 내용을 인증 없이 새 요청 키로 저장할 수 있습니다.
       const plain = await save(alice, null, "alice-receipt-4-plain");
       assert.equal(plain.status, 200);

@@ -614,3 +614,30 @@ test('2잔 견적 거절 후 1잔이 남으면 딜을 지우지 않고 수량을
     useSessionStore.setState(session);
   }
 });
+
+test('일반 메뉴 주문서는 선택한 메뉴와 수량으로 견적을 받는다', async () => {
+  const session = useSessionStore.getState();
+  useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
+  mockData['/api/cafes/101'] = {
+    name: '주문 매장',
+    menus: [{ id: '2', name: '일반 메뉴', temperature: 'HOT', size: 'Regular', price: 3000 }],
+  };
+  jest.mocked(api.post).mockResolvedValue({ dealId: null, unitPrice: 3000, total: 6000, paymentAvailable: true });
+  const client = new QueryClient();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = Renderer.create(<QueryClientProvider client={client}>
+        <OrderScreen navigation={navigation as never} route={{ params: { cafeId: '101', menuId: '2', quantity: 2 } } as never} />
+      </QueryClientProvider>);
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(api.post).toHaveBeenCalledWith('/api/orders/quote', { cafeId: '101', menuId: '2', quantity: 2 });
+    expect(renderedText(tree)).toContain('일반 메뉴');
+    expect(renderedText(tree)).not.toContain('타임딜');
+  } finally {
+    await act(() => tree?.unmount());
+    client.clear();
+    useSessionStore.setState(session);
+  }
+});

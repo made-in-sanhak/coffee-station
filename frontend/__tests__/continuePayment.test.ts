@@ -74,10 +74,10 @@ test('조회 중 원래 화면을 떠나면 결과가 화면을 가로채지 않
   expect(nav.replace).not.toHaveBeenCalled();
 });
 
-test('일반 카카오페이는 기존 대기 화면과 외부 결제창을 유지한다', async () => {
+test('일반 카카오페이는 결제창을 열 대기 화면에 결제 주소를 전달한다', async () => {
   const paymentUrl = 'https://online-payment.kakaopay.com/pay/token';
   await run({ orderId, paymentUrl });
   expect(get).not.toHaveBeenCalled();
   expect(nav.replace).toHaveBeenCalledWith('PaymentPending', { orderId, paymentUrl, paymentRequestKey: 'original-key' });
-  expect(Linking.openURL).toHaveBeenCalledWith(paymentUrl);
+  expect(Linking.openURL).not.toHaveBeenCalled();
 });

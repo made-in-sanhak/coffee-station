@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Linking,
-  ScrollView,
   Share,
   StyleSheet,
   View,
@@ -10,6 +9,7 @@ import {
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { useMessageDraft } from './useMessageDraft';
 import { useMessageScroll } from '../../components/common/useMessageScroll';
+import { KeyboardScrollView } from '../../components/common/KeyboardScrollView';
 import { Pressable } from '../../components/common/Pressable';
 import { useQueryClient } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
@@ -560,7 +560,8 @@ export default function MeetupDetailScreen({
           </Pressable>
         </View>
       </View>
-      <ScrollView
+      <KeyboardScrollView
+        navigation={navigation}
         {...conversation.listProps}
         style={s.grow}
         contentContainerStyle={styles.content}
@@ -813,7 +814,7 @@ export default function MeetupDetailScreen({
             ) : null}
           </>
         )}
-      </ScrollView>
+      </KeyboardScrollView>
     </Screen>
   );
 }

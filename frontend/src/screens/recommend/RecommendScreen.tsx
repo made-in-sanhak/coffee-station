@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
+import { KeyboardTextInput as TextInput } from '../../components/common/KeyboardTextInput';
 import { Pressable } from '../../components/common/Pressable';
 import { Car, Sparkles } from 'lucide-react-native';
 import { Notice, Screen, tokens } from '../../app/ui';
@@ -276,6 +277,7 @@ export default function RecommendScreen({
       navigation={navigation}
       header={false}
       tab="recommend"
+      hideFooterOnKeyboard
       contentStyle={styles.content}
       footer={
         <View style={styles.cta}>

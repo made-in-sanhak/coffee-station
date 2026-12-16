@@ -29,12 +29,12 @@ export interface CaffeineBound {
   overMg?: number;
 }
 
-// 매장 특징 판정에 쓰는 매장별 최근 리뷰 수. 예시 리뷰(GENERATED)는 근거로 쓰지 않습니다.
+// 휴게소에 표시되는 사용자·예시 리뷰 중 매장 특징 판정에 쓰는 매장별 최근 리뷰 수입니다.
 const FEATURE_REVIEWS_PER_CAFE = 50;
 const QUOTE_LENGTH = 120;
 interface FeatureMatch {
   matched: Feature[];
-  quote: { text: string; verified: boolean } | null;
+  quote: { text: string; label: string } | null;
 }
 
 // 후보 매장의 리뷰로 요청한 특징을 판정합니다. 특징마다 긍정 리뷰가 부정 리뷰보다 많아야 일치입니다.
@@ -48,12 +48,12 @@ async function matchFeatures(
   let rows: Row[];
   try {
     rows = await query(
-      `SELECT cafe_id, content, verified FROM (
-      SELECT CAST(rv.cafe_id AS CHAR) AS cafe_id, rv.content,
+      `SELECT cafe_id, content, source, verified FROM (
+      SELECT CAST(rv.cafe_id AS CHAR) AS cafe_id, rv.content, rv.source,
       EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.review_id = rv.id) AS verified,
       ROW_NUMBER() OVER (PARTITION BY rv.cafe_id ORDER BY rv.created_at DESC, rv.id DESC) AS review_rank
       FROM community_reviews rv
-      WHERE rv.cafe_id IN (${cafeIds.map(() => "?").join(", ")}) AND rv.source <> 'GENERATED') recent
+      WHERE rv.cafe_id IN (${cafeIds.map(() => "?").join(", ")}) AND rv.deleted_at IS NULL) recent
       WHERE review_rank <= ${FEATURE_REVIEWS_PER_CAFE} ORDER BY cafe_id, review_rank`,
       cafeIds
     );
@@ -69,7 +69,11 @@ async function matchFeatures(
   }
   for (const [cafeId, reviews] of byCafe) {
     const tally = new Map<Feature, number>();
-    const judged = reviews.map((review) => ({ verified: Number(review.verified) === 1, ...judgeReview(review.content as string) }));
+    const judged = reviews.map((review) => ({
+      generated: review.source === "GENERATED",
+      verified: Number(review.verified) === 1,
+      ...judgeReview(review.content as string),
+    }));
     for (const review of judged)
       for (const feature of features) {
         const polarity = review.features[feature];
@@ -77,15 +81,20 @@ async function matchFeatures(
       }
     const matched = features.filter((feature) => (tally.get(feature) ?? 0) > 0);
     if (!matched.length) continue;
-    // 일치한 특징을 가장 많이 말한 리뷰, 그다음 영수증 인증, 그다음 최신 리뷰의 문장을 보여 줍니다(DB 원문 그대로).
+    // 일치한 특징 수를 우선하고, 같으면 인증 방문자·방문자·예시 리뷰 순으로 최신 문장을 인용합니다.
     let quote: FeatureMatch["quote"] = null, best = -1;
     for (const review of judged) {
       const positive = matched.filter((feature) => review.features[feature] === 1 && review.sentences[feature]);
-      const score = positive.length * 2 + (review.verified ? 1 : 0);
+      const sourcePriority = review.generated ? 0 : review.verified ? 2 : 1;
+      const score = positive.length * 3 + sourcePriority;
       if (!positive.length || score <= best) continue;
       best = score;
       const text = Array.from(review.sentences[positive[0]] as string);
-      quote = { text: text.length > QUOTE_LENGTH ? text.slice(0, QUOTE_LENGTH - 1).join("") + "…" : text.join(""), verified: review.verified };
+      const label = review.generated ? "예시 리뷰" : review.verified ? "영수증 인증 방문자의 리뷰" : "방문자 리뷰";
+      quote = {
+        text: text.length > QUOTE_LENGTH ? text.slice(0, QUOTE_LENGTH - 1).join("") + "…" : text.join(""),
+        label,
+      };
     }
     result.set(cafeId, { matched, quote });
   }
@@ -301,11 +310,11 @@ export async function searchProducts(
   };
 }
 
-// 특징 검색의 이유: 일치한 리뷰 문장(인증 여부를 사실대로)과, 리뷰에서 확인하지 못한 특징.
+// 특징 검색의 이유: 일치한 리뷰의 출처와 원문, 리뷰에서 확인하지 못한 특징입니다.
 function featureReasons(features: Feature[], match: FeatureMatch | undefined) {
   if (!match) return [];
   return [
-    ...(match.quote ? [`${match.quote.verified ? "영수증 인증 방문자의 리뷰" : "방문자 리뷰"}: “${match.quote.text}”`] : []),
+    ...(match.quote ? [`${match.quote.label}: “${match.quote.text}”`] : []),
     ...features
       .filter((feature) => !match.matched.includes(feature))
       .map((feature) => `${FEATURE_DEFINITIONS[feature].unconfirmed} 아직 리뷰에서 확인되지 않았어요.`),

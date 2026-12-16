@@ -14,16 +14,10 @@ export interface ProviderOrder {
   amount: { total: number };
   canceled_amount?: { total: number };
 }
-// PAYMENT_MODE=mock: 카카오페이를 호출하지 않는 임시 결제. 결제 요청 즉시 승인 처리한다.
-export function mockPaymentMode() {
-  return process.env.PAYMENT_MODE?.trim().toLowerCase() === "mock";
-}
-export const MOCK_TID_PREFIX = "MOCK-";
+// 이전 임시 결제 주문의 취소·재고/쿠폰 복구에만 사용한다. 새 임시 거래는 생성하지 않는다.
+const MOCK_TID_PREFIX = "MOCK-";
 export function isMockTid(tid: unknown): tid is string {
   return typeof tid === "string" && tid.startsWith(MOCK_TID_PREFIX);
-}
-export function mockPaymentReturnUrl(orderId: string) {
-  return "coffeestation://payment-return?orderId=" + encodeURIComponent(orderId);
 }
 export function mockProviderOrder(
   o: PaymentOrder,
@@ -71,7 +65,6 @@ export function paymentSettings() {
   return { key, cid, base: url.origin };
 }
 export function paymentAvailable() {
-  if (mockPaymentMode()) return true;
   try {
     paymentSettings();
     return true;

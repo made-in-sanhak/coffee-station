@@ -123,7 +123,7 @@ test('켜져 있는 기능의 키만 필수로 요구한다', () => {
   const pay = { KAKAOPAY_CID: 'cid', KAKAOPAY_CALLBACK_BASE_URL: 'https://pay.test' };
   const ocr = { CLOVA_OCR_URL: 'https://ocr.test', RECEIPT_OCR_ENABLED: 'true', CLOVA_RECEIPT_OCR_URL: 'https://receipt.test' };
   assert.deepEqual(requiredServerKeys({}), base);
-  assert.deepEqual(extra({ EXTRACTION_MODE: 'mock', PAYMENT_MODE: 'mock', ...pay, ...ocr }), []);
+  assert.deepEqual(extra({ EXTRACTION_MODE: 'mock', PAYMENT_MODE: 'mock', ...pay, ...ocr }), ['KAKAOPAY_SECRET_KEY']);
   assert.deepEqual(extra({ EXTRACTION_MODE: 'claude' }), ['ANTHROPIC_API_KEY']);
   assert.deepEqual(extra({ EXTRACTION_MODE: 'gemini' }), ['ANTHROPIC_API_KEY']);
   assert.deepEqual(extra(pay), ['KAKAOPAY_SECRET_KEY']);

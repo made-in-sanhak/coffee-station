@@ -28,7 +28,7 @@
 | `JWT_SECRET` | 로그인 토큰 서명. A·B가 같은 값을 써야 한다 | 항상 |
 | `KAKAO_REST_API_KEY` | 카카오 로그인 | 항상 |
 | `KAKAO_CLIENT_SECRET` | 카카오 로그인 | 막지 않음(카카오 콘솔에서 클라이언트 시크릿을 켰다면 꼭 넣는다) |
-| `KAKAOPAY_SECRET_KEY` | 카카오페이 | `PAYMENT_MODE`가 `mock`이 아니고 `KAKAOPAY_CID`, `KAKAOPAY_CALLBACK_BASE_URL`이 있을 때 |
+| `KAKAOPAY_SECRET_KEY` | 카카오페이 | `KAKAOPAY_CID`, `KAKAOPAY_CALLBACK_BASE_URL`이 있을 때 (예전 `PAYMENT_MODE=mock` 값도 예외 없음) |
 | `ANTHROPIC_API_KEY` | Claude | `EXTRACTION_MODE`가 `claude`(또는 예전 값 `gemini`)일 때 |
 | `CLOVA_OCR_SECRET` | 메뉴판 OCR | `PRODUCTION_DEMO_OCR_ENABLED=true`이고 `CLOVA_OCR_URL`이 있을 때 |
 | `CLOVA_RECEIPT_OCR_SECRET` | 영수증 OCR | `PRODUCTION_DEMO_OCR_ENABLED=true`, `RECEIPT_OCR_ENABLED=true`이고 `CLOVA_RECEIPT_OCR_URL`이 있을 때 |
@@ -37,7 +37,9 @@
 
 새 비밀값을 추가할 때는 허용 목록과 시크릿에 함께 넣는다. 둘 중 하나만 넣으면 그 값은 적용되지 않는다.
 
-비밀이 아닌 설정은 계속 서버 `.env`에 둔다. `DB_HOST`, `DB_USER`, `PAYMENT_MODE`, `CLOVA_OCR_URL`, `PRODUCTION_DEMO_*` 등이 여기에 해당한다.
+비밀이 아닌 설정은 계속 서버 `.env`에 둔다. `DB_HOST`, `DB_USER`, `CLOVA_OCR_URL`, `PRODUCTION_DEMO_*` 등이 여기에 해당한다.
+
+카카오페이 테스트 결제를 공용 서버에 적용하는 순서는 [공용 서버 테스트 결제](server-kakaopay-checkout.md)를 따른다.
 
 ## 운영 적용 순서
 

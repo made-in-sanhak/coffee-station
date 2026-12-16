@@ -839,6 +839,7 @@ test(
       await t.test(
         "ambiguous ready response is not retried as a second payment",
         async () => {
+          process.env.PAYMENT_MODE = "mock"; // 남아 있는 예전 설정도 미확정 결제를 즉시 승인하지 못한다.
           const d = await deal(),
             o = (await order(d.id)).data,
             normal = paymentGateway.ready,
@@ -876,267 +877,51 @@ test(
           );
         }
       );
-      // PAYMENT_MODE는 테스트마다 설정하고 끝나면 원래 값으로 되돌린다.
-      async function withPaymentMode(value, work) {
-        const had = Object.prototype.hasOwnProperty.call(
-            process.env,
-            "PAYMENT_MODE"
-          ),
-          previous = process.env.PAYMENT_MODE;
-        if (value === undefined) delete process.env.PAYMENT_MODE;
-        else process.env.PAYMENT_MODE = value;
-        try {
-          return await work();
-        } finally {
-          if (had) process.env.PAYMENT_MODE = previous;
-          else delete process.env.PAYMENT_MODE;
+      await t.test("stale mock setting uses KakaoPay and waits for approval",async()=>{
+        configured();process.env.PAYMENT_MODE="mock";
+        const d=await deal({stock:2}),o=(await order(d.id)).data,before=readyCalls;
+        const {r,key}=await prepare(o);
+        assert.ok(r.data.paymentUrl.startsWith("https://online-payment.kakaopay.com/"));
+        assert.equal(readyCalls,before+1);
+        assert.equal((await request("/api/orders/"+o.id,"GET",buyer)).data.status,"PENDING_PAYMENT");
+        assert.equal((await request("/api/orders/"+o.id+"/pay","POST",buyer,{idempotencyKey:key})).status,200);
+        assert.equal(readyCalls,before+1);await approve(o);
+        assert.equal((await request("/api/orders/"+o.id,"GET",buyer)).data.status,"PAID");
+        await request("/api/orders/"+o.id+"/cancel","POST",buyer);
+      });
+      await t.test("stale mock setting cannot bypass missing credentials",async()=>{
+        const d=await deal({stock:2}),o=(await order(d.id)).data,before=readyCalls;
+        process.env.PAYMENT_MODE="mock";delete process.env.KAKAOPAY_SECRET_KEY;
+        try{
+          const q=await request("/api/orders/quote","POST",buyer,{dealId:d.id,quantity:1});
+          assert.equal(q.status,200);assert.equal(q.data.paymentAvailable,false);
+          assert.equal((await request("/api/orders/"+o.id+"/pay","POST",buyer,{idempotencyKey:randomUUID()})).status,503);
+          assert.equal(readyCalls,before);
+          const [[r]]=await pool.query("SELECT state,tid FROM commerce_payments WHERE order_id=?",[o.id]);
+          assert.deepEqual(r,{state:"NONE",tid:null});
+          assert.equal((await request("/api/orders/"+o.id,"GET",buyer)).data.status,"PENDING_PAYMENT");
+        }finally{configured();}
+        await request("/api/orders/"+o.id+"/cancel","POST",buyer);assert.equal((await readDeal(d)).stock,2);
+      });
+      await t.test("legacy MOCK orders cancel, reject and expire without provider calls or duplicate stock",async()=>{
+        configured();const d=await deal({stock:3}),list=[];
+        for(let n=0;n<3;n++){
+          const o=(await order(d.id)).data;
+          await payments.withOrder(o.id,async conn=>{
+            await conn.beginTransaction();const m=require("../dist/modules/commerce/model");
+            await m.paid(conn,await m.orderRow(conn,o.id,true));
+            await conn.query("UPDATE commerce_payments SET state='PAID',tid=? WHERE order_id=?",["MOCK-legacy-"+n,o.id]);await conn.commit();
+          });list.push(o);
         }
-      }
-      // 모의 결제 경로에서는 결제사 스텁의 어떤 메서드도 불리면 안 된다.
-      async function withoutProvider(work) {
-        const stubs = { ...paymentGateway },
-          called = [];
-        for (const name of ["ready", "approve", "lookup", "cancel"])
-          paymentGateway[name] = async () => {
-            called.push(name);
-            throw new Error("provider must not be called: " + name);
-          };
-        try {
-          await work();
-        } finally {
-          Object.assign(paymentGateway, stubs);
-        }
-        assert.deepEqual(called, []);
-      }
-      async function mockPrepare(o, key = randomUUID()) {
-        const r = await request("/api/orders/" + o.id + "/pay", "POST", buyer, {
-          idempotencyKey: key,
-        });
-        assert.equal(r.status, 200, JSON.stringify(r));
-        return r.data;
-      }
-      async function paymentRow(o) {
-        const [rows] = await pool.query(
-          "SELECT state,tid,payment_url FROM commerce_payments WHERE order_id=?",
-          [o.id]
-        );
-        return rows[0];
-      }
-      await t.test(
-        "mock mode pays at once without the provider or KakaoPay settings",
-        async () => {
-          await withPaymentMode("mock", async () => {
-            delete process.env.KAKAOPAY_SECRET_KEY;
-            delete process.env.KAKAOPAY_CID;
-            delete process.env.KAKAOPAY_CALLBACK_BASE_URL;
-            try {
-              const d = await deal({ stock: 2 }),
-                o = (await order(d.id)).data;
-              await withoutProvider(async () => {
-                const quote = await request(
-                  "/api/orders/quote",
-                  "POST",
-                  buyer,
-                  { dealId: d.id, quantity: 1 }
-                );
-                assert.equal(quote.data.paymentAvailable, true);
-                const paidResult = await mockPrepare(o);
-                assert.equal(paidResult.orderId, o.id);
-                assert.equal(
-                  paidResult.paymentUrl,
-                  "coffeestation://payment-return?orderId=" + o.id
-                );
-                assert.equal(
-                  (await request("/api/orders/" + o.id, "GET", buyer)).data
-                    .status,
-                  "PAID"
-                );
-              });
-              const p = await paymentRow(o);
-              assert.equal(p.state, "PAID");
-              assert.match(p.tid, /^MOCK-/);
-              assert.equal(
-                p.payment_url,
-                "coffeestation://payment-return?orderId=" + o.id
-              );
-              assert.equal((await readDeal(d)).stock, 1);
-            } finally {
-              configured();
-            }
-          });
-        }
-      );
-      await t.test(
-        "mock mode continues orders whose KakaoPay ready failed without a TID",
-        async () => {
-          configured();
-          const d = await deal({ stock: 2 }),
-            failed = (await order(d.id)).data,
-            preparing = (await order(d.id)).data;
-          await withPaymentMode(undefined, async () => {
-            const normal = paymentGateway.ready;
-            paymentGateway.ready = async () => {
-              throw new (require("../dist/common/AppError").AppError)(
-                502,
-                "결제사 요청을 완료하지 못했습니다."
-              );
-            };
-            try {
-              assert.equal(
-                (
-                  await request(
-                    "/api/orders/" + failed.id + "/pay",
-                    "POST",
-                    buyer,
-                    { idempotencyKey: randomUUID() }
-                  )
-                ).status,
-                502
-              );
-            } finally {
-              paymentGateway.ready = normal;
-            }
-          });
-          let p = await paymentRow(failed);
-          assert.equal(p.state, "UNKNOWN");
-          assert.equal(p.tid, null);
-          // 준비 요청 중 서버가 멈춘 경우(PREPARING, 거래번호 없음)
-          await pool.query(
-            "UPDATE commerce_payments SET state='PREPARING',request_key=? WHERE order_id=?",
-            [randomUUID(), preparing.id]
-          );
-          await withPaymentMode("mock", () =>
-            withoutProvider(async () => {
-              for (const o of [failed, preparing]) {
-                await mockPrepare(o);
-                assert.equal(
-                  (await request("/api/orders/" + o.id, "GET", buyer)).data
-                    .status,
-                  "PAID"
-                );
-              }
-            })
-          );
-          for (const o of [failed, preparing]) {
-            p = await paymentRow(o);
-            assert.equal(p.state, "PAID");
-            assert.match(p.tid, /^MOCK-/);
-          }
-          assert.equal((await readDeal(d)).stock, 0);
-        }
-      );
-      await t.test(
-        "mock orders are cancelled, rejected and auto-refunded in the DB without the provider",
-        async () => {
-          configured();
-          await withPaymentMode("mock", async () => {
-            const d = await deal({ stock: 3 }),
-              customer = (await order(d.id)).data,
-              rejected = (await order(d.id)).data,
-              unaccepted = (await order(d.id)).data;
-            await withoutProvider(async () => {
-              for (const o of [customer, rejected, unaccepted])
-                await mockPrepare(o);
-              assert.equal((await readDeal(d)).stock, 0);
-              const cancelled = await request(
-                "/api/orders/" + customer.id + "/cancel",
-                "POST",
-                buyer
-              );
-              assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
-              assert.equal(cancelled.data.status, "CANCELLED");
-              const reject = await request(
-                "/api/owner/orders/" + rejected.id + "/reject",
-                "POST"
-              );
-              assert.equal(reject.status, 200, JSON.stringify(reject));
-              assert.equal(reject.data.status, "CANCELLED");
-              await pool.query(
-                "UPDATE commerce_orders SET accept_deadline=? WHERE id=?",
-                [new Date(Date.now() - 1000), unaccepted.id]
-              );
-              await payments.sweepOrders();
-              assert.equal(
-                (await request("/api/orders/" + unaccepted.id, "GET", buyer))
-                  .data.status,
-                "CANCELLED"
-              );
-              // 이미 환불된 주문을 다시 처리해도 재고가 두 번 복원되지 않는다.
-              await payments.sweepOrders();
-              await request("/api/orders/" + customer.id + "/cancel", "POST", buyer);
-            });
-            for (const o of [customer, rejected, unaccepted])
-              assert.equal((await paymentRow(o)).state, "REFUNDED");
-            assert.equal((await readDeal(d)).stock, 3);
-          });
-        }
-      );
-      await t.test(
-        "mock orders are still refunded in the DB after PAYMENT_MODE is turned off",
-        async () => {
-          configured();
-          const d = await deal({ stock: 1 }),
-            o = (await order(d.id)).data;
-          await withPaymentMode("mock", () =>
-            withoutProvider(() => mockPrepare(o))
-          );
-          assert.equal((await readDeal(d)).stock, 0);
-          await withPaymentMode(undefined, () =>
-            withoutProvider(async () => {
-              assert.equal(
-                (await request("/api/orders/" + o.id, "GET", buyer)).data
-                  .status,
-                "PAID"
-              );
-              const cancelled = await request(
-                "/api/orders/" + o.id + "/cancel",
-                "POST",
-                buyer
-              );
-              assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
-              assert.equal(cancelled.data.status, "CANCELLED");
-            })
-          );
-          assert.equal((await paymentRow(o)).state, "REFUNDED");
-          assert.equal((await readDeal(d)).stock, 1);
-        }
-      );
-      await t.test(
-        "empty PAYMENT_MODE without KakaoPay settings keeps payment unavailable",
-        async () => {
-          configured();
-          const d = await deal(),
-            o = (await order(d.id)).data;
-          await withPaymentMode(undefined, async () => {
-            delete process.env.KAKAOPAY_SECRET_KEY;
-            delete process.env.KAKAOPAY_CID;
-            delete process.env.KAKAOPAY_CALLBACK_BASE_URL;
-            try {
-              await withoutProvider(async () => {
-                const quote = await request(
-                  "/api/orders/quote",
-                  "POST",
-                  buyer,
-                  { dealId: d.id, quantity: 1 }
-                );
-                assert.equal(quote.data.paymentAvailable, false);
-                assert.equal(
-                  (
-                    await request("/api/orders/" + o.id + "/pay", "POST", buyer, {
-                      idempotencyKey: randomUUID(),
-                    })
-                  ).status,
-                  503
-                );
-              });
-              assert.equal((await paymentRow(o)).state, "NONE");
-              await request("/api/orders/" + o.id + "/cancel", "POST", buyer);
-            } finally {
-              configured();
-            }
-          });
-        }
-      );
+        const stubs={...paymentGateway};for(const name of Object.keys(stubs))paymentGateway[name]=async()=>{throw Error("legacy provider call");};
+        try{
+          assert.equal((await request("/api/orders/"+list[0].id+"/cancel","POST",buyer)).data.status,"CANCELLED");
+          assert.equal((await request("/api/owner/orders/"+list[1].id+"/reject","POST")).data.status,"CANCELLED");
+          await pool.query("UPDATE commerce_orders SET accept_deadline=? WHERE id=?",[new Date(Date.now()-1000),list[2].id]);
+          await payments.sweepOrders();await payments.sweepOrders();
+          assert.equal((await request("/api/orders/"+list[2].id,"GET",buyer)).data.status,"CANCELLED");assert.equal((await readDeal(d)).stock,3);
+        }finally{Object.assign(paymentGateway,stubs);}
+      });
     } finally {
       Object.assign(paymentGateway, originalGateway);
       for (const key of Object.keys(process.env))

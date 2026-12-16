@@ -9,6 +9,7 @@
     "dev:mvp:claude": "node scripts/start-mvp.cjs mysql-seed claude",
     "smoke:mvp": "node scripts/smoke-mvp.cjs",
     "check:payment": "npm run build && node scripts/check-payment.cjs",
+    "check:payment:server": "node scripts/check-payment.cjs --server",
     "payment:relay": "node scripts/payment-callback-relay.cjs",
     "smoke:payment-demo": "npm run build && node scripts/smoke-payment-demo.cjs",
     "test": "npm run build && node --test tests/*.cjs",

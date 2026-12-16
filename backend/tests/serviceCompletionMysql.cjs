@@ -6,7 +6,7 @@ const {once}=require('node:events');
 const port=process.env.SERVICE_COMPLETION_TEST_PORT;
 const password=process.env.SERVICE_COMPLETION_TEST_PASSWORD ?? 'completion-test-only';
 if(port) Object.assign(process.env,{DB_HOST:'127.0.0.1',DB_PORT:port,DB_USER:'root',DB_PASSWORD:password,
- DB_NAME:'coffee_completion_test_'+process.pid,JWT_SECRET:randomBytes(32).toString('hex'),MVP_CATALOG_MODE:'mysql-seed',PAYMENT_MODE:'mock'});
+ DB_NAME:'coffee_completion_test_'+process.pid,JWT_SECRET:randomBytes(32).toString('hex'),MVP_CATALOG_MODE:'mysql-seed',KAKAOPAY_SECRET_KEY:'test-only',KAKAOPAY_CID:'TC0ONETIME',KAKAOPAY_CALLBACK_BASE_URL:'https://payment.example'});
 
 test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천, 쿠폰 경쟁·환불, 픽업 알림·설정', {skip:!port,timeout:60000},async t=>{
  const mysql=require('mysql2/promise');
@@ -15,6 +15,11 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
  const admin=await mysql.createConnection({host:'127.0.0.1',port:Number(port),user:'root',password,multipleStatements:true});
  const {pool}=require('../dist/config/db');
  let server;
+ const gateway=require('../dist/modules/commerce/gateway').paymentGateway,originalGateway={...gateway},providers=new Map(),states=new Map();
+ gateway.ready=async(o,state)=>{const r={tid:'T'+o.id,partner_order_id:o.id,partner_user_id:o.userId,amount:{total:o.total},status:'READY'};providers.set(r.tid,r);states.set(o.id,state);return {tid:r.tid,url:'https://online-payment.kakaopay.com/test'};};
+ gateway.lookup=async tid=>providers.get(tid);
+ gateway.approve=async(_o,tid)=>{const r={...providers.get(tid),status:'SUCCESS_PAYMENT'};providers.set(tid,r);return r;};
+ gateway.cancel=async(tid,total)=>{const r={...providers.get(tid),status:'CANCEL_PAYMENT',canceled_amount:{total}};providers.set(tid,r);return r;};
  try {
   await admin.query('CREATE DATABASE '+db+' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
   await admin.changeUser({database:db});
@@ -148,6 +153,8 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   });
   await t.test('결제 확정·픽업 준비 알림·재요청 중복 방지·환불 후 쿠폰과 재고 복구',async()=>{
    assert.equal((await call('/orders/'+orderId+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
+   assert.equal((await call('/orders/'+orderId)).data.status,'PENDING_PAYMENT');
+   await require('../dist/modules/commerce/payments').paymentCallback(orderId,states.get(orderId),'approve','test-pg');
    assert.equal((await call('/coupons')).data[0].status,'USED');
    assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,200);
    assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,200);
@@ -156,6 +163,8 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    const next=await call('/orders','POST',{dealId,couponId,quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
    assert.equal(next.status,201);orderId=next.data.id;
    assert.equal((await call('/orders/'+orderId+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
+   assert.equal((await call('/orders/'+orderId)).data.status,'PENDING_PAYMENT');
+   await require('../dist/modules/commerce/payments').paymentCallback(orderId,states.get(orderId),'approve','test-pg');
    assert.equal((await call('/owner/orders/'+orderId+'/accept','POST',{},owner)).status,200);
    assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
    assert.equal((await call('/owner/orders/'+orderId+'/ready','POST',{},owner)).status,200);
@@ -284,6 +293,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    } finally {await admin.changeUser({database:db});await admin.query('DROP DATABASE IF EXISTS '+legacy);}
   });
  } finally {
+  Object.assign(gateway,originalGateway);
   if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
   await pool.end();await admin.query('DROP DATABASE IF EXISTS '+db);await admin.end();
  }

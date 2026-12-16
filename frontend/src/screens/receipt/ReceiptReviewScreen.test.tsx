@@ -73,6 +73,7 @@ test('영수증 인증 저장은 리뷰로 돌아가지 않고, 리뷰 가능 �
   const receipt: ReceiptDraft = {
     ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', purchasedAt: '2026-12-15T08:42:00Z',
     storeCandidates: [{ cafeId: '101', name: '테스트 카페 행신점', address: '경기 고양시 중앙로 1' }],
+    storeCandidatesProof: '101.abcdefghijklmnopqrstuvwxyz012345678901234',
   };
   (api.post as jest.Mock).mockResolvedValue([{ ...receipt.items[0], source: 'ocr', id: 'purchase-id', cafeId: '101', cafeName: receipt.storeName, menuName: '아메리카노', purchasedAt: receipt.purchasedAt, total: 2000, verified: true, receiptId: receipt.id }]);
   const invalidate = jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
@@ -87,6 +88,7 @@ test('영수증 인증 저장은 리뷰로 돌아가지 않고, 리뷰 가능 �
     await act(async () => control(tree, 'receipt-save').props.onPress());
     expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', expect.objectContaining({
       receiptCafeId: '101',
+      receiptCafeProof: '101.abcdefghijklmnopqrstuvwxyz012345678901234',
       items: [expect.objectContaining({ source: 'ocr', receiptId: 'receipt-id', cafeId: '101', cafeName: '테스트 카페 행신점' })],
     }));
     expect(popTo).not.toHaveBeenCalled();
@@ -616,7 +618,7 @@ test('an unexplained 409 keeps the request key so a lost response is never saved
   await act(() => tree.unmount());
 });
 
-test('직접 검색한 다른 매장은 저장 전에 리뷰 불가를 알리고 선택한 매장명을 전송한다', async () => {
+test('직접 검색한 후보 밖 매장은 저장 전에 리뷰 불가를 알리고 매장명만 개인 기록에 보낸다', async () => {
   useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   const found = { id: '9007', name: '빽다방 행신역점', address: '경기도 고양시 덕양구 충경로 52', latitude: 37.6, longitude: 126.8 };
   mockUseResource.mockImplementation((path: string, query: { query?: string } | undefined, enabled: boolean) =>
@@ -627,6 +629,7 @@ test('직접 검색한 다른 매장은 저장 전에 리뷰 불가를 알리고
   const receipt: ReceiptDraft = {
     ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', storeName: '빽다방 행신점', purchasedAt: '2026-12-15T08:42:00Z',
     storeCandidates: [{ cafeId: '101', name: '빽다방 행신점', address: '경기 고양시 중앙로 1' }],
+    storeCandidatesProof: '101.abcdefghijklmnopqrstuvwxyz012345678901234',
     items: [{ ...draft.items[0], matchedMenuId: '1', standardMenuName: '아메리카노' }],
   };
   (api.post as jest.Mock).mockResolvedValue([]);
@@ -642,9 +645,35 @@ test('직접 검색한 다른 매장은 저장 전에 리뷰 불가를 알리고
     expect(JSON.stringify(tree.toJSON())).not.toContain('메뉴 매칭됨');
     await act(async () => control(tree, 'receipt-save').props.onPress());
     const body = (api.post as jest.Mock).mock.calls[0][1];
-    expect(body.receiptCafeId).toBe('9007');
-    expect(body.items[0]).toMatchObject({ cafeId: '9007', cafeName: '빽다방 행신역점', receiptId: 'receipt-id' });
+    expect(body.receiptCafeId).toBeNull();
+    expect(body).not.toHaveProperty('receiptCafeProof');
+    expect(body.items[0]).toMatchObject({ cafeName: '빽다방 행신역점', receiptId: 'receipt-id' });
+    expect(body.items[0]).not.toHaveProperty('cafeId');
   } finally { await act(() => tree.unmount()); }
+});
+
+test('서버 서명이 없으면 서버가 찾은 매장은 그 연결을 그대로 두고, 다른 후보는 인증 매장으로 보내지 않는다', async () => {
+  useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const receipt: ReceiptDraft = {
+    ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', purchasedAt: '2026-12-15T08:42:00Z',
+    storeCandidates: [
+      { cafeId: '101', name: '테스트 카페 행신점', address: '' },
+      { cafeId: '102', name: '테스트 카페 다른점', address: '' },
+    ],
+  };
+  (api.post as jest.Mock).mockResolvedValue([]);
+  for (const [label, expected] of [['테스트 카페 행신점 선택', undefined], ['테스트 카페 다른점 선택', null]] as const) {
+    (api.post as jest.Mock).mockClear();
+    const { tree } = await render(receipt);
+    try {
+      await pickStore(tree, label);
+      await act(async () => control(tree, 'receipt-save').props.onPress());
+      const body = (api.post as jest.Mock).mock.calls[0][1];
+      if (expected === undefined) expect(body).not.toHaveProperty('receiptCafeId');
+      else expect(body.receiptCafeId).toBeNull();
+      expect(body).not.toHaveProperty('receiptCafeProof');
+    } finally { await act(() => tree.unmount()); }
+  }
 });
 
 test('로그인하지 않았거나 인증할 수 없는 영수증에는 방문 매장 확인을 보여 주지 않는다', async () => {

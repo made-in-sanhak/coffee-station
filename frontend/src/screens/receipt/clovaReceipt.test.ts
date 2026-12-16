@@ -196,4 +196,7 @@ test('서버가 보낸 매장 후보는 올바른 것만 다섯 개까지 받는
   expect(draft.storeCandidates?.map(c => c.cafeId)).toEqual(['9007', '9009', '9010', '9011', '9012']);
   expect(draft.storeCandidates?.[0]).toMatchObject({ name: '빽다방 행신역점', address: '경기 고양시' });
   expect(clovaReceiptDraft({ ...server, storeCandidates: 'x' }).storeCandidates ?? []).toEqual([]);
+  const proof = '9007,9009.abcdefghijklmnopqrstuvwxyz012345678901234';
+  expect(clovaReceiptDraft({ ...server, storeCandidatesProof: proof }).storeCandidatesProof).toBe(proof);
+  expect(clovaReceiptDraft({ ...server, storeCandidatesProof: 'bad proof' }).storeCandidatesProof).toBeUndefined();
 });

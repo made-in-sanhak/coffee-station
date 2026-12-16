@@ -188,6 +188,8 @@ export function clovaReceiptDraft(value: unknown): ReceiptDraft {
         ? { storeMatch: draft.storeMatch }
         : {}),
       ...storeCandidatesOf(draft.storeCandidates),
+      ...(typeof draft.storeCandidatesProof === 'string' && /^[0-9,]{1,200}\.[A-Za-z0-9_-]{20,100}$/.test(draft.storeCandidatesProof)
+        ? { storeCandidatesProof: draft.storeCandidatesProof } : {}),
       purchasedAt: draft.purchasedAt,
       total: draft.total,
       items: draft.items as ReceiptItem[],

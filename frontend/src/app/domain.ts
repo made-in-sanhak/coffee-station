@@ -129,6 +129,8 @@ export interface ReceiptDraft {
   storeMatch?: 'address' | 'conflict' | 'ambiguous';
   // 서버가 영수증 이름·주소·브랜드로 찾은 등록 매장. 사용자가 방문 매장을 확인할 때 먼저 보여 줘요.
   storeCandidates?: ReceiptStoreCandidate[];
+  // 서버가 storeCandidates에 붙인 서명. 구매 저장 때 그대로 돌려보내야 후보 매장을 인증 매장으로 연결해요.
+  storeCandidatesProof?: string;
   purchasedAt: string;
   total: number | null;
   items: ReceiptItem[];

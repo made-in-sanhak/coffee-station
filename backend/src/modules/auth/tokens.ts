@@ -16,13 +16,15 @@ export interface AccessClaims {
   sessionId?: string;
 }
 const TEST_SECRET = randomBytes(32).toString('hex');
-function signingKey(): Buffer | null {
+// JWT_SECRET에서 용도별 서명 키를 나눠 만듭니다. 용도가 다르면 서로의 서명을 받아들이지 않습니다.
+export function purposeKey(purpose: string): Buffer | null {
   const secret = env.jwtSecret || (env.nodeEnv === 'test' ? TEST_SECRET : '');
   return secret.length >= 32 && !/^(change-me|test-secret)/.test(secret)
-    ? createHmac('sha256', secret)
-        .update('coffee-station/auth/access-token/v1')
-        .digest()
+    ? createHmac('sha256', secret).update(purpose).digest()
     : null;
+}
+function signingKey(): Buffer | null {
+  return purposeKey('coffee-station/auth/access-token/v1');
 }
 export function assertAccessTokenSigner() {
   if (!signingKey())

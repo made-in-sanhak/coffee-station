@@ -3,6 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import type { RowDataPacket, PoolConnection } from "mysql2/promise";
 import { pool } from "../../config/db";
 import { transaction } from "../../config/transaction";
+import { storeCandidateAllowed } from "../receipts/storeProof";
 import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
@@ -147,7 +148,7 @@ function receiptCafeIdOf(value: unknown, hasReceipt: boolean): string | null | u
   return value;
 }
 router.post("/batch", async (req, res) => {
-  const { items, idempotencyKey, receiptCafeId: rawReceiptCafeId } = req.body ?? {};
+  const { items, idempotencyKey, receiptCafeId: rawReceiptCafeId, receiptCafeProof } = req.body ?? {};
   if (
     typeof idempotencyKey !== "string" ||
     !/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey)
@@ -161,8 +162,12 @@ router.post("/batch", async (req, res) => {
   if (receiptIds.size > 1)
     throw new AppError(400, "한 번에 영수증 한 장의 기록만 저장할 수 있습니다.");
   const receiptId = records[0].receiptId;
-  // 선택한 매장은 개인 기록에 사용합니다. 이전 앱이 생략하면 스캔 결과를 유지합니다.
+  // 영수증 인증 때 사용자가 확인한 방문 매장입니다. 문자열은 스캔 때 서버가 서명한 후보 매장 ID,
+  // null은 '인증 매장 없음'(후보 밖 매장은 개인 기록에만 남김)이며, 생략하면(이전 앱) 스캔 때 서버가 찾은 매장을 그대로 씁니다.
   const receiptCafeId = receiptCafeIdOf(rawReceiptCafeId, !!receiptId);
+  // 후보 밖 매장을 인증 매장으로 올리면 다른 매장의 리뷰 자격·점주 집계를 얻을 수 있어 서버에서 막습니다.
+  if (receiptCafeId && !storeCandidateAllowed(receiptId!, receiptCafeProof, receiptCafeId))
+    throw new AppError(400, "영수증에서 찾은 매장 후보 중에서만 방문 매장을 확인할 수 있습니다.");
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(receiptCafeId === undefined ? records : { records, receiptCafeId }))
     .digest("hex");
@@ -199,9 +204,13 @@ router.post("/batch", async (req, res) => {
         `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
          JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]);
       const matched = matchedCafes[0];
-      // 리뷰·점주 집계에는 스캔 때 서버가 연결한 매장만 사용합니다.
-      // 다른 곳을 고르거나 매장을 거부하면 인증 연결을 해제하고 개인 기록에만 이름을 남깁니다.
-      if (matched && receiptCafeId !== undefined && receiptCafeId !== matched.cafeId) {
+      // 리뷰·점주 집계에는 스캔 때 서버가 찾은 매장, 또는 서버가 서명한 후보 중 사용자가 고른 매장만 씁니다(위에서 서명 확인).
+      // 매장을 거부하면(null) 인증 연결을 해제하고 개인 기록에만 이름을 남깁니다.
+      if (receiptCafeId && receiptCafeId !== matched?.cafeId) {
+        await conn.query("DELETE FROM receipt_cafes WHERE receipt_id=?", [receiptId]);
+        await conn.query("INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,?)", [receiptId, receiptCafeId]);
+        receiptStoreId = receiptCafeId;
+      } else if (matched && receiptCafeId === null) {
         await conn.query("DELETE FROM receipt_cafes WHERE receipt_id=?", [receiptId]);
       } else if (matched) {
         receiptStoreId = matched.cafeId;

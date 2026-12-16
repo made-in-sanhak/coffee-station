@@ -6,6 +6,7 @@ const { app } = require('../dist/app');
 const { pool } = require('../dist/config/db');
 const { userStore } = require('../dist/modules/auth/userStore');
 const { signAccessToken } = require('../dist/modules/auth/tokens');
+const { signStoreCandidates, storeCandidateAllowed, storeCandidatesProof } = require('../dist/modules/receipts/storeProof');
 
 const receiptId = '11111111-1111-4111-8111-111111111111';
 const item = {
@@ -54,11 +55,13 @@ async function save(t, body, connection) {
     await new Promise(resolve => server.close(resolve));
   }
 }
+// 스캔 때 서버가 이 영수증에 준 후보(빽다방 행신역점·빽다방 다른 지점)의 서명입니다.
+const proof = signStoreCandidates(receiptId, ['9007', '9018']);
 const index = (calls, prefix) => calls.findIndex(call => call.sql.startsWith(prefix));
 
 test('서버가 찾은 매장을 확인하면 기존 인증 연결을 유지한다', async t => {
   const conn = fakeConnection();
-  const result = await save(t, { receiptCafeId: '9007' }, conn);
+  const result = await save(t, { receiptCafeId: '9007', receiptCafeProof: proof }, conn);
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(index(conn.calls, 'DELETE FROM receipt_cafes'), -1);
   assert.equal(index(conn.calls, 'INSERT INTO receipt_cafes'), -1);
@@ -67,12 +70,27 @@ test('서버가 찾은 매장을 확인하면 기존 인증 연결을 유지한�
   assert.equal(purchase.params[4], '빽다방 행신역점');
 });
 
-test('OCR 매장을 찾지 못하면 검색으로 선택한 매장은 이름만 저장한다', async t => {
+test('OCR이 매장을 하나로 정하지 못해도 서명된 후보에서 고른 매장은 인증 매장으로 연결한다', async t => {
   const conn = fakeConnection({ matched: false });
-  assert.equal((await save(t, { receiptCafeId: '9007' }, conn)).status, 200);
-  assert.equal(index(conn.calls, 'INSERT INTO receipt_cafes'), -1);
+  assert.equal((await save(t, { receiptCafeId: '9018', receiptCafeProof: proof }, conn)).status, 200);
+  const linked = index(conn.calls, 'INSERT INTO receipt_cafes');
+  assert.ok(linked > index(conn.calls, "UPDATE receipts SET status='CONFIRMED'"));
+  assert.deepEqual(conn.calls[linked].params, [receiptId, '9018']);
   const purchase = conn.calls.find(call => call.sql.startsWith('INSERT INTO user_purchases'));
-  assert.deepEqual(purchase.params.slice(3, 5), [null, '빽다방 행신역점']);
+  assert.equal(purchase.params[3], '9018');
+});
+
+test('검색으로 고른 후보 밖 매장은 서명이 없어 인증 전에 거절한다(앱은 null과 매장명으로 보냄)', async t => {
+  const conn = fakeConnection({ matched: false });
+  assert.equal((await save(t, { receiptCafeId: '9007' }, conn)).status, 400);
+  assert.equal(index(conn.calls, "UPDATE receipts SET status='CONFIRMED'"), -1);
+  t.mock.restoreAll();
+  const named = fakeConnection({ matched: false });
+  const result = await save(t, { receiptCafeId: null, items: [{ ...item, cafeName: '검색한 매장' }] }, named);
+  assert.equal(result.status, 200);
+  assert.equal(index(named.calls, 'INSERT INTO receipt_cafes'), -1);
+  const purchase = named.calls.find(call => call.sql.startsWith('INSERT INTO user_purchases'));
+  assert.deepEqual(purchase.params.slice(3, 5), [null, '검색한 매장']);
 });
 
 test("'등록되지 않은 매장'을 고르면 서버가 찾은 매장 연결도 지우고 인증은 그대로 한다", async t => {
@@ -92,7 +110,7 @@ test('방문 매장을 보내지 않은 이전 앱은 스캔 때 서버가 찾�
 
 test('없는 매장·잘못된 형식·영수증 없는 기록의 방문 매장은 인증 전에 거절한다', async t => {
   const missing = fakeConnection({ cafeExists: false });
-  assert.equal((await save(t, { receiptCafeId: '999999' }, missing)).status, 400);
+  assert.equal((await save(t, { receiptCafeId: '9007', receiptCafeProof: proof }, missing)).status, 400);
   assert.equal(index(missing.calls, "UPDATE receipts SET status='CONFIRMED'"), -1);
   for (const receiptCafeId of ['abc', 9007, '0']) {
     const conn = fakeConnection();
@@ -106,10 +124,39 @@ test('없는 매장·잘못된 형식·영수증 없는 기록의 방문 매장�
 test('영수증 인증 3장째마다 쿠폰을 한 장 발급하고 1·2장째에는 발급하지 않는다', async t => {
   for (const [confirmedCount, issued] of [[1, false], [2, false], [3, true], [6, true]]) {
     const conn = fakeConnection({ confirmedCount });
-    assert.equal((await save(t, { receiptCafeId: '9007' }, conn)).status, 200);
+    assert.equal((await save(t, { receiptCafeId: '9007', receiptCafeProof: proof }, conn)).status, 200);
     const coupon = conn.calls.find(call => call.sql.startsWith('INSERT INTO coupons'));
     assert.equal(!!coupon, issued, `인증 ${confirmedCount}장`);
     if (coupon) assert.equal(coupon.params[2], `RECEIPT:7:${confirmedCount / 3}`);
     t.mock.restoreAll();
   }
+});
+
+test('서명된 후보 밖 매장이나 서명 없는 매장은 인증 매장으로 올리지 않는다', async t => {
+  const other = '22222222-2222-4222-8222-222222222222';
+  const cases = [
+    { receiptCafeId: '9006', receiptCafeProof: proof },                          // 후보 밖 매장
+    { receiptCafeId: '9007' },                                                 // 서명 없음
+    { receiptCafeId: '9006', receiptCafeProof: '9006,9007.' + proof.split('.')[1] }, // 후보 목록 위조
+    { receiptCafeId: '9007', receiptCafeProof: signStoreCandidates(other, ['9007']) }, // 다른 영수증의 서명
+    { receiptCafeId: '9007', receiptCafeProof: 'x'.repeat(400) },
+  ];
+  for (const body of cases) {
+    const conn = fakeConnection();
+    const result = await save(t, body, conn);
+    assert.equal(result.status, 400, JSON.stringify(body));
+    assert.equal(index(conn.calls, "UPDATE receipts SET status='CONFIRMED'"), -1);
+    assert.equal(index(conn.calls, 'INSERT INTO receipt_cafes'), -1);
+    t.mock.restoreAll();
+  }
+  assert.equal(storeCandidateAllowed(receiptId, proof, '9018'), true);
+  assert.equal(storeCandidateAllowed(receiptId, proof, '901'), false);
+  assert.equal(signStoreCandidates(receiptId, []), undefined);
+});
+
+test('스캔 응답은 인증할 수 있는 영수증의 후보에만 서명을 붙인다', () => {
+  const draft = { storeCandidates: [{ cafeId: '9007' }, { cafeId: '9018' }] };
+  assert.deepEqual(storeCandidatesProof(draft, { id: receiptId }), { storeCandidatesProof: proof });
+  assert.deepEqual(storeCandidatesProof(draft, { verificationNote: '로그인' }), {});
+  assert.deepEqual(storeCandidatesProof({}, { id: receiptId }), {});
 });

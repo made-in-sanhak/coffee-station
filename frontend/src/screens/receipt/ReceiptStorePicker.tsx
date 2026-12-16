@@ -40,7 +40,7 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
         <View style={s.flex}>
           <Text style={st.name}>{name}</Text>
           {!!address && <Text style={s.muted}>{address}</Text>}
-          {note && <Text style={[s.muted, s.green]}>{note}</Text>}
+          {note && <Text style={[s.muted, candidateIds.has(cafeId) && s.green]}>{note}</Text>}
         </View>
         {active && <Check size={18} color={tokens.green} />}
       </Pressable>
@@ -51,8 +51,8 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
     <View style={st.box} testID="receipt-store-picker">
       <Text style={st.title}>방문한 매장이 맞나요?</Text>
       <Text style={s.muted}>
-        {matchedCafeId
-          ? '영수증에서 찾은 매장을 선택하면 이 영수증으로 리뷰를 쓸 수 있어요.'
+        {matchedCafeId || candidates.length
+          ? '영수증에서 찾은 매장을 고르면 이 영수증으로 리뷰를 쓸 수 있어요. 다른 매장을 검색해 고르면 구매 기록에만 남아요.'
           : '영수증에서 매장을 확인하지 못했어요. 선택한 매장명은 구매 기록에만 남아요.'}
       </Text>
       {candidates.map(candidate => option(
@@ -68,7 +68,7 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
         editable={!disabled}
       />
       {results.error && search.length > 0 && <Empty message={results.error} onRetry={results.reload} />}
-      {found.map(cafe => option(cafe.id, cafe.name, cafe.address))}
+      {found.map(cafe => option(cafe.id, cafe.name, cafe.address, '구매 기록에만 남아요 · 리뷰 불가'))}
       {search.length > 0 && !results.loading && !results.error && found.length === 0 && (
         <Text style={s.muted}>검색한 매장이 없어요.</Text>
       )}

@@ -1,14 +1,17 @@
 // 설정값 자체를 출력하지 않는 테스트 결제 사전 검사. 결제사 호출/DB 쓰기/서버 시작 없음.
-const { env } = require('../dist/config/env');
-const { paymentSettings } = require('../dist/modules/commerce/gateway');
-
 async function main() {
+  const server = process.argv.includes('--server');
+  // 운영 컨테이너와 같은 비밀값 로더만 실행한다. 서버/유지보수 작업자는 시작하지 않는다.
+  if (server) await require('./start-with-secrets.cjs').loadSecrets();
+  // 설정 모듈은 로드 시 활성 AI 키까지 검사하므로 반드시 시크릿 적용 뒤 불러온다.
+  const { env } = require('../dist/config/env');
+  const { paymentSettings } = require('../dist/modules/commerce/gateway');
   let failures = 0;
   const check = (ok, message) => {
     console.log(`${ok ? 'OK' : '확인 필요'}: ${message}`);
     if (!ok) failures++;
   };
-  check(env.nodeEnv !== 'production', '테스트 시연용 환경');
+  if (!server) check(env.nodeEnv !== 'production', '로컬 테스트 시연용 환경 (--server로 공용 서버 설정 검사)');
   const key = process.env.KAKAOPAY_SECRET_KEY?.trim();
   check(Boolean(key) && !/^SECRET_KEY\s/i.test(key) && !/발급|여기에|change-me/i.test(key),
     '개발용 키 입력 및 접두사 중복 여부 (실제 키 유효성은 결제사에서 확인 필요)');
@@ -16,14 +19,19 @@ async function main() {
   try {
     const settings = paymentSettings();
     const url = new URL(settings.base);
-    check(url.protocol === 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      && !url.hostname.endsWith('.example.com') && !url.hostname.endsWith('.example'),
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    // 공용 콜백은 DNS 도메인을 사용한다. URL이 정규화한 축약/16진 IP도 거절한다.
+    const publicDomain = host.includes('.') && !require('node:net').isIP(host)
+      && !host.includes(':') && !['localhost', 'local', 'internal', 'example', 'example.com'].some(
+        suffix => host === suffix || host.endsWith('.' + suffix));
+    check(url.protocol === 'https:' && publicDomain,
     '기기에서 접속할 HTTPS 콜백 origin (도메인 등록·접속 확인은 별도)');
   } catch {
     check(false, 'KAKAOPAY_CALLBACK_BASE_URL에 경로 없는 HTTPS 주소 설정');
   }
-  check(process.env.USE_MOCK_API === 'false', 'USE_MOCK_API=false (변경 후 Metro 재시작 필요)');
-  check(Boolean(env.jwtSecret) && env.jwtSecret.length >= 32 && !env.jwtSecret.startsWith('change-me'),
+  if (!server) check(process.env.USE_MOCK_API === 'false', 'USE_MOCK_API=false (변경 후 Metro 재시작 필요)');
+  const jwtSecret = server ? process.env.JWT_SECRET : env.jwtSecret;
+  check(Boolean(jwtSecret) && jwtSecret.length >= 32 && !jwtSecret.startsWith('change-me'),
     '서비스 로그인용 JWT 서명 키 설정');
   if (process.argv.includes('--db')) {
     if (!['localhost', '127.0.0.1', '::1'].includes(env.db.host)) {

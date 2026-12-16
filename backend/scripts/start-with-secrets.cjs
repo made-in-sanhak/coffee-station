@@ -59,7 +59,7 @@ function requiredServerKeys(env) {
   const text = (key) => env[key]?.trim() ?? '';
   const required = ['DB_PASSWORD', 'JWT_SECRET', 'KAKAO_REST_API_KEY'];
   if (['claude', 'gemini'].includes(text('EXTRACTION_MODE'))) required.push('ANTHROPIC_API_KEY');
-  if (text('PAYMENT_MODE').toLowerCase() !== 'mock' && text('KAKAOPAY_CID') && text('KAKAOPAY_CALLBACK_BASE_URL'))
+  if (text('KAKAOPAY_CID') && text('KAKAOPAY_CALLBACK_BASE_URL'))
     required.push('KAKAOPAY_SECRET_KEY');
   if (text('PRODUCTION_DEMO_OCR_ENABLED') === 'true') {
     if (text('CLOVA_OCR_URL')) required.push('CLOVA_OCR_SECRET');

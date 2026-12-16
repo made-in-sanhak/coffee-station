@@ -15,9 +15,6 @@ import {
 } from "./model";
 import {
   isMockTid,
-  MOCK_TID_PREFIX,
-  mockPaymentMode,
-  mockPaymentReturnUrl,
   mockProviderOrder,
   paymentGateway,
   paymentSettings,
@@ -235,29 +232,6 @@ export async function preparePayment(
     r = await maintainOrder(conn, r);
     if (r.status !== "PENDING_PAYMENT")
       throw new AppError(409, "결제할 수 없는 주문 상태입니다.");
-    if (mockPaymentMode()) {
-      // 결제사 준비가 실패해 거래번호가 없는 주문은 승인된 적이 없으므로 모의 결제로 이어간다.
-      if (
-        !(
-          r.payment_state === "NONE" ||
-          (!r.tid && ["PREPARING", "UNKNOWN"].includes(r.payment_state))
-        )
-      )
-        throw new AppError(
-          409,
-          "이전 결제 요청 결과를 확인하고 있습니다. 주문 상태를 다시 확인해 주세요."
-        );
-      const url = mockPaymentReturnUrl(orderId);
-      await atomic(conn, async () => {
-        const fresh = await orderRow(conn, orderId, true);
-        await paid(conn, fresh);
-        await conn.query(
-          "UPDATE commerce_payments SET state='PAID',request_key=?,tid=?,payment_url=?,updated_at=? WHERE order_id=?",
-          [key, MOCK_TID_PREFIX + randomBytes(8).toString("hex"), url, new Date(), orderId]
-        );
-      });
-      return { orderId, paymentUrl: url };
-    }
     paymentSettings();
     if (r.payment_state === "READY") {
       if (r.payment_key !== key)

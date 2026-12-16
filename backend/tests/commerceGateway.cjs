@@ -18,6 +18,7 @@ test("payment settings fail closed, callback origins reject credentials and prod
     delete process.env.KAKAOPAY_SECRET_KEY;
     delete process.env.KAKAOPAY_CID;
     delete process.env.KAKAOPAY_CALLBACK_BASE_URL;
+    process.env.PAYMENT_MODE = "mock";
     assert.equal(paymentAvailable(), false);
     assert.throws(paymentSettings, { status: 503 });
     Object.assign(process.env, {

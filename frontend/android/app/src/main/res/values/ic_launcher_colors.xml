@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 로그인 화면의 tokens.deal과 같은 커피 주유소 노란색 -->
+    <color name="ic_launcher_background">#FFB21E</color>
+</resources>

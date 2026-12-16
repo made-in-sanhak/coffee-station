@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 44 44">
+  <rect width="44" height="44" rx="14" fill="#FFB21E"/>
+  <!-- LoginScreen: 44dp 노란 로고 + 22dp lucide Coffee, tokens.ink -->
+  <g transform="translate(11 11) scale(0.916666667)" fill="none" stroke="#15120F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 8H18C19.0609 8 20.0783 8.42143 20.8284 9.17157C21.5786 9.92172 22 10.9391 22 12C22 13.0609 21.5786 14.0783 20.8284 14.8284C20.0783 15.5786 19.0609 16 18 16H17"/>
+    <path d="M3 8H17V17C17 18.0609 16.5786 19.0783 15.8284 19.8284C15.0783 20.5786 14.0609 21 13 21H7C5.93913 21 4.92172 20.5786 4.17157 19.8284C3.42143 19.0783 3 18.0609 3 17V8Z"/>
+    <path d="M6 2V4M10 2V4M14 2V4"/>
+  </g>
+</svg>

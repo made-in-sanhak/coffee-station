@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 로그인 화면 Coffee(22dp) / 로고(44dp)의 비율. 마스크 안전 영역 중앙 배치. -->
+    <group android:translateX="36" android:translateY="36" android:scaleX="1.5" android:scaleY="1.5">
+        <path android:pathData="M17,8H18C19.0609,8 20.0783,8.42143 20.8284,9.17157C21.5786,9.92172 22,10.9391 22,12C22,13.0609 21.5786,14.0783 20.8284,14.8284C20.0783,15.5786 19.0609,16 18,16H17"
+            android:fillColor="@android:color/transparent" android:strokeColor="#15120F" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M3,8H17V17C17,18.0609 16.5786,19.0783 15.8284,19.8284C15.0783,20.5786 14.0609,21 13,21H7C5.93913,21 4.92172,20.5786 4.17157,19.8284C3.42143,19.0783 3,18.0609 3,17V8Z"
+            android:fillColor="@android:color/transparent" android:strokeColor="#15120F" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M6,2V4M10,2V4M14,2V4"
+            android:fillColor="@android:color/transparent" android:strokeColor="#15120F" android:strokeWidth="2" android:strokeLineCap="round" />
+    </group>
+</vector>

@@ -170,6 +170,14 @@ test('narrows cafes sharing a road address by exact name, then by brand, without
   assert.deepEqual((await match('커피')).storeCandidates.map(c => c.cafeId), ['9006', '9007']);
   assert.equal((await match('스타벅스')).storeCandidates.length, 2);
 
+  // 인증 매장으로 서명할 후보는 확정 매장, 또는 OCR 주소·전체 이름 근거가 있는 매장만입니다.
+  // A(9007) 영수증에 함께 보이는 같은 브랜드 다른 지점 B(9018)는 인증 후보가 아닙니다.
+  assert.deepEqual(exact.storeProofCafeIds, ['9007']);
+  assert.deepEqual((await match('빽다방')).storeProofCafeIds, ['9007']);
+  assert.deepEqual((await match('커피')).storeProofCafeIds, ['9006', '9007']);
+  assert.deepEqual(conflict.storeProofCafeIds, ['9018', '9006', '9007']);
+  assert.equal(brandOnlyResult.storeProofCafeIds, undefined);
+
   // 같은 주소에 같은 브랜드가 둘이면 브랜드로도 좁히지 않습니다.
   cafes.push({ id: '9999', name: '빽다방 행신2호점', address, brand: '빽다방' });
   assert.equal((await match('빽다방')).storeMatch, 'ambiguous');

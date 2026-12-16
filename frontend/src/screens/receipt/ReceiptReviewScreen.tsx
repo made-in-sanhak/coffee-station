@@ -115,15 +115,17 @@ export default function ReceiptReviewScreen({
   const otherStore = verifiable && storeChoice !== null &&
     (storeChoice === 'none' || storeChoice.cafeId !== draft.matchedCafeId);
   const menuUnconfirmed = needsStoreConfirmation || needsStoreChoice || otherStore;
-  // 서버가 서명한 후보 매장만 영수증 인증 매장(리뷰 자격·점주 집계)이 돼요.
-  // 검색으로 고른 후보 밖 매장은 구매 기록의 매장명으로만 남고 인증 매장은 비워요(null).
-  const chosenCandidate = storeChoice !== null && storeChoice !== 'none' &&
-    (draft.storeCandidates ?? []).some(candidate => candidate.cafeId === storeChoice.cafeId);
+  // 서버가 서명한 후보(서명 앞부분의 매장 ID 목록)만 영수증 인증 매장(리뷰 자격·점주 집계)이 돼요.
+  // 같은 브랜드의 다른 지점처럼 확인용으로만 보인 후보나 검색한 매장은 구매 기록의 매장명으로만 남고 인증 매장은 비워요(null).
+  // 서명이 없으면(이전 서버) 서버가 찾은 매장만 그 연결을 그대로 둬요.
+  const certifiedIds = draft.storeCandidatesProof
+    ? draft.storeCandidatesProof.split('.')[0].split(',')
+    : draft.matchedCafeId ? [draft.matchedCafeId] : [];
+  const certified = storeChoice !== null && storeChoice !== 'none' && certifiedIds.includes(storeChoice.cafeId);
   const receiptCafeId = !verifiable || storeChoice === null ? undefined
-    : storeChoice === 'none' || !chosenCandidate ? null
+    : storeChoice === 'none' || !certified ? null
     : draft.storeCandidatesProof ? storeChoice.cafeId
-    // 서명이 없으면(이전 서버) 서버가 찾은 매장을 고른 경우에만 그 연결을 그대로 둬요.
-    : storeChoice.cafeId === draft.matchedCafeId ? undefined : null;
+    : undefined;
   const chooseStore = (choice: Exclude<ReceiptStoreChoice, null>) => {
     if (saving || idempotencyKey.current) return;
     setStoreChoice(choice);
@@ -490,6 +492,7 @@ export default function ReceiptReviewScreen({
           <ReceiptStorePicker
             candidates={draft.storeCandidates ?? []}
             matchedCafeId={draft.matchedCafeId}
+            certifiedIds={certifiedIds}
             choice={storeChoice}
             onChoose={chooseStore}
             disabled={locked}

@@ -652,6 +652,30 @@ test('직접 검색한 후보 밖 매장은 저장 전에 리뷰 불가를 알�
   } finally { await act(() => tree.unmount()); }
 });
 
+test('서명되지 않은 후보(같은 브랜드 다른 지점)는 확인용으로만 보이고 인증 매장으로 보내지 않는다', async () => {
+  useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const receipt: ReceiptDraft = {
+    ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '9007', storeName: '빽다방 행신역점', purchasedAt: '2026-12-15T08:42:00Z',
+    storeCandidates: [
+      { cafeId: '9007', name: '빽다방 행신역점', address: '경기도 고양시 덕양구 충경로 52' },
+      { cafeId: '9018', name: '빽다방 행신햇빛마을점', address: '경기도 고양시 덕양구 중앙로 554' },
+    ],
+    storeCandidatesProof: '9007.abcdefghijklmnopqrstuvwxyz012345678901234',
+  };
+  (api.post as jest.Mock).mockResolvedValue([]);
+  const { tree } = await render(receipt);
+  try {
+    expect(JSON.stringify(tree.toJSON())).toContain('구매 기록에만 남아요 · 리뷰 불가');
+    await pickStore(tree, '빽다방 행신햇빛마을점 선택');
+    expect(control(tree, 'receipt-no-review-cafe')).toBeDefined();
+    await act(async () => control(tree, 'receipt-save').props.onPress());
+    const body = (api.post as jest.Mock).mock.calls[0][1];
+    expect(body.receiptCafeId).toBeNull();
+    expect(body).not.toHaveProperty('receiptCafeProof');
+    expect(body.items[0]).toMatchObject({ cafeName: '빽다방 행신햇빛마을점' });
+  } finally { await act(() => tree.unmount()); }
+});
+
 test('서버 서명이 없으면 서버가 찾은 매장은 그 연결을 그대로 두고, 다른 후보는 인증 매장으로 보내지 않는다', async () => {
   useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   const receipt: ReceiptDraft = {

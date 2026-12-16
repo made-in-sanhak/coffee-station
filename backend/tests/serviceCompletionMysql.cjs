@@ -119,6 +119,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   });
   const {registerReceiptScan}=require('../dist/modules/coupons/rewards');
   const {matchReceiptMenus}=require('../dist/modules/receipts/menuMatching');
+  const {signStoreCandidates}=require('../dist/modules/receipts/storeProof');
   const receiptIds=[];
   await t.test('주소로 매칭한 서버 영수증을 인증하고 점주 집계는 한 장당 한 번만 센다',async()=>{
    for(let n=0;n<3;n++){
@@ -126,9 +127,10 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     const matched=await matchReceiptMenus(raw);assert.equal(matched.matchedCafeId,'101');
     const receipt=await registerReceiptScan(buyer.id,{...raw,matchedCafeId:matched.matchedCafeId},randomUUID());
     receiptIds.push(receipt.id);
+    assert.deepEqual(matched.storeProofCafeIds,['101']);
     const input={idempotencyKey:randomUUID(),items:[{cafeId:'102',cafeName:'사용자가 바꾼 매장',menuName:'아메리카노',quantity:1,unitPrice:3000,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]};
     // 앱에서 같은 매장을 선택한 경우와 이전 앱이 선택을 생략한 경우 모두 OCR 연결을 유지합니다.
-    if(n===0) input.receiptCafeId='101';
+    if(n===0){input.receiptCafeId='101';input.receiptCafeProof=signStoreCandidates(receipt.id,matched.storeProofCafeIds);}
     const saved=await call('/purchases/batch','POST',input);assert.equal(saved.status,200);
     assert.equal(saved.data[0].cafeId,'101');
     assert.equal((await call('/purchases/batch','POST',input)).status,200);
@@ -212,15 +214,16 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   });
   let declinedReceiptId;
   await t.test('서명된 후보 매장만 인증 매장이 되고, 후보 밖 매장이나 거부한 영수증은 리뷰·점주 실적을 주지 않는다',async()=>{
-   const {signStoreCandidates}=require('../dist/modules/receipts/storeProof');
    const scan=async(n,storeName)=>{
     const raw={storeName,storeAddresses:['경기 고양시 덕양구 중앙로 100'],purchasedAt:new Date(Date.now()-600000*(n+1)).toISOString(),total:3000+n,items:[],scanned:true,verified:false};
     const matched=await matchReceiptMenus(raw);assert.equal(matched.matchedCafeId,'101');
     assert.deepEqual(matched.storeCandidates.map(c=>c.cafeId),['101']);
     const receipt=await registerReceiptScan(buyer.id,{...raw,matchedCafeId:matched.matchedCafeId},randomUUID());
-    const proof=signStoreCandidates(receipt.id,matched.storeCandidates.map(c=>c.cafeId));
+    assert.deepEqual(matched.storeProofCafeIds,['101']);
+    const proof=signStoreCandidates(receipt.id,matched.storeProofCafeIds);
+    // receiptCafeProof가 'omit'이면 필드를 아예 보내지 않습니다(서명 없는 요청).
     const save=async(receiptCafeId,receiptCafeProof=proof,cafeName='Made_In_Sanhak')=>{
-     const input={idempotencyKey:randomUUID(),receiptCafeId,receiptCafeProof,items:[{cafeName,menuName:'아메리카노',quantity:1,unitPrice:3000+n,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]};
+     const input={idempotencyKey:randomUUID(),receiptCafeId,...(receiptCafeProof==='omit'?{}:{receiptCafeProof}),items:[{cafeName,menuName:'아메리카노',quantity:1,unitPrice:3000+n,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]};
      const saved=await call('/purchases/batch','POST',input);
      if(saved.status===200)assert.deepEqual((await call('/purchases/batch','POST',input)).data,saved.data);
      return saved;
@@ -238,10 +241,10 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    // A(101) 영수증으로 후보 밖 B(102)를 인증 매장으로 올리려 하면 인증 전에 거절합니다(서명 위조·서명 없음 포함).
    assert.equal((await first.save('102')).status,400);
    assert.equal((await first.save('102',signStoreCandidates(first.receipt.id,['102']).replace(/.$/,c=>c==='A'?'B':'A'))).status,400);
-   assert.equal((await first.save('101',undefined)).status,400);
+   assert.equal((await first.save('101','omit')).status,400);
    assert.equal((await pool.query('SELECT status FROM receipts WHERE receipt_id=?',[first.receipt.id]))[0][0].status,'PENDING');
    // 앱은 검색으로 고른 후보 밖 매장을 null로 보내고 매장명만 개인 기록에 남깁니다.
-   const declined=await first.save(null,undefined,'다른 매장');
+   const declined=await first.save(null,'omit','다른 매장');
    assert.equal(declined.status,200,JSON.stringify(declined));
    assert.equal(declined.data[0].cafeId,undefined);
    assert.equal(declined.data[0].cafeName,'다른 매장');

@@ -13,13 +13,17 @@ export type ReceiptStoreChoice = { cafeId: string; name: string } | 'none' | nul
 interface Props {
   candidates: ReceiptStoreCandidate[];
   matchedCafeId?: string;
+  // 인증 매장으로 고를 수 있는(서버가 서명한) 후보. 나머지 후보는 확인용이라 리뷰를 쓸 수 없어요.
+  certifiedIds?: string[];
   choice: ReceiptStoreChoice;
   onChoose: (choice: Exclude<ReceiptStoreChoice, null>) => void;
   disabled?: boolean;
 }
 
 // 서버가 영수증에서 찾은 후보를 먼저 보여 주고, 없으면 등록 매장을 검색해 고르게 합니다.
-export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, onChoose, disabled }: Props) {
+const REVIEW_UNAVAILABLE = '구매 기록에만 남아요 · 리뷰 불가';
+
+export default function ReceiptStorePicker({ candidates, matchedCafeId, certifiedIds = [], choice, onChoose, disabled }: Props) {
   const [query, setQuery] = useState('');
   const search = query.trim();
   const results = useResource<Cafe[]>('/api/cafes', { query: search || undefined }, search.length > 0);
@@ -40,7 +44,7 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
         <View style={s.flex}>
           <Text style={st.name}>{name}</Text>
           {!!address && <Text style={s.muted}>{address}</Text>}
-          {note && <Text style={[s.muted, candidateIds.has(cafeId) && s.green]}>{note}</Text>}
+          {note && <Text style={[s.muted, note !== REVIEW_UNAVAILABLE && s.green]}>{note}</Text>}
         </View>
         {active && <Check size={18} color={tokens.green} />}
       </Pressable>
@@ -57,7 +61,8 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
       </Text>
       {candidates.map(candidate => option(
         candidate.cafeId, candidate.name, candidate.address,
-        candidate.cafeId === matchedCafeId ? '영수증에서 찾은 매장' : undefined,
+        candidate.cafeId === matchedCafeId ? '영수증에서 찾은 매장'
+          : certifiedIds.includes(candidate.cafeId) ? undefined : REVIEW_UNAVAILABLE,
       ))}
       <Field
         label="다른 매장 찾기"
@@ -68,7 +73,7 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
         editable={!disabled}
       />
       {results.error && search.length > 0 && <Empty message={results.error} onRetry={results.reload} />}
-      {found.map(cafe => option(cafe.id, cafe.name, cafe.address, '구매 기록에만 남아요 · 리뷰 불가'))}
+      {found.map(cafe => option(cafe.id, cafe.name, cafe.address, REVIEW_UNAVAILABLE))}
       {search.length > 0 && !results.loading && !results.error && found.length === 0 && (
         <Text style={s.muted}>검색한 매장이 없어요.</Text>
       )}

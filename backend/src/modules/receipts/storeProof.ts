@@ -29,12 +29,12 @@ export function storeCandidateAllowed(receiptId: string, proof: unknown, cafeId:
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-// 스캔 응답에 붙입니다. 인증할 수 있는 영수증(id가 있음)이고 후보가 있을 때만 서명을 줍니다.
+// 스캔 응답에 붙입니다. 인증할 수 있는 영수증(id가 있음)이고 인증 후보가 있을 때만 그 후보에 서명합니다.
 export function storeCandidatesProof(
-  draft: { storeCandidates?: { cafeId: string }[] },
+  draft: { storeProofCafeIds?: string[] },
   verification: { id: string } | { verificationNote: string },
 ): { storeCandidatesProof?: string } {
-  if (!('id' in verification) || !draft.storeCandidates?.length) return {};
-  const proof = signStoreCandidates(verification.id, draft.storeCandidates.map(c => c.cafeId));
+  if (!('id' in verification) || !draft.storeProofCafeIds?.length) return {};
+  const proof = signStoreCandidates(verification.id, draft.storeProofCafeIds);
   return proof ? { storeCandidatesProof: proof } : {};
 }

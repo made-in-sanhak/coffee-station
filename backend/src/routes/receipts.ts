@@ -136,9 +136,9 @@ router.post('/scan', (req, res, next) => {
       const matched = await matchReceiptMenusWithinDeadline(draft);
       const verification = await receiptVerification(req, res.locals.user?.id,
         { ...draft, matchedCafeId: matched.matchedCafeId }, String(req.body.base64));
-      const { storeAddresses: _storeAddresses, transactionRef: _transactionRef, ...publicDraft } =
+      const { storeAddresses: _storeAddresses, transactionRef: _transactionRef, storeProofCafeIds: _proofIds, ...publicDraft } =
         matched;
-      res.set('Cache-Control', 'no-store').json(ok({ ...publicDraft, ...verification, ...storeCandidatesProof(publicDraft, verification) }));
+      res.set('Cache-Control', 'no-store').json(ok({ ...publicDraft, ...verification, ...storeCandidatesProof(matched, verification) }));
     }).catch(next);
   });
 });

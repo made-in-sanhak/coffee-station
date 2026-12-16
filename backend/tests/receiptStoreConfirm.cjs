@@ -6,6 +6,7 @@ const { app } = require('../dist/app');
 const { pool } = require('../dist/config/db');
 const { userStore } = require('../dist/modules/auth/userStore');
 const { signAccessToken } = require('../dist/modules/auth/tokens');
+const { matchReceiptMenus } = require('../dist/modules/receipts/menuMatching');
 const { signStoreCandidates, storeCandidateAllowed, storeCandidatesProof } = require('../dist/modules/receipts/storeProof');
 
 const receiptId = '11111111-1111-4111-8111-111111111111';
@@ -155,8 +156,32 @@ test('서명된 후보 밖 매장이나 서명 없는 매장은 인증 매장으
 });
 
 test('스캔 응답은 인증할 수 있는 영수증의 후보에만 서명을 붙인다', () => {
-  const draft = { storeCandidates: [{ cafeId: '9007' }, { cafeId: '9018' }] };
+  const draft = { storeProofCafeIds: ['9007', '9018'] };
   assert.deepEqual(storeCandidatesProof(draft, { id: receiptId }), { storeCandidatesProof: proof });
   assert.deepEqual(storeCandidatesProof(draft, { verificationNote: '로그인' }), {});
   assert.deepEqual(storeCandidatesProof({}, { id: receiptId }), {});
+});
+
+test('A 지점 영수증 스캔의 서명으로 주소가 다른 같은 브랜드 B 지점을 인증 매장으로 고르지 못한다', async t => {
+  const cafes = [
+    { id: '9007', name: '빽다방 행신역점', address: '경기도 고양시 덕양구 충경로 52', brand: '빽다방' },
+    { id: '9018', name: '빽다방 행신햇빛마을점', address: '경기도 고양시 덕양구 중앙로 554', brand: '빽다방' },
+  ];
+  t.mock.method(pool, 'execute', async () => [cafes]);
+  const scanned = await matchReceiptMenus({
+    storeName: '빽다방', storeAddresses: ['경기 고양시 덕양구 충경로 52'], purchasedAt: item.purchasedAt,
+    total: 2000, items: [], scanned: true, verified: false,
+  });
+  // B는 확인용 후보로 보이지만 서명에는 들어가지 않습니다.
+  assert.deepEqual(scanned.storeCandidates.map(c => c.cafeId), ['9007', '9018']);
+  const { storeCandidatesProof: scanProof } = storeCandidatesProof(scanned, { id: receiptId });
+  assert.equal(scanProof.split('.')[0], '9007');
+  t.mock.restoreAll();
+  const forged = fakeConnection({ matched: false });
+  assert.equal((await save(t, { receiptCafeId: '9018', receiptCafeProof: scanProof }, forged)).status, 400);
+  assert.equal(index(forged.calls, "UPDATE receipts SET status='CONFIRMED'"), -1);
+  t.mock.restoreAll();
+  const chosen = fakeConnection({ matched: false });
+  assert.equal((await save(t, { receiptCafeId: '9007', receiptCafeProof: scanProof }, chosen)).status, 200);
+  assert.deepEqual(chosen.calls[index(chosen.calls, 'INSERT INTO receipt_cafes')].params, [receiptId, '9007']);
 });

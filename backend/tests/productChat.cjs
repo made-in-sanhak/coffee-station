@@ -54,6 +54,31 @@ test('natural language requires confirmation and preserves supported evidence',a
   assert.throws(()=>confirmProductChat('1',proposal.proposalId+'x'),e=>e.status===409);
 });
 
+test('자연어 메뉴 검색은 메뉴 단독과 가격·매장 특징을 함께 서명한다', async () => {
+  const menuOnly = await prepareProductChat('1', '아메리카노 파는 카페');
+  assert.equal(menuOnly.status, 'AWAITING_CONFIRMATION');
+  assert.equal(confirmProductChat('1', menuOnly.proposalId).menuName, '아메리카노');
+
+  const combined = await prepareProductChat('1', '바닐라 라떼 5천 원 이하인 조용한 카페 찾아줘');
+  assert.equal(combined.status, 'AWAITING_CONFIRMATION');
+  assert.equal(combined.evidence.menuName, '바닐라 라떼');
+  assert.deepEqual(confirmProductChat('1', combined.proposalId), {
+    maxPrice: 5000, purpose: null, tastes: [], menuName: '바닐라 라떼', features: ['QUIET'],
+  });
+});
+
+test('메뉴명이 원문 근거와 다르면 거부하고, 모의 모드는 여러 메뉴와 제외 요청을 되묻는다', async () => {
+  await assert.rejects(prepareProductChat('1', '아메리카노 파는 카페', async () => ({
+    conditions: {maxPrice: null, purpose: null, tastes: [], menuName: '카페라떼'},
+    evidence: {menuName: '아메리카노'}, unresolved: [],
+  })), error => error.status === 502);
+  for (const message of ['아메리카노랑 카페라떼 파는 카페', '아메리카노 빼고 추천해줘']) {
+    const proposal = await prepareProductChat('1', message);
+    assert.equal(proposal.status, 'NEEDS_CLARIFICATION');
+    assert.throws(() => confirmProductChat('1', proposal.proposalId), error => error.status === 409);
+  }
+});
+
 test('unsupported requests stay unresolved and never search',async()=>{
   const proposal=await prepareProductChat('1','산미 적은 커피를 찾아줘');
   assert.equal(proposal.status,'NEEDS_CLARIFICATION');

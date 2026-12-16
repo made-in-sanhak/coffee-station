@@ -22,7 +22,8 @@ const { claudeOutput } = require('./fixtures/productChatServer.cjs');
 const { llm } = require('../dist/common/llm');
 
 test('product routes require a session, and only the owner can confirm the signed conditions', async t => {
-  const budgets = [];
+  const searches = [];
+  const combinedMessage = '디카페인 아메리카노 5천 원 이하인 조용한 카페 찾아줘';
   let aiCalls = 0;
   const quota = new MockQuotaStore();
   t.mock.method(MysqlQuotaStore.prototype, 'reserve', quota.reserve.bind(quota));
@@ -32,12 +33,23 @@ test('product routes require a session, and only the owner can confirm the signe
   const token = userId => signAccessToken({ userId, role: 'USER' });
   const request = global.fetch;
   const extract = llm.extract;
-  llm.extract = async () => {
+  llm.extract = async ({user, schema}) => {
     aiCalls++;
+    if (user === combinedMessage) {
+      assert.ok(schema.properties.conditions.required.includes('menuName'));
+      assert.ok(schema.properties.evidence.required.includes('menuName'));
+      return {
+        conditions: {maxPrice: 5000, purpose: null, tastes: [], menuName: '디카페인 아메리카노', features: ['QUIET']},
+        evidence: {maxPrice: '5천 원 이하', purpose: null, tastes: null, menuName: '디카페인 아메리카노', features: '조용한'},
+        unresolved: [],
+      };
+    }
     return claudeOutput();
   };
-  pool.query = async (_query, params) => {
-    budgets.push(params);
+  t.mock.method(pool, 'query', async ({sql}, params) => {
+    searches.push({sql, params});
+    if (sql.includes('review_rank'))
+      return [[{cafe_id: '11', content: '조용해요.', source: 'USER', verified: 0}]];
     return [[{
       cafe_id: '11', cafe_name: '행신 카페', address: '행신로 1',
       latitude: '37.62', longitude: '126.83', rating_avg: '0', review_count: 0,
@@ -45,7 +57,7 @@ test('product routes require a session, and only the owner can confirm the signe
       category: 'COFFEE', size: '기본', option_name: 'ICE',
       price: 3000, source: 'DEMO', price_scope: 'STORE', option_rank: 1, caffeine_mg: 5,
     }]];
-  };
+  });
   const server = app.listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -64,16 +76,27 @@ test('product routes require a session, and only the owner can confirm the signe
     assert.equal(search.status, 200);
     assert.equal((await search.json()).data.items[0].matchedMenu.caffeineMg, 5);
     assert.equal(aiCalls, 0);
-    const prepared = await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' });
+    const prepared = await post('/chat/prepare', {
+      message: combinedMessage, selectedConditions: {maxPrice: null, purpose: null, tastes: []},
+    });
     assert.equal(prepared.status, 200);
     assert.equal(aiCalls, 1);
-    const { data: { proposalId } } = await prepared.json();
+    const { data: { proposalId, conditions, status } } = await prepared.json();
+    assert.equal(status, 'AWAITING_CONFIRMATION');
+    assert.equal(conditions.menuName, '디카페인 아메리카노');
     assert.equal((await post('/chat/confirm', { proposalId, confirmed: true, userId: 1 }, token(2))).status, 409);
     assert.equal((await post('/chat/confirm', { proposalId })).status, 409);
-    assert.equal((await post('/chat/confirm', {
+    const confirmed = await post('/chat/confirm', {
       proposalId, confirmed: true, conditions: { maxPrice: 3000 },
-    })).status, 200);
-    assert.deepEqual(budgets, [[3000], [5000]]);
+    });
+    assert.equal(confirmed.status, 200);
+    const {data: {items: [item]}} = await confirmed.json();
+    assert.equal(item.matchedMenu.name, '디카페인 아메리카노');
+    assert.match(item.reasons[0], /조용해요/);
+    assert.deepEqual(searches.map(search => search.params), [[3000], [5000, '아메리카노', '디카페인아메리카노'], ['11']]);
+    assert.match(searches[1].sql, /p\.price <= \?/);
+    assert.match(searches[1].sql, /m\.is_decaf = 1/);
+    assert.match(searches[1].sql, /REGEXP_REPLACE\(LOWER\(m\.standard_name\).* IN \(\?, \?\)/);
     assert.equal(aiCalls, 1);
     for (let attempt = 1; attempt < 10; attempt++) {
       assert.equal((await post('/chat/prepare', { message: '5천 원 이하 디카페인 메뉴를 찾아줘' })).status, 200);

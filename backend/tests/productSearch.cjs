@@ -137,6 +137,20 @@ function featureSearch(reviews) {
   return {calls, select};
 }
 
+test('메뉴명만으로 판매 중인 메뉴를 먼저 거르고, 해당 메뉴가 없으면 빈 결과를 반환한다', async () => {
+  const search = (menuName, matches) => searchProducts({menuName}, async (sql, params) => {
+    const ranked = sql.slice(sql.indexOf('FROM (SELECT'), sql.indexOf(') ranked'));
+    assert.match(ranked, /p\.sale_status = 'ON_SALE'/);
+    assert.match(ranked, /REGEXP_REPLACE\(LOWER\(m\.standard_name\).* IN \(\?\)/);
+    assert.deepEqual(params, [menuName.toLowerCase().replace(/\s+/g, '')]);
+    return matches;
+  });
+  const found = await search('바닐라 라떼', [row({menu_name: '바닐라라떼'})]);
+  assert.equal(found.items[0].matchedMenu.name, '바닐라라떼');
+  assert.deepEqual((await search('없는 메뉴', [])).items, []);
+  assert.throws(() => productConditions({menuName: 42}), error => error.status === 422);
+});
+
 test('가격순 3위 밖이어도 리뷰가 특징과 맞는 매장이 1위로 나오고, 미인증 리뷰는 인증처럼 표시하지 않는다', async () => {
   const {calls, select} = featureSearch([review('14','콘센트 있어서 작업하기 좋은 곳')]);
   const result = await searchProducts({features:['OUTLET','QUIET']}, select);

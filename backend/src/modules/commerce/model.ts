@@ -4,7 +4,7 @@ import { pool } from "../../config/db";
 import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { id, integer, object, text } from "../community/validation";
-import { couponIdOf, couponDiscount, reserveCoupon, settleCoupon } from './coupons';
+import { assertCouponAllowed, couponIdOf, couponDiscount, reserveCoupon, settleCoupon } from './coupons';
 import { regularOrderEligibleSql } from "./regularOrderEligibility";
 export type Db = typeof pool | PoolConnection;
 export const nowSql = "(UTC_TIMESTAMP(3) + INTERVAL 9 HOUR)";
@@ -271,6 +271,8 @@ export async function createOrder(userId: number, value: unknown) {
         throw new AppError(409, "이미 다른 주문으로 사용한 요청 키입니다.");
       return orderOutput(await orderRow(conn, existing[0].id));
     }
+    // 이미 만든 주문의 복구(위)는 그대로 두고, 새 주문에서만 타임딜 쿠폰을 거절합니다.
+    assertCouponAllowed(input, input.couponId);
     const d = await orderItem(conn, input, input.quantity, true);
     const subtotal = d.price * input.quantity;
     const discount = await couponDiscount(conn, input.couponId, userId, String(d.cafe_id), subtotal, true);

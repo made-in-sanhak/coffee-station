@@ -138,8 +138,16 @@ router.get("/", async (req, res) => {
   );
   res.json(ok(rows.map(output)));
 });
+function receiptCafeIdOf(value: unknown, hasReceipt: boolean): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (!hasReceipt) throw new AppError(400, "영수증 인증 기록에만 방문 매장을 확인할 수 있습니다.");
+  if (value === null) return null;
+  if (typeof value !== "string" || !/^[1-9]\d{0,17}$/.test(value))
+    throw new AppError(400, "방문 매장을 확인해 주세요.");
+  return value;
+}
 router.post("/batch", async (req, res) => {
-  const { items, idempotencyKey } = req.body ?? {};
+  const { items, idempotencyKey, receiptCafeId: rawReceiptCafeId } = req.body ?? {};
   if (
     typeof idempotencyKey !== "string" ||
     !/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey)
@@ -153,8 +161,11 @@ router.post("/batch", async (req, res) => {
   if (receiptIds.size > 1)
     throw new AppError(400, "한 번에 영수증 한 장의 기록만 저장할 수 있습니다.");
   const receiptId = records[0].receiptId;
+  // 영수증 인증 때 사용자가 확인한 방문 매장입니다. 문자열은 등록 매장 ID, null은 '등록되지 않은 매장'이며,
+  // 생략하면(이전 앱) 스캔 때 서버가 찾은 매장을 그대로 씁니다.
+  const receiptCafeId = receiptCafeIdOf(rawReceiptCafeId, !!receiptId);
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify(records))
+    .update(JSON.stringify(receiptCafeId === undefined ? records : { records, receiptCafeId }))
     .digest("hex");
   const saved = await transaction(async (conn) => {
     // 영수증 인증이 있으면 회원 잠금을 가장 먼저 잡습니다(rewards.ts lockRewardUser 설명 참고).
@@ -174,8 +185,20 @@ router.post("/batch", async (req, res) => {
       [userId, idempotencyKey]
     );
     // 같은 요청 키로 다시 보내면(응답 유실 후 재시도) 인증·발급 없이 저장된 기록만 돌려줍니다.
-    if (!existing.length && receiptId)
+    if (!existing.length && receiptId) {
+      if (receiptCafeId) {
+        const [cafes] = await conn.query<RowDataPacket[]>(
+          "SELECT cafe_id FROM cafes WHERE cafe_id=?", [receiptCafeId]);
+        if (!cafes.length) throw new AppError(400, "존재하지 않는 매장입니다.");
+      }
       await confirmReceipt(conn, userId, receiptId, idempotencyKey);
+      if (receiptCafeId !== undefined) {
+        // 확인한 매장이 리뷰 자격·점주 인증 집계에 쓰입니다. 인증과 같은 트랜잭션에서 바꿉니다.
+        await conn.query("DELETE FROM receipt_cafes WHERE receipt_id=?", [receiptId]);
+        if (receiptCafeId)
+          await conn.query("INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,?)", [receiptId, receiptCafeId]);
+      }
+    }
     const [matchedCafes] = receiptId ? await conn.query<RowDataPacket[]>(
       `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
        JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]) : [[]];

@@ -32,6 +32,12 @@ const draft: ReceiptDraft = {
 };
 const control = (tree: Renderer.ReactTestRenderer, id: string) =>
   tree.root.findAll(node => node.props.testID === id)[0];
+// 인증할 영수증은 저장 전에 방문 매장을 골라야 해요.
+const NO_STORE = '목록에 없는 매장이에요';
+const pickStore = async (tree: Renderer.ReactTestRenderer, label: string) => {
+  const option = tree.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')[0];
+  await act(() => option.props.onPress());
+};
 const render = async (value = draft, localPurchaseId?: string) => {
   const replace = jest.fn();
   const popTo = jest.fn();
@@ -64,15 +70,23 @@ beforeEach(() => {
 
 test('영수증 인증 저장은 리뷰로 돌아가지 않고, 리뷰 가능 매장 목록도 새로 불러오게 한다', async () => {
   useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
-  const receipt: ReceiptDraft = { ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', purchasedAt: '2026-12-15T08:42:00Z' };
+  const receipt: ReceiptDraft = {
+    ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', purchasedAt: '2026-12-15T08:42:00Z',
+    storeCandidates: [{ cafeId: '101', name: '테스트 카페 행신점', address: '경기 고양시 중앙로 1' }],
+  };
   (api.post as jest.Mock).mockResolvedValue([{ ...receipt.items[0], source: 'ocr', id: 'purchase-id', cafeId: '101', cafeName: receipt.storeName, menuName: '아메리카노', purchasedAt: receipt.purchasedAt, total: 2000, verified: true, receiptId: receipt.id }]);
   const invalidate = jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
   const { tree, popTo } = await render(receipt);
   try {
     expect(control(tree, 'receipt-no-review-cafe')).toBeUndefined();
+    // 방문 매장을 확인하기 전에는 저장할 수 없어요.
+    expect(control(tree, 'receipt-save').props.disabled).toBe(true);
+    expect(JSON.stringify(tree.toJSON())).toContain('영수증에서 찾은 매장');
+    await pickStore(tree, '테스트 카페 행신점 선택');
     await act(async () => control(tree, 'receipt-save').props.onPress());
     expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', expect.objectContaining({
-      items: [expect.objectContaining({ source: 'ocr', receiptId: 'receipt-id' })],
+      receiptCafeId: '101',
+      items: [expect.objectContaining({ source: 'ocr', receiptId: 'receipt-id', cafeId: '101', cafeName: '테스트 카페 행신점' })],
     }));
     expect(popTo).not.toHaveBeenCalled();
     const predicate = (invalidate.mock.calls[0][0] as unknown as { predicate: (query: { queryKey: unknown[] }) => boolean }).predicate;
@@ -86,17 +100,20 @@ test('영수증 인증 저장은 리뷰로 돌아가지 않고, 리뷰 가능 �
   }
 });
 
-test('등록 매장을 찾지 못한 인증 영수증은 리뷰에 쓸 수 없다고 알리고 저장은 막지 않는다', async () => {
+test('목록에 없는 매장을 고른 인증 영수증은 리뷰에 쓸 수 없다고 알리고 저장은 막지 않는다', async () => {
   useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   const receipt: ReceiptDraft = { ...draft, scanned: true, id: 'receipt-id', purchasedAt: '2026-12-15T08:42:00Z' };
   (api.post as jest.Mock).mockResolvedValue([{ ...receipt.items[0], source: 'ocr', id: 'purchase-id', cafeName: receipt.storeName, menuName: '아메리카노', purchasedAt: receipt.purchasedAt, total: 2000, verified: true, receiptId: receipt.id }]);
   const { tree } = await render(receipt);
   try {
+    expect(control(tree, 'receipt-no-review-cafe')).toBeUndefined();
+    await pickStore(tree, NO_STORE);
     expect(JSON.stringify(control(tree, 'receipt-no-review-cafe').props.children))
-      .toContain('등록된 매장을 찾지 못해 이 영수증으로는 리뷰를 쓸 수 없어요. 구매 기록과 쿠폰은 저장돼요.');
+      .toContain('등록된 매장이 아니라서 이 영수증으로는 리뷰를 쓸 수 없어요. 구매 기록과 도장은 저장돼요.');
     expect(control(tree, 'receipt-save').props.disabled).toBeFalsy();
     await act(async () => control(tree, 'receipt-save').props.onPress());
-    expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', expect.anything());
+    expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', expect.objectContaining({ receiptCafeId: null }));
+    expect((api.post as jest.Mock).mock.calls[0][1].items[0].cafeId).toBeUndefined();
   } finally { await act(() => tree.unmount()); }
 });
 
@@ -361,11 +378,13 @@ test('lost server response retries the original key without offering duplicate l
     id: 'receipt-id',
     verified: true,
   });
+  await pickStore(tree, NO_STORE);
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect(replace).not.toHaveBeenCalled();
   expect(usePersonalStore.getState().purchases).toHaveLength(0);
   expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', {
     idempotencyKey: 'test-random',
+    receiptCafeId: null,
     items: [
       expect.objectContaining({ receiptId: 'receipt-id', source: 'ocr' }),
     ],
@@ -505,11 +524,17 @@ test('a receipt the server can verify is saved with its receipt id and shows the
     user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null },
     accessToken: 'token',
   });
+  mockUseResource.mockImplementation((path: string, _query: unknown, enabled: boolean) =>
+    path === '/api/users/me/statistics' && enabled
+      ? { data: { receiptReward: { total: 5, progress: 2, target: 3 } }, error: null }
+      : { data: undefined, error: null },
+  );
   const receiptId = '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d';
   (api.post as jest.Mock).mockResolvedValue([]);
   const { tree, replace } = await render({ ...draft, scanned: true, id: receiptId });
   expect(control(tree, 'receipt-live-reward')).toBeDefined();
-  expect(JSON.stringify(tree.toJSON())).toContain('저장 후 인증되면');
+  expect(JSON.stringify(tree.toJSON())).toContain('세 번째 인증');
+  await pickStore(tree, NO_STORE);
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect((api.post as jest.Mock).mock.calls[0][1].items).toEqual([
     expect.objectContaining({ source: 'ocr', receiptId }),
@@ -555,9 +580,12 @@ test('a definitive receipt rejection unlocks retake and saves the same items wit
   const { tree, replace } = await render({ ...draft, scanned: true, id: receiptId });
   const retake = () =>
     tree.root.findAll(node => node.props.label === '다시 찍기' && node.props.onPress)[0];
+  await pickStore(tree, NO_STORE);
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect(replace).not.toHaveBeenCalled();
   expect(control(tree, 'receipt-verification-note').props.children).toBe(message);
+  // 인증이 거절되면 방문 매장 확인도 사라지고 미인증 기록으로 저장해요.
+  expect(control(tree, 'receipt-store-picker')).toBeUndefined();
   expect(control(tree, 'receipt-live-reward')).toBeUndefined();
   expect(retake().props.disabled).toBe(false);
   await act(async () => control(tree, 'receipt-save').props.onPress());
@@ -566,6 +594,7 @@ test('a definitive receipt rejection unlocks retake and saves the same items wit
   expect(second.idempotencyKey).toBe('plain-key');
   expect(second.items).toEqual([expect.objectContaining({ source: 'manual' })]);
   expect(second.items[0].receiptId).toBeUndefined();
+  expect(second.receiptCafeId).toBeUndefined();
   expect(replace).toHaveBeenCalledWith('Calendar', undefined);
   await act(() => tree.unmount());
 });
@@ -578,11 +607,50 @@ test('an unexplained 409 keeps the request key so a lost response is never saved
   (native.randomHex as jest.Mock).mockResolvedValue('same-key');
   (api.post as jest.Mock).mockRejectedValue(new ApiError(409, '이미 다른 내용으로 사용한 저장 요청입니다.'));
   const { tree } = await render({ ...draft, scanned: true, id: '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d' });
+  await pickStore(tree, NO_STORE);
   await act(async () => control(tree, 'receipt-save').props.onPress());
   const retake = tree.root.findAll(node => node.props.label === '다시 찍기' && node.props.onPress)[0];
   expect(retake.props.disabled).toBe(true);
   expect(control(tree, 'receipt-verification-note')).toBeUndefined();
   await act(() => tree.unmount());
+});
+
+test('영수증 후보에 없는 매장은 등록 매장을 검색해 고르고, 그 매장으로 인증한다', async () => {
+  useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const found = { id: '9007', name: '빽다방 행신역점', address: '경기도 고양시 덕양구 충경로 52', latitude: 37.6, longitude: 126.8 };
+  mockUseResource.mockImplementation((path: string, query: { query?: string } | undefined, enabled: boolean) =>
+    path === '/api/cafes' && enabled && query?.query === '빽다방'
+      ? { data: [found], error: null, loading: false, reload: jest.fn() }
+      : { data: undefined, error: null },
+  );
+  const receipt: ReceiptDraft = {
+    ...draft, scanned: true, id: 'receipt-id', storeName: '빽다방 행신점', purchasedAt: '2026-12-15T08:42:00Z',
+    items: [{ ...draft.items[0], matchedMenuId: '1', standardMenuName: '아메리카노' }],
+  };
+  (api.post as jest.Mock).mockResolvedValue([]);
+  const { tree } = await render(receipt);
+  try {
+    const search = tree.root.findAll(node => node.props.label === '다른 매장 찾기' && node.props.onChangeText)[0];
+    await act(() => search.props.onChangeText('빽다방'));
+    expect(mockUseResource).toHaveBeenCalledWith('/api/cafes', { query: '빽다방' }, true);
+    await pickStore(tree, '빽다방 행신역점 선택');
+    // 서버가 찾은 매장이 아닌 곳을 고르면 메뉴 매칭은 다시 확인 대상이에요.
+    expect(JSON.stringify(tree.toJSON())).not.toContain('메뉴 매칭됨');
+    await act(async () => control(tree, 'receipt-save').props.onPress());
+    const body = (api.post as jest.Mock).mock.calls[0][1];
+    expect(body.receiptCafeId).toBe('9007');
+    expect(body.items[0]).toMatchObject({ cafeId: '9007', cafeName: '빽다방 행신역점', receiptId: 'receipt-id' });
+  } finally { await act(() => tree.unmount()); }
+});
+
+test('로그인하지 않았거나 인증할 수 없는 영수증에는 방문 매장 확인을 보여 주지 않는다', async () => {
+  const unsigned = await render({ ...draft, scanned: true, id: 'receipt-id' });
+  expect(control(unsigned.tree, 'receipt-store-picker')).toBeUndefined();
+  await act(() => unsigned.tree.unmount());
+  useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
+  const plain = await render({ ...draft, scanned: true, verificationNote: '인증할 수 없어요' });
+  expect(control(plain.tree, 'receipt-store-picker')).toBeUndefined();
+  await act(() => plain.tree.unmount());
 });
 
 test('인식한 1회용 컵은 메뉴에서 분리하되 금액 차이를 확인하고 원하면 복원할 수 있다', async () => {

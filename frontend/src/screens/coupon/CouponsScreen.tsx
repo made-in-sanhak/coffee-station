@@ -2,7 +2,7 @@ import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../../components/common/Pressable';
-import { ScanLine, Sun } from 'lucide-react-native';
+import { Check, Plus, ScanLine, Sun } from 'lucide-react-native';
 import { api, useResource } from '../../app/api';
 import { ApiError } from '../../api/client';
 import type { Coupon } from '../../app/domain';
@@ -24,6 +24,7 @@ import {
   couponDateKey,
   couponDaysLeft,
   couponStatus,
+  RECEIPTS_PER_COUPON,
   type CouponStatus,
 } from '../purchase/purchaseMath';
 
@@ -211,10 +212,14 @@ export default function CouponsScreen({
       );
     }
   };
+  const remaining =
+    progress === undefined ? null : RECEIPTS_PER_COUPON - progress;
   const startingTitle =
-    progress === undefined
+    remaining === null
       ? '영수증 인증 내역'
-      : '영수증 인증하고\n쿠폰 받기';
+      : remaining === 1
+      ? '영수증 한 장만 더\n인증하면 쿠폰이 나와요'
+      : `영수증 ${remaining}장 더\n인증하면 쿠폰이 나와요`;
 
   return (
     <Screen
@@ -264,8 +269,24 @@ export default function CouponsScreen({
               {startingTitle}
             </Text>
             <Text style={st.description} lineBreakStrategyIOS="hangul-word">
-              {'영수증 한 장을 인증할 때마다\n1,000원 할인 쿠폰을 드려요'}
+              {'3장 인증할 때마다\n1,000원 할인 쿠폰을 드려요'}
             </Text>
+            {progress !== undefined && (
+              <View style={st.stamps}>
+                {Array.from({ length: RECEIPTS_PER_COUPON }, (_, index) => (
+                  <View
+                    key={index}
+                    style={[st.stamp, index < progress && st.completedStamp]}
+                  >
+                    {index < progress ? (
+                      <Check size={16} color={tokens.text} />
+                    ) : (
+                      <Plus size={16} color={tokens.amberInk} />
+                    )}
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
           <ScanButton
             testID="coupon-go-receipt"
@@ -519,6 +540,11 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     color: tokens.muted,
   },
+  stamps: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 11,
+  },
   scanButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -536,6 +562,16 @@ const st = StyleSheet.create({
     letterSpacing: -0.28,
     color: tokens.white,
   },
+  stamp: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    borderColor: tokens.deal,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  completedStamp: { backgroundColor: tokens.deal },
   tickets: { gap: tokens.space.md },
   coupon: {
     borderRadius: tokens.radius.tile,

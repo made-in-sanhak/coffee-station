@@ -66,13 +66,13 @@ export function averagePerCup(totalAmount: number, totalCups: number) {
 }
 
 // 서버 규칙(backend/src/modules/coupons/rewards.ts)과 같은 값이에요.
-export const RECEIPTS_PER_COUPON = 1;
+export const RECEIPTS_PER_COUPON = 3;
 export const RECEIPT_COUPON_VALUE = 1000;
 export interface ReceiptRewardStatistics {
   stamps?: number;
   receiptReward?: { total: number; progress: number; target: number };
 }
-// 보상 통계를 확인할 수 있는 경우에만 다음 쿠폰을 안내합니다.
+// 다음 쿠폰까지 모은 영수증 수(0~2). 통계가 없으면 undefined.
 export function receiptCouponProgress(statistics?: ReceiptRewardStatistics) {
   const value = statistics?.receiptReward?.progress ?? statistics?.stamps;
   return typeof value === 'number' && Number.isFinite(value)

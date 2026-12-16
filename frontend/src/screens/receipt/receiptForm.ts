@@ -80,6 +80,8 @@ export function receiptPurchaseInputs(
   form: ReceiptForm,
   draft: ReceiptDraft,
   local = false,
+  // 영수증 인증 때 사용자가 확인한 방문 매장(null은 등록되지 않은 매장). 생략하면 서버가 찾은 매장을 따른다.
+  receiptCafeId?: string | null,
 ): PurchaseInput[] {
   const parsed = parseReceiptForm(form);
   const purchasedAt =
@@ -89,7 +91,10 @@ export function receiptPurchaseInputs(
       ? draft.purchasedAt
       : parsed.purchasedAt;
   // 매장과 영수증 인증은 서로 다르다. 상호를 직접 고친 기록이나 인증 없는 기록에 원래 매장을 붙이지 않는다.
-  const cafeId = !local && draft.scanned && !draft.sample && draft.id && parsed.storeName === draft.storeName.trim()
+  const verified = !local && draft.scanned && !draft.sample && !!draft.id;
+  const cafeId = verified && receiptCafeId !== undefined
+    ? receiptCafeId ?? undefined
+    : verified && parsed.storeName === draft.storeName.trim()
     ? draft.matchedCafeId : undefined;
   return parsed.items.map(item => ({
     ...(cafeId ? { cafeId } : {}),

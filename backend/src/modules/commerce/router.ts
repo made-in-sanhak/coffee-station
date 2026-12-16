@@ -6,7 +6,7 @@ import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
-import { couponDiscount, couponIdOf } from './coupons';
+import { assertCouponAllowed, couponDiscount, couponIdOf } from './coupons';
 import { id, integer, object, text } from "../community/validation";
 import {
   cafeFor,
@@ -251,8 +251,10 @@ ordersRouter.post("/quote", async (req, res) => {
   const v = object(req.body);
   const source = orderSource(v);
   const quantity = integer(v.quantity, "수량", 1, 20);
+  const couponId = couponIdOf(v.couponId);
+  assertCouponAllowed(source, couponId);
   const d = await orderItem(pool, source, quantity);
-  const discount = await couponDiscount(pool, couponIdOf(v.couponId), res.locals.user.id, String(d.cafe_id), d.price * quantity);
+  const discount = await couponDiscount(pool, couponId, res.locals.user.id, String(d.cafe_id), d.price * quantity);
   res.json(
     ok({
       dealId: source.dealId ?? null,

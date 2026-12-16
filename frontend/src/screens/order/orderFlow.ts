@@ -1,4 +1,4 @@
-import type { Order, OrderStatus } from '../../app/domain';
+import type { Coupon, Order, OrderStatus } from '../../app/domain';
 
 export type OrderSource = { dealId: string } | { cafeId: string; menuId: string };
 export type OrderInput = OrderSource & {
@@ -9,6 +9,7 @@ export type OrderInput = OrderSource & {
   privacyAccepted?: true;
   pickupMinutes?: 10 | 20 | 30;
   requestNote?: string;
+  couponId?: string;
 };
 interface Transport {
   post<T>(path: string, body?: unknown): Promise<T>;
@@ -24,6 +25,21 @@ export function paymentDestination(
   if (['PAID', 'ACCEPTED', 'READY', 'PICKED_UP'].includes(status))
     return 'OrderComplete';
   if (status === 'FAILED' || status === 'CANCELLED') return 'PaymentFailure';
+  return null;
+}
+// 일반 주문에 고를 수 있는 쿠폰인지 미리 봅니다. 최종 판단과 할인 금액은 서버 견적이 정합니다.
+export function couponUnavailableReason(
+  coupon: Coupon,
+  cafeId: string,
+  subtotal: number,
+  now = Date.now(),
+): string | null {
+  if (coupon.status !== 'ACTIVE' || Date.parse(coupon.expiresAt) <= now) return '사용할 수 없는 쿠폰';
+  if (coupon.reserved) return '다른 주문에 적용 중';
+  if (coupon.cafeId && coupon.cafeId !== cafeId) return '이 매장에서는 쓸 수 없어요';
+  if (coupon.type !== 'FIXED' && coupon.type !== 'PERCENT') return '매장에서만 쓸 수 있어요';
+  if (subtotal < coupon.minSpend) return `${coupon.minSpend.toLocaleString('ko-KR')}원 이상 주문 시`;
+  if (subtotal <= 1) return '할인할 수 없는 금액';
   return null;
 }
 export function canCancelOrder(status: OrderStatus) {

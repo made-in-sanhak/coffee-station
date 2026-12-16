@@ -208,25 +208,52 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/reviews/eligibility?cafeId=101')).data.receipts.some(r=>r.receiptId===used.receipt_id),false);
    assert.equal((await call('/reviews','POST',{...update,cafeId:'101',receiptId:used.receipt_id})).status,409);
   });
-  let couponId,dealId,orderId;
+  await t.test('영수증 인증 때 고른 매장으로 연결하고 등록되지 않은 매장을 고르면 연결하지 않는다',async()=>{
+   const save=async(n,receiptCafeId,storeName)=>{
+    const raw={storeName,storeAddresses:['경기 고양시 덕양구 중앙로 100'],purchasedAt:new Date(Date.now()-600000*(n+1)).toISOString(),total:3000+n,items:[],scanned:true,verified:false};
+    const matched=await matchReceiptMenus(raw);assert.equal(matched.matchedCafeId,'101');
+    assert.equal(matched.storeCandidates[0].cafeId,'101');
+    const receipt=await registerReceiptScan(buyer.id,{...raw,matchedCafeId:matched.matchedCafeId},randomUUID());
+    const saved=await call('/purchases/batch','POST',{idempotencyKey:randomUUID(),receiptCafeId,items:[{cafeName:'Made_In_Sanhak',menuName:'아메리카노',quantity:1,unitPrice:3000+n,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]});
+    assert.equal(saved.status,200,JSON.stringify(saved));
+    return {receipt,saved};
+   };
+   const chosen=await save(1,'102','Made_In_Sanhak');
+   assert.equal(chosen.saved.data[0].cafeId,'102');
+   assert.equal((await pool.query('SELECT cafe_id FROM receipt_cafes WHERE receipt_id=?',[chosen.receipt.id]))[0][0].cafe_id,102);
+   assert.ok((await call('/reviews/eligible-cafes')).data.some(c=>c.cafeId==='102'&&c.receipts.some(r=>r.receiptId===chosen.receipt.id)));
+   // 매장명이 정확한 영수증은 015 재실행 때 이름으로 다시 연결되므로, 주소로만 찾은 영수증으로 확인합니다.
+   const none=await save(2,null,'잘못 읽은 매장명');
+   assert.equal(none.saved.data[0].cafeId,undefined);
+   assert.equal((await pool.query('SELECT COUNT(*) n FROM receipt_cafes WHERE receipt_id=?',[none.receipt.id]))[0][0].n,0);
+   // 앞선 인증 3장(쿠폰 1장)과 리뷰 테스트에서 직접 넣은 인증 1장에 2장을 더해 6장째에 두 번째 쿠폰이 나옵니다.
+   const stats=await call('/users/me/statistics');
+   assert.deepEqual(stats.data.receiptReward,{total:6,progress:0,target:3});
+  });
+  let couponId,orderId;
+  const regular={cafeId:'101',menuId:'1'};
   await t.test('동일 쿠폰을 다른 주문이 경쟁하면 하나만 예약하고 동일 요청은 원 주문을 복구한다',async()=>{
-   const coupons=await call('/coupons');assert.equal(coupons.data.length,3);couponId=coupons.data[0].id;
+   // 영수증 인증 3장마다 쿠폰 한 장(인증 6장 → 2장)이 발급됩니다.
+   const coupons=await call('/coupons');assert.equal(coupons.data.length,2);couponId=coupons.data[0].id;
    assert.equal(coupons.data[0].benefit,'1,000원 할인');
    const issued=(await call('/notifications')).data.items.filter(item=>item.type==='COUPON_ISSUED');
    assert.deepEqual(issued.map(item=>item.targetId).sort(),coupons.data.map(item=>item.id).sort());
+   assert.ok(issued.every(item=>/3회 인증/.test(item.body)),JSON.stringify(issued));
+   // 타임딜에는 쿠폰을 쓰지 않습니다.
    const deal=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
-   assert.equal(deal.status,201,JSON.stringify(deal));dealId=deal.data.id;
-   const quote=await call('/orders/quote','POST',{dealId,quantity:1,couponId});assert.equal(quote.data.total,1500);
-   const input={dealId,quantity:1,couponId,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()};
+   assert.equal(deal.status,201,JSON.stringify(deal));
+   assert.equal((await call('/orders/quote','POST',{dealId:deal.data.id,quantity:1,couponId})).status,422);
+   assert.equal((await call('/orders','POST',{dealId:deal.data.id,quantity:1,couponId,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()})).status,422);
+   const quote=await call('/orders/quote','POST',{...regular,quantity:1,couponId});assert.equal(quote.data.total,2000);
+   const input={...regular,quantity:1,couponId,expectedTotal:2000,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()};
    const orders=await Promise.all([call('/orders','POST',input),call('/orders','POST',{...input,idempotencyKey:randomUUID()})]);
    assert.deepEqual(orders.map(r=>r.status).sort(),[201,409]);orderId=orders.find(r=>r.status===201).data.id;
    const winningKey=(await pool.query('SELECT request_key FROM commerce_orders WHERE id=?',[orderId]))[0][0].request_key;
    const retry=await call('/orders','POST',{...input,idempotencyKey:winningKey});assert.equal(retry.data.id,orderId);assert.equal(retry.data.couponDiscount,1000);
-   assert.equal((await call('/deals')).data.length,0);
    assert.equal((await call('/coupons/'+couponId+'/use','POST',{})).status,409);
-   assert.equal((await call('/coupons')).data[0].reserved,true);
+   assert.equal((await call('/coupons')).data.find(c=>c.id===couponId).reserved,true);
   });
-  await t.test('결제 확정·픽업 준비 알림·재요청 중복 방지·환불 후 쿠폰과 재고 복구',async()=>{
+  await t.test('결제 확정·픽업 준비 알림·재요청 중복 방지·환불 후 쿠폰 복구',async()=>{
    assert.equal((await call('/orders/'+orderId+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
    assert.equal((await call('/orders/'+orderId)).data.status,'PENDING_PAYMENT');
    await require('../dist/modules/commerce/payments').paymentCallback(orderId,states.get(orderId),'approve','test-pg');
@@ -235,8 +262,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/orders/'+orderId+'/cancel','POST',{})).status,200);
    const restored = (await call('/coupons')).data.find(c=>c.id===couponId);
    assert.equal(restored.status,'ACTIVE');assert.equal(restored.reserved,false);
-   assert.equal((await call('/deals')).data.length,1);
-   const next=await call('/orders','POST',{dealId,couponId,quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
+   const next=await call('/orders','POST',{...regular,couponId,quantity:1,expectedTotal:2000,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
    assert.equal(next.status,201);orderId=next.data.id;
    assert.equal((await call('/orders/'+orderId+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
    assert.equal((await call('/orders/'+orderId)).data.status,'PENDING_PAYMENT');
@@ -281,14 +307,13 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    try {
     Object.assign(process.env,{PAYMENT_MODE:'',KAKAOPAY_SECRET_KEY:'test-only',KAKAOPAY_CID:'TC0ONETIME',KAKAOPAY_CALLBACK_BASE_URL:'https://payment.example'});
     const [issued]=await pool.query("INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,coupon_code,valid_until) VALUES(?,'VERIFICATION','테스트','lost-response','FIXED',1000,'12345678901234',DATE_ADD(NOW(),INTERVAL 1 DAY))",[buyer.id]);
-    const d=await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner);
-    const o=await call('/orders','POST',{dealId:d.data.id,couponId:String(issued.insertId),quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
+    const o=await call('/orders','POST',{...regular,couponId:String(issued.insertId),quantity:1,expectedTotal:2000,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID()});
     assert.equal(o.status,201,JSON.stringify(o));
     let state,provider,cancelCalls=0;
     gateway.ready=async(input,token)=>{state=token;provider={tid:'T'+input.id,partner_order_id:input.id,partner_user_id:input.userId,amount:{total:input.total},status:'READY',canceled_amount:{total:0}};return {tid:provider.tid,url:'https://online-payment.kakaopay.com/test'};};
     gateway.lookup=async()=>provider;
     gateway.approve=async()=>{provider={...provider,status:'SUCCESS_PAYMENT'};throw new Error('approval response lost');};
-    gateway.cancel=async(_tid,total)=>{cancelCalls++;assert.equal(total,1500);provider={...provider,status:'CANCEL_PAYMENT',canceled_amount:{total}};throw new Error('refund response lost');};
+    gateway.cancel=async(_tid,total)=>{cancelCalls++;assert.equal(total,2000);provider={...provider,status:'CANCEL_PAYMENT',canceled_amount:{total}};throw new Error('refund response lost');};
     await payments.preparePayment(o.data.id,buyer.id,randomUUID());
     await assert.rejects(payments.paymentCallback(o.data.id,state,'approve','test-pg'));
     assert.equal((await call('/orders/'+o.data.id)).data.status,'PAID');
@@ -338,16 +363,15 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     Object.assign(process.env,previous);
    }
   });
-  await t.test('서로 다른 타임딜 주문도 같은 쿠폰을 동시에 예약할 수 없고 미결제 취소 후 다시 쓴다',async()=>{
+  await t.test('서로 다른 일반 주문도 같은 쿠폰을 동시에 예약할 수 없고 미결제 취소 후 다시 쓴다',async()=>{
    const [coupon]=await pool.query("INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,coupon_code,valid_until) VALUES(?,'VERIFICATION','경쟁 테스트','coupon-race','FIXED',1000,'22345678901234',DATE_ADD(NOW(),INTERVAL 1 DAY))",[buyer.id]);
-   const deals=[];
-   for(let n=0;n<2;n++)deals.push((await call('/owner/deals','POST',{cafeId:'101',menuId:'1',price:2500,stock:1,active:true,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+3600000).toISOString(),idempotencyKey:randomUUID()},owner)).data.id);
-   const input={couponId:String(coupon.insertId),quantity:1,expectedTotal:1500,termsAccepted:true,privacyAccepted:true};
-   const results=await Promise.all(deals.map(dealId=>call('/orders','POST',{...input,dealId,idempotencyKey:randomUUID()})));
+   const input={...regular,couponId:String(coupon.insertId),termsAccepted:true,privacyAccepted:true};
+   // 수량이 다른 두 주문(금액·요청이 서로 다름)이 같은 쿠폰을 동시에 잡으려 합니다.
+   const results=await Promise.all([1,2].map(quantity=>call('/orders','POST',{...input,quantity,expectedTotal:3000*quantity-1000,idempotencyKey:randomUUID()})));
    assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
    const winner=results.find(r=>r.status===201).data;
    assert.equal((await call('/orders/'+winner.id+'/cancel','POST',{})).status,200);
-   const next=await call('/orders','POST',{...input,dealId:deals[0],idempotencyKey:randomUUID()});assert.equal(next.status,201);
+   const next=await call('/orders','POST',{...input,quantity:1,expectedTotal:2000,idempotencyKey:randomUUID()});assert.equal(next.status,201);
    assert.equal((await call('/orders/'+next.data.id+'/cancel','POST',{})).status,200);
   });
   await t.test('기존 주문·인증이 있는 DB를 업그레이드해도 금액·ID를 보존한다',async()=>{

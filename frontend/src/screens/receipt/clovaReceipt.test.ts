@@ -173,3 +173,27 @@ test('서버가 확인한 매장만 인증 구매의 캘린더와 리뷰에 연�
   expect(clovaReceiptDraft({ ...server, storeMatch: 'conflict' }).matchedCafeId).toBeUndefined();
   expect(clovaReceiptDraft({ ...server, matchedCafeId: '카페' }).matchedCafeId).toBeUndefined();
 });
+
+test('서버가 보낸 매장 후보는 올바른 것만 다섯 개까지 받는다', () => {
+  const server = {
+    scanned: true, storeName: '빽다방', storeMatch: 'none',
+    id: '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d',
+    purchasedAt: '2026-12-13T01:15:23.000Z', total: 1000,
+    items: [{ menuName: '아메리카노', quantity: 1, unitPrice: 1000, caffeineMg: null }],
+    storeCandidates: [
+      { cafeId: '9007', name: '빽다방 행신역점', address: '경기 고양시' },
+      { cafeId: '카페', name: '숫자가 아닌 id' },
+      { cafeId: '0', name: '0번 매장' },
+      { cafeId: '9008', name: '' },
+      { cafeId: '9009', name: '빽다방 2' },
+      { cafeId: '9010', name: '빽다방 3' },
+      { cafeId: '9011', name: '빽다방 4' },
+      { cafeId: '9012', name: '빽다방 5' },
+      { cafeId: '9013', name: '빽다방 6' },
+    ],
+  };
+  const draft = clovaReceiptDraft(server);
+  expect(draft.storeCandidates?.map(c => c.cafeId)).toEqual(['9007', '9009', '9010', '9011', '9012']);
+  expect(draft.storeCandidates?.[0]).toMatchObject({ name: '빽다방 행신역점', address: '경기 고양시' });
+  expect(clovaReceiptDraft({ ...server, storeCandidates: 'x' }).storeCandidates ?? []).toEqual([]);
+});

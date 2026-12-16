@@ -13,7 +13,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import TimeDealPromotion from '../events/TimeDealPromotion';
 import { distanceLabel, homePriceBoard, sizeLabel } from '../map/exploreLogic';
 import { useExploreSession } from '../map/exploreSession';
-import { couponStatus, RECEIPT_COUPON_VALUE } from '../purchase/purchaseMath';
+import { couponStatus, RECEIPT_COUPON_VALUE, RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
 import { notificationsPath, type NotificationList } from '../../api/notifications';
 import { useCouponClock } from '../coupon/useCouponClock';
 import { useReceiptStatistics } from '../receipt/useReceiptStatistics';
@@ -166,7 +166,11 @@ export default function HomeScreen({ navigation }: RootStackScreenProps<'Home'>)
       </View>
       <Pressable accessibilityRole="button" onPress={receipt} style={s.stamps}>
         <View style={s.grow}>
-          <Text style={s.stampTitle}>{progress != null ? '영수증 한 장이면 쿠폰이 나와요' : '영수증을 찍고 쿠폰을 모아 보세요'}</Text>
+          <Text style={s.stampTitle}>{progress == null
+            ? '영수증을 찍고 쿠폰을 모아 보세요'
+            : RECEIPTS_PER_COUPON - progress === 1
+            ? '영수증 한 장이면 쿠폰이 나와요'
+            : `영수증 ${RECEIPTS_PER_COUPON - progress}장 더 모으면 쿠폰이 나와요`}</Text>
           <Text style={s.stampCaption}>
             {progress != null && receiptCouponValue ? `${formatMoney(receiptCouponValue)} 할인` : '영수증 찍기'}
           </Text>

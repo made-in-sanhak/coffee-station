@@ -31,11 +31,14 @@ import {
 } from './receiptForm';
 import {
   RECEIPT_COUPON_VALUE,
+  RECEIPTS_PER_COUPON,
   purchaseDateKey,
 } from '../purchase/purchaseMath';
 import { ReceiptThumbnail } from './RewardVisuals';
 import ReceiptIntakeSheet from './ReceiptIntakeSheet';
+import { useReceiptStatistics } from './useReceiptStatistics';
 import { useRewardPreview } from './useRewardPreview';
+import ReceiptStorePicker, { type ReceiptStoreChoice } from './ReceiptStorePicker';
 import { rewardColors as c, rewardStyles as s } from './RewardStyles';
 
 // useResource 키는 ['coffee-api', baseUrl, account, path, query]라 네 번째 값(경로)으로 골라요.
@@ -70,7 +73,10 @@ export default function ReceiptReviewScreen({
   const user = useSessionStore(state => state.user);
   // 서버가 인증할 수 있다고 한 영수증(id 있음)만 도장과 쿠폰 안내를 보여 줘요.
   const verifiable = !!draft.id && !!user && !localOnly && !mockScan;
-  const sampleSaved = useMockRewards(state => mockScan && state.purchased.length > 0);
+  const { progress: stampProgress } = useReceiptStatistics({
+    enabled: verifiable,
+    preview: !!mockScan,
+  });
   const addPurchases = usePersonalStore(state => state.addPurchases);
   const updateLocalPurchase = usePersonalStore(
     state => state.updateLocalPurchase,
@@ -78,6 +84,8 @@ export default function ReceiptReviewScreen({
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptReviewForm(draft, !!localPurchaseId));
   const [confirmedStore, setConfirmedStore] = useState<string | null>(null);
+  // 인증할 영수증은 저장 전에 방문 매장을 반드시 확인받아요. 고른 매장으로 리뷰를 쓸 수 있어요.
+  const [storeChoice, setStoreChoice] = useState<ReceiptStoreChoice>(null);
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [editing, setEditing] = useState<'store' | 'date' | number | null>(
     null,
@@ -100,7 +108,22 @@ export default function ReceiptReviewScreen({
     draft.total !== amount;
   const needsAmountConfirmation = totalMismatch && confirmedAmount !== amount;
   // 매장명이 아니라 주소로 찾았거나(address) 이름·주소가 어긋나거나(conflict) 후보가 여러 곳(ambiguous)이면, 매장을 확인받은 뒤 저장합니다(#78).
-  const needsStoreConfirmation = !!draft.storeMatch && !draft.sample && confirmedStore !== form.storeName;
+  // 인증할 영수증은 아래 방문 매장 확인으로 대신합니다.
+  const needsStoreConfirmation = !verifiable && !!draft.storeMatch && !draft.sample && confirmedStore !== form.storeName;
+  const needsStoreChoice = verifiable && storeChoice === null;
+  // 서버가 찾은 매장과 다른 매장을 고르면 그 매장 기준으로 메뉴를 다시 확인해야 해요.
+  const otherStore = verifiable && storeChoice !== null &&
+    (storeChoice === 'none' || storeChoice.cafeId !== draft.matchedCafeId);
+  const menuUnconfirmed = needsStoreConfirmation || needsStoreChoice || otherStore;
+  const receiptCafeId = verifiable && storeChoice !== null
+    ? storeChoice === 'none' ? null : storeChoice.cafeId
+    : undefined;
+  const chooseStore = (choice: Exclude<ReceiptStoreChoice, null>) => {
+    if (saving || idempotencyKey.current) return;
+    setStoreChoice(choice);
+    if (choice !== 'none') setForm(previous => ({ ...previous, storeName: choice.name }));
+    setError(null);
+  };
   // 서버에 보내는 구매만 매장명·메뉴명 제한을 적용한다. 인식한 원문은 사용자가 고친다.
   const remote = !!user && !localOnly && !draft.sample;
   const longStore = remote && form.storeName.trim().length > 100;
@@ -151,7 +174,8 @@ export default function ReceiptReviewScreen({
       busyRef.current ||
       (!local && nameError) ||
       needsAmountConfirmation ||
-      needsStoreConfirmation
+      needsStoreConfirmation ||
+      (!local && needsStoreChoice)
     )
       return;
     if (localPurchaseId && form.items.length !== 1) {
@@ -174,7 +198,7 @@ export default function ReceiptReviewScreen({
     setError(null);
     try {
       let records: Purchase[];
-      const inputs = receiptPurchaseInputs(form, draft, local);
+      const inputs = receiptPurchaseInputs(form, draft, local, local ? undefined : receiptCafeId);
       if (local && idempotencyKey.current)
         throw new Error(
           '서버 저장 결과를 확인해야 합니다. 로그인 후 같은 요청으로 다시 시도해 주세요.',
@@ -206,6 +230,7 @@ export default function ReceiptReviewScreen({
             {
               items: inputs,
               idempotencyKey: idempotencyKey.current,
+              ...(receiptCafeId !== undefined ? { receiptCafeId } : {}),
             },
           );
         records = savedRemote.current;
@@ -223,7 +248,7 @@ export default function ReceiptReviewScreen({
           const { matched, matchedCaffeineMg } = form.items[index];
           return {
             ...input,
-            caffeineMg: matched && typeof matchedCaffeineMg === 'number' &&
+            caffeineMg: matched && !otherStore && typeof matchedCaffeineMg === 'number' &&
               Number.isFinite(matchedCaffeineMg) && matchedCaffeineMg >= 0 && matchedCaffeineMg <= 3000
               ? matchedCaffeineMg
               : input.caffeineMg,
@@ -300,7 +325,7 @@ export default function ReceiptReviewScreen({
                 }
                 disabled={
                   saving || !form.items.length || (!mockScan && !hydrated) || !!nameError ||
-                  needsAmountConfirmation || needsStoreConfirmation
+                  needsAmountConfirmation || needsStoreConfirmation || needsStoreChoice
                 }
                 loading={saving}
                 onPress={() => save(localOnly || !user)}
@@ -392,13 +417,13 @@ export default function ReceiptReviewScreen({
                       {item.name || '메뉴를 입력해 주세요'}
                     </Text>
                     {/* 매장 확인 전에는 메뉴 매칭도 확정하지 않습니다(#78). */}
-                    {!mockScan && item.matched && !needsStoreConfirmation && (
+                    {!mockScan && item.matched && !menuUnconfirmed && (
                       <Text style={[s.muted, s.green]}>메뉴 매칭됨</Text>
                     )}
-                    {!localOnly && !mockScan && (!item.matched || needsStoreConfirmation) && (
+                    {!localOnly && !mockScan && (!item.matched || menuUnconfirmed) && (
                       <Text style={s.muted}>확인 필요</Text>
                     )}
-                    {!needsStoreConfirmation && item.standardMenuName &&
+                    {!menuUnconfirmed && item.standardMenuName &&
                       item.standardMenuName !== item.name && (
                         <Text style={s.muted}>{item.standardMenuName}</Text>
                       )}
@@ -454,7 +479,16 @@ export default function ReceiptReviewScreen({
             주세요.
           </Text>
         )}
-        {draft.storeMatch === 'address' && form.storeName === draft.storeName && (
+        {verifiable && (
+          <ReceiptStorePicker
+            candidates={draft.storeCandidates ?? []}
+            matchedCafeId={draft.matchedCafeId}
+            choice={storeChoice}
+            onChoose={chooseStore}
+            disabled={locked}
+          />
+        )}
+        {!verifiable && draft.storeMatch === 'address' && form.storeName === draft.storeName && (
           <Text style={s.muted}>주소로 찾은 매장이에요.</Text>
         )}
         {draft.storeMatch === 'conflict' && needsStoreConfirmation && (
@@ -484,9 +518,13 @@ export default function ReceiptReviewScreen({
           <View style={st.rewardNote}>
             <Ticket size={18} color={tokens.reward.noteInk} />
             <Text style={[st.rewardText, s.flex]}>
-              {sampleSaved
-                ? '이미 저장한 예시예요. 쿠폰은 한 번만 발급돼요.'
-                : `예시를 저장하면 ${formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.`}
+              {stampProgress === 0 ? (
+                '이미 저장한 예시예요. 쿠폰은 한 번만 발급돼요.'
+              ) : (
+                <>
+                  저장하면 <Text style={st.rewardStrong}>세 번째 인증</Text>이에요. 1,000원 쿠폰이 나와요.
+                </>
+              )}
             </Text>
           </View>
         )}
@@ -499,14 +537,26 @@ export default function ReceiptReviewScreen({
           <View style={st.rewardNote} testID="receipt-live-reward">
             <Ticket size={18} color={tokens.reward.noteInk} />
             <Text style={[st.rewardText, s.flex]}>
-              {`저장 후 인증되면 ${formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.`}
+              {stampProgress === RECEIPTS_PER_COUPON - 1 ? (
+                <>
+                  저장하면 <Text style={st.rewardStrong}>세 번째 인증</Text>
+                  이에요. {formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.
+                </>
+              ) : (
+                <>
+                  저장하면 영수증 인증 도장이 찍혀요
+                  {stampProgress === undefined
+                    ? '.'
+                    : ` (${stampProgress + 1}/${RECEIPTS_PER_COUPON}).`}
+                </>
+              )}
             </Text>
           </View>
         )}
-        {/* 서버가 등록 매장을 찾지 못한 영수증도 인증·쿠폰은 되지만 리뷰에는 쓸 수 없어요. */}
-        {verifiable && !draft.matchedCafeId && (
+        {/* 등록되지 않은 매장을 고른 영수증도 인증·도장은 되지만 리뷰에는 쓸 수 없어요. */}
+        {verifiable && storeChoice === 'none' && (
           <Text style={s.muted} testID="receipt-no-review-cafe">
-            등록된 매장을 찾지 못해 이 영수증으로는 리뷰를 쓸 수 없어요. 구매 기록과 쿠폰은 저장돼요.
+            등록된 매장이 아니라서 이 영수증으로는 리뷰를 쓸 수 없어요. 구매 기록과 도장은 저장돼요.
           </Text>
         )}
         {!!draft.verificationNote && !mockScan && !localOnly && !!user && (
@@ -793,6 +843,7 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     marginTop: -1.5,
   },
+  rewardStrong: { fontWeight: '700' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

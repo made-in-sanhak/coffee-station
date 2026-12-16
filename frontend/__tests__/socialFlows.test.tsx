@@ -237,16 +237,18 @@ test('예상 카페인을 기다리는 동안 작게 표시하고, 실패는 그
   signIn();
   const items = [{
     cafe: { id: '9007', name: '빽다방 행신역점' }, reasons: ['가격이 맞아요.'],
-    matchedMenu: { id: '102', name: '아메리카노', price: 3000 },
+    matchedMenu: { id: '102', name: '아메리카노', price: 3000, caffeineMg: 185.81 },
   }];
   let tree!: Renderer.ReactTestRenderer;
   const props = { ...recommendationProps, route: { params: { request, initialResult: { mode: 'rules', items } } } } as unknown as typeof recommendationProps;
   await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('카페인 185.81 mg');
   expect(rendered(tree)).toContain('예상 카페인을 확인하고 있어요');
   await act(() => tree.unmount());
 
   mockResourceErrors[assessmentPath] = '서버에 연결할 수 없어요.';
   await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('카페인 185.81 mg');
   expect(rendered(tree)).toContain('예상 카페인을 불러오지 못했어요.');
   expect(rendered(tree)).toContain('빽다방 행신역점');
   expect(rendered(tree)).toContain('가격이 맞아요.');
@@ -268,11 +270,18 @@ test('예상 카페인을 기다리는 동안 작게 표시하고, 실패는 그
   await act(() => tree.unmount());
 });
 
-test('비로그인 사용자는 예상 카페인을 조회하지 않는다', async () => {
-  const items = [{ cafe: { id: '9007', name: '빽다방' }, reasons: [], matchedMenu: { id: '102', name: '아메리카노', price: 3000 } }];
+test('비로그인 사용자는 메뉴 함량만 보고 예상 카페인을 조회하지 않는다', async () => {
+  const items = [
+    { cafe: { id: '9007', name: '빽다방' }, reasons: [], matchedMenu: { id: '102', name: '아메리카노', price: 3000, caffeineMg: 197 } },
+    { cafe: { id: '9008', name: '더벤티' }, reasons: [], matchedMenu: { id: '103', name: '레몬에이드', price: 4000, caffeineMg: 0 } },
+    { cafe: { id: '9009', name: '투썸플레이스' }, reasons: [], matchedMenu: { id: '104', name: '카페라떼', price: 4500, caffeineMg: null } },
+  ];
   const props = { ...recommendationProps, route: { params: { request, initialResult: { mode: 'rules', items } } } } as unknown as typeof recommendationProps;
   let tree!: Renderer.ReactTestRenderer;
   await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
+  expect(rendered(tree)).toContain('카페인 197 mg');
+  expect(rendered(tree)).toContain('카페인 0 mg');
+  expect(rendered(tree)).toContain('카페인 함량 미확인');
   expect(mockQueries.some(([path]) => path === assessmentPath)).toBe(false);
   expect(rendered(tree)).not.toContain('예상 카페인');
   await act(() => tree.unmount());

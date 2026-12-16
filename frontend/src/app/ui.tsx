@@ -12,7 +12,6 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type StyleProp,
   type TextInputProps,
@@ -24,6 +23,7 @@ import { useDelayedBusy } from '../components/common/useDelayedBusy';
 import { native } from './native';
 import { ScreenInsets, useScreenInsets } from '../components/common/ScreenInsets';
 import { KeyboardScrollOffset, KeyboardScrollView } from '../components/common/KeyboardScrollView';
+import { KeyboardTextInput as TextInput } from '../components/common/KeyboardTextInput';
 import { useKeyboardVisible } from '../components/common/useKeyboardVisible';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
 

@@ -3,6 +3,7 @@ import Renderer, { act } from 'react-test-renderer';
 import { Keyboard, Text, TextInput, View, type KeyboardEventName } from 'react-native';
 import { Screen, TabBar } from '../src/app/ui';
 import { KeyboardScrollView } from '../src/components/common/KeyboardScrollView';
+import { KeyboardTextInput } from '../src/components/common/KeyboardTextInput';
 
 const mockReveal = jest.fn();
 const mockMeasure = jest.fn((done: (x: number, y: number, w: number, h: number) => void) => done(0, 72, 390, 400));
@@ -158,4 +159,33 @@ test('측정 도중 화면을 닫으면 늦게 도착한 응답으로 스크롤�
   act(() => tree.unmount());
   act(() => complete(0, 72, 390, 400));
   expect(mockReveal).not.toHaveBeenCalled();
+});
+
+test('드래그 후 같은 입력칸에서 포커스 이벤트 없이 편집을 계속하면 추적을 재개한다', () => {
+  const changed = jest.fn(), textChanged = jest.fn(), content = jest.fn();
+  const input = {} as ReturnType<typeof TextInput.State.currentlyFocusedInput>;
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(input);
+  act(() => { tree = Renderer.create(<KeyboardScrollView navigation={navigation} onContentSizeChange={content}><KeyboardTextInput multiline onChange={changed} onChangeText={textChanged} /></KeyboardScrollView>); });
+  const body = tree.root.findByType(View);
+  const field = tree.root.findByType(TextInput);
+  act(() => body.props.onFocus({})); emit('keyboardDidShow'); act(() => jest.runOnlyPendingTimers());
+  mockReveal.mockClear();
+  act(() => {
+    body.props.onScrollBeginDrag({});
+    body.props.onContentSizeChange(390, 1000); // 새 메시지나 레이아웃만으로 재개하지 않는다.
+    jest.runOnlyPendingTimers();
+  });
+  expect(mockReveal).not.toHaveBeenCalled();
+  const event = { nativeEvent: { text: '콘센트 있는 곳\n조용한 곳' } };
+  act(() => {
+    field.props.onChange(event);
+    field.props.onChangeText(event.nativeEvent.text);
+    body.props.onContentSizeChange(390, 1100);
+    jest.runOnlyPendingTimers();
+  });
+  expect(changed).toHaveBeenCalledWith(event);
+  expect(textChanged).toHaveBeenCalledWith(event.nativeEvent.text);
+  expect(content.mock.calls).toEqual([[390, 1000], [390, 1100]]);
+  expect(mockReveal).toHaveBeenCalledTimes(1);
+  expect(mockReveal).toHaveBeenCalledWith(input, 84, true);
 });

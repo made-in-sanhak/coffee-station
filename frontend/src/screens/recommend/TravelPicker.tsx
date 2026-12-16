@@ -1,5 +1,6 @@
 import React from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { KeyboardTextInput as TextInput } from '../../components/common/KeyboardTextInput';
 import type { RecommendationRequest } from '../../app/domain';
 import { tokens } from '../../app/ui';
 import { ChoiceChip } from './RecommendationUi';

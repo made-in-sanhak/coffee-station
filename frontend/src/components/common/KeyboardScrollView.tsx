@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 import { Keyboard, ScrollView, TextInput, type ScrollViewProps } from 'react-native';
+import { KeyboardInputEditContext } from './KeyboardTextInput';
 
 type Props = ScrollViewProps & {
   navigation?: { isFocused?: () => boolean };
@@ -45,6 +46,13 @@ export const KeyboardScrollView = React.forwardRef<Scroll, Props>(function Keybo
       });
     });
   }, [navigation, offset]);
+  const resumeEditing = useCallback(() => {
+    const input = focused.current;
+    if (!open.current || !input || input !== TextInput.State.currentlyFocusedInput() ||
+      navigation?.isFocused?.() === false) return;
+    followContent.current = true;
+    reveal();
+  }, [navigation, reveal]);
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => {
       open.current = true;
@@ -62,6 +70,7 @@ export const KeyboardScrollView = React.forwardRef<Scroll, Props>(function Keybo
     };
   }, [reveal, cancelPending]);
   return (
+    <KeyboardInputEditContext.Provider value={resumeEditing}>
     <ScrollView
       {...props}
       ref={node => {
@@ -88,5 +97,6 @@ export const KeyboardScrollView = React.forwardRef<Scroll, Props>(function Keybo
       }}
       keyboardShouldPersistTaps={props.keyboardShouldPersistTaps ?? 'handled'}
     />
+    </KeyboardInputEditContext.Provider>
   );
 });

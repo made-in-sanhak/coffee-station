@@ -248,38 +248,43 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
       {result && !!result.items.length && (
         <>
           <Text style={styles.title}>조건에 맞는 카페 {result.items.length}곳</Text>
-          {result.items.map((item, index) => (
-            <View key={item.cafe.id} style={styles.card}>
-              {/* 매장 정보와 추천 이유 어디를 눌러도 카페 상세로 간다. 카페인 영역의 버튼은 이 영역 밖에 둔다. */}
-              <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '위 ' + item.cafe.name + ' 카페 보기'}
-                onPress={() => openCafe(item)} style={styles.cardMain}>
-                <View style={styles.resultHeading}>
-                  <Text style={styles.rank}>{index + 1}</Text>
-                  <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={40} />
-                  <View style={styles.resultInfo}>
-                    <Text style={styles.cafeName}>{item.cafe.name}</Text>
-                    <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
-                      {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
-                      {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
-                    </Text>
+          {result.items.map((item, index) => {
+            const caffeineMg = item.matchedMenu?.caffeineMg;
+            const caffeineLabel = caffeineMg == null ? null : `카페인 ${caffeineMg} mg`;
+            return (
+              <View key={item.cafe.id} style={styles.card}>
+                {/* 매장 정보와 추천 이유 어디를 눌러도 카페 상세로 간다. 카페인 영역의 버튼은 이 영역 밖에 둔다. */}
+                <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '위 ' + item.cafe.name + ' 카페 보기' + (caffeineLabel ? ', ' + caffeineLabel : '')}
+                  onPress={() => openCafe(item)} style={styles.cardMain}>
+                  <View style={styles.resultHeading}>
+                    <Text style={styles.rank}>{index + 1}</Text>
+                    <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={40} />
+                    <View style={styles.resultInfo}>
+                      <Text style={styles.cafeName}>{item.cafe.name}</Text>
+                      <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
+                        {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
+                        {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
+                      </Text>
+                      {caffeineLabel && <Text style={styles.resultCaffeine}>{caffeineLabel}</Text>}
+                    </View>
+                    {item.matchedMenu && <Price amount={item.matchedMenu.price} />}
                   </View>
-                  {item.matchedMenu && <Price amount={item.matchedMenu.price} />}
-                </View>
-                {item.reasons.length > 0 && (
-                  <View style={styles.reason}>
-                    <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
-                    <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
-                  </View>
+                  {item.reasons.length > 0 && (
+                    <View style={styles.reason}>
+                      <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
+                      <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
+                    </View>
+                  )}
+                </Pressable>
+                {caffeineMg === null ? <UnknownCaffeine /> : (account || preview) && item.matchedMenu && (
+                  <MenuCaffeine key={(account ?? 'preview') + ':' + item.matchedMenu.id + ':' + date}
+                    menuId={item.matchedMenu.id} menuLabel={item.matchedMenu.name}
+                    searching={filtering === item.matchedMenu.id}
+                    onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(item.matchedMenu?.id)} />
                 )}
-              </Pressable>
-              {item.matchedMenu?.caffeineMg === null ? <UnknownCaffeine /> : (account || preview) && item.matchedMenu && (
-                <MenuCaffeine key={(account ?? 'preview') + ':' + item.matchedMenu.id + ':' + date}
-                  menuId={item.matchedMenu.id} menuLabel={item.matchedMenu.name}
-                  searching={filtering === item.matchedMenu.id}
-                  onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(item.matchedMenu?.id)} />
-              )}
-            </View>
-          ))}
+              </View>
+            );
+          })}
           {(account || preview) && (request.knownCaffeineOnly ? <Notice>함량이 확인된 메뉴만 표시하고 있어요.</Notice>
             : <ActionButton label="함량 확인된 메뉴 보기" variant="line" compact loading={filtering === 'all'} onPress={() => openKnownCaffeineResults()} />)}
           {locationUnavailable && (
@@ -352,6 +357,7 @@ const styles = StyleSheet.create({
   resultInfo: { flex: 1 },
   cafeName: { color: tokens.ink, fontWeight: '800', fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18 },
   resultMeta: { color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, flexShrink: 1 },
+  resultCaffeine: { color: tokens.green, fontWeight: '700', fontSize: 13, lineHeight: 18.85 },
   rank: { width: 20, fontFamily: tokens.fontNumbersStrong, color: tokens.textFaint, fontSize: 32, lineHeight: 32, includeFontPadding: false },
   price: { fontFamily: tokens.fontNumbers, color: tokens.ink, fontSize: 24, lineHeight: 24, includeFontPadding: false },
   priceUnit: { ...font, fontWeight: '700', fontSize: 12, letterSpacing: -0.24 },

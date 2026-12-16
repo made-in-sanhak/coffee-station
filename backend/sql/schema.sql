@@ -60,10 +60,14 @@ CREATE TABLE IF NOT EXISTS menu_prices (
 CREATE TABLE IF NOT EXISTS menu_option_caffeine (
   price_id BIGINT NOT NULL PRIMARY KEY,
   caffeine_mg DECIMAL(8, 3) NULL,
+  caffeine_present BOOLEAN NULL COMMENT '카페인 포함 여부(미확인 NULL)',
   serving_ml SMALLINT UNSIGNED NULL,
   source_url VARCHAR(2048) NULL,
   verified_at DATE NOT NULL,
   CHECK (caffeine_mg >= 0),
+  CONSTRAINT menu_caffeine_presence_matches_amount
+    CHECK (caffeine_present IS NULL OR caffeine_present IN (0, 1)
+      AND (caffeine_mg IS NULL OR caffeine_present = (caffeine_mg > 0))),
   CHECK (serving_ml IS NULL OR serving_ml > 0),
   FOREIGN KEY (price_id) REFERENCES menu_prices (price_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

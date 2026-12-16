@@ -104,6 +104,8 @@
 
 `/search`와 `/chat/confirm`은 공통 성공 응답의 `data`에 `items`를 반환한다. 예를 들어 일치하는 메뉴가 없으면 `{"success":true,"data":{"items":[]},"message":null}`이다. `/chat/prepare`의 `data.status`는 조건을 확인할 수 있을 때 `AWAITING_CONFIRMATION`, 미해결 조건이 있을 때 `NEEDS_CLARIFICATION`이다. 명시적 확인이 없거나 제안이 유효하지 않으면 `/chat/confirm`은 409를 반환한다.
 
+`matchedMenu.caffeineMg`는 추천된 판매 옵션의 한 잔 함량이고, `caffeinePresent`는 같은 옵션에 별도로 확인된 포함 여부(`true`, `false`, 미확인 `null`)다. 숫자 함량이 있으면 해당 mg을 표시한다. 포함이 확인됐고 함량이 없으면 **카페인 포함 · 함량 미확인**, 없음이 확인되면 **카페인 0 mg**, 둘 다 모르면 **카페인 정보 미확인**을 표시한다. 기존 숫자 데이터는 그대로 사용하며 메뉴 이름이나 디카페인 분류로 함량을 추정하지 않는다.
+
 개발 백엔드 인스턴스는 같은 `JWT_SECRET`과 MySQL DB를 사용한다. 추천 확인 서명 키는 `JWT_SECRET`에서 로그인 토큰과 다른 용도로 파생한다. 교체 전 발급한 추천 제안에 409가 반환되면 자연어 분석을 다시 요청한다.
 
 기존 모의 경로인 `POST /`, `/prepare`, `/confirm`은 [실시간 추천](ai-recommendation.md)에 별도로 정리했다. 기존 프런트의 `RecommendationScreen`은 `api/recommendations.ts`를 통해 모의 `/prepare`와 `/confirm`을 호출하며, 기존 루트 경로는 백엔드 테스트에서 사용한다.
@@ -151,6 +153,8 @@ Claude 호출은 응답 수신을 포함해 10초, 재시도 없이 1번으로 �
 이전 JWT/세션은 인증 DB 통합 이후 재로그인한다. 상세 DB 이전은 local-login-integration.md를 참조한다.
 
 # 점주 메뉴판 OCR
+
+점주의 직접 등록(`POST /api/owner/cafes/:cafeId/menus`)과 수정(`PATCH /api/owner/menus/:priceId`)에서 `caffeinePresent`와 `caffeineMg`를 선택적으로 입력할 수 있다. 예를 들어 포함 여부만 확인됐다면 `{"caffeinePresent":true,"caffeineMg":null}`을 보낸다. 두 값을 함께 보내 모순되면 400을 반환한다. 판매 옵션의 메뉴·사이즈·온도가 바뀌면 명시적으로 제출한 카페인 정보만 적용한다. 다른 지점의 판매 옵션은 수정하지 않는다.
 
 점주 메뉴판은 `cafes.owner_id`로 실제 로그인 계정에 연결된 매장만 조회·변경할 수 있습니다. 초대 코드 발급·검증은 이 기능의 범위 밖입니다. 개발 앱에서 실제 API를 시험하려면 `USE_MOCK_API=false`가 반영된 번들과 이미 연결된 계정을 사용합니다.
 

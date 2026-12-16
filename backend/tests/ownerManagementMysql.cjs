@@ -124,13 +124,16 @@ test(
             "INSERT INTO menu_option_caffeine(price_id,caffeine_mg,serving_ml,source_url,verified_at) VALUES(108,166,660,'https://example.com/nutrition',CURRENT_DATE)",
           );
           const patch = data => request("/api/owner/menus/108", "PATCH", data);
-          const verify = async expected => {
+          const verify = async (expected, present = null) => {
             const menus = await request("/api/cafes/108/menus");
             assert.equal(menus.status, 200);
             const item = menus.data.find(row => row.id === "108");
             assert.equal(item.caffeineMg, expected);
+            assert.equal(item.caffeinePresent, present);
             const results = await searchProducts({ maxPrice: 2000 });
-            assert.equal(results.items.find(row => row.cafe.id === "108").matchedMenu.caffeineMg, expected);
+            const matched = results.items.find(row => row.cafe.id === "108").matchedMenu;
+            assert.equal(matched.caffeineMg, expected);
+            assert.equal(matched.caffeinePresent, present);
             const saved = await request("/api/caffeine/intakes/batch", "POST", {
               idempotencyKey: randomUUID(),
               items: [{
@@ -152,6 +155,16 @@ test(
           assert.equal((await patch({ size: "Tall", caffeineMg: 0, revision: invalidated.revision })).status, 200);
           const zero = await verify(0);
           assert.equal((await patch({ caffeineMg: null, revision: zero.revision })).status, 200);
+          const unknown = await verify(null);
+          assert.equal((await patch({ caffeinePresent: true, revision: unknown.revision })).status, 200);
+          const contains = await verify(null, true);
+          assert.notEqual(contains.revision, unknown.revision);
+          assert.equal((await patch({ caffeinePresent: false, caffeineMg: 50 })).status, 400);
+          assert.equal((await patch({ caffeinePresent: false, revision: contains.revision })).status, 200);
+          const caffeineFree = await verify(0, false);
+          const known = await searchProducts({ maxPrice: 2000, knownCaffeineOnly: true });
+          assert.equal(known.items.find(row => row.cafe.id === "108").matchedMenu.caffeineMg, 0);
+          assert.equal((await patch({ caffeinePresent: null, revision: caffeineFree.revision })).status, 200);
           await verify(null);
           const [[stored]] = await pool.query(
             "SELECT caffeine_mg,serving_ml,source_url FROM menu_option_caffeine WHERE price_id=108",

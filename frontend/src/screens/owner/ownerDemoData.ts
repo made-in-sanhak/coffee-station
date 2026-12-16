@@ -82,7 +82,8 @@ export function createOwnerDemo(cafe: Cafe, catalog: Catalog) {
     const name = input.name.trim();
     if (!name || !Number.isSafeInteger(input.price) || input.price < 1) throw new Error('메뉴 이름과 가격을 확인해 주세요.');
     return { ...input, name, id: menuId, cafeId: DEMO_CAFE_ID, temperature: input.temperature ?? '',
-      caffeineMg: 'caffeineMg' in input ? input.caffeineMg : null, isDemo: true,
+      caffeineMg: 'caffeinePresent' in input && input.caffeinePresent === false ? 0
+        : 'caffeineMg' in input ? input.caffeineMg : null, isDemo: true,
       available: 'available' in input ? input.available !== false : true };
   }
 

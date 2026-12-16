@@ -198,7 +198,7 @@ test('a recommendation shows the caffeine warning and decaf option without a but
   signIn();
   jest.mocked(api.post).mockResolvedValueOnce({ mode: 'rules', items: [{
     cafe: { id: '9007', name: '빽다방 행신역점' }, reasons: [],
-    matchedMenu: { id: '102', name: '빽사이즈 아메리카노', price: 3000 },
+    matchedMenu: { id: '102', name: '빽사이즈 아메리카노', price: 3000, caffeineMg: 200 },
   }] });
   mockResources[assessmentPath] = {
     date: '2026-11-30',
@@ -270,18 +270,20 @@ test('예상 카페인을 기다리는 동안 작게 표시하고, 실패는 그
   await act(() => tree.unmount());
 });
 
-test('비로그인 사용자는 메뉴 함량만 보고 예상 카페인을 조회하지 않는다', async () => {
+test('비로그인 사용자에게도 카페인 정보의 네 상태를 보여 준다', async () => {
   const items = [
     { cafe: { id: '9007', name: '빽다방' }, reasons: [], matchedMenu: { id: '102', name: '아메리카노', price: 3000, caffeineMg: 197 } },
-    { cafe: { id: '9008', name: '더벤티' }, reasons: [], matchedMenu: { id: '103', name: '레몬에이드', price: 4000, caffeineMg: 0 } },
-    { cafe: { id: '9009', name: '투썸플레이스' }, reasons: [], matchedMenu: { id: '104', name: '카페라떼', price: 4500, caffeineMg: null } },
+    { cafe: { id: '9008', name: '더벤티' }, reasons: [], matchedMenu: { id: '103', name: '레몬에이드', price: 4000, caffeineMg: null, caffeinePresent: false } },
+    { cafe: { id: '9009', name: '투썸플레이스' }, reasons: [], matchedMenu: { id: '104', name: '카페라떼', price: 4500, caffeineMg: null, caffeinePresent: true } },
+    { cafe: { id: '9010', name: '스타벅스' }, reasons: [], matchedMenu: { id: '105', name: '디카페인 콜드브루', price: 5000, caffeineMg: null } },
   ];
   const props = { ...recommendationProps, route: { params: { request, initialResult: { mode: 'rules', items } } } } as unknown as typeof recommendationProps;
   let tree!: Renderer.ReactTestRenderer;
   await act(async () => { tree = Renderer.create(<RecommendationResultScreen {...props} />); });
   expect(rendered(tree)).toContain('카페인 197 mg');
   expect(rendered(tree)).toContain('카페인 0 mg');
-  expect(rendered(tree)).toContain('카페인 함량 미확인');
+  expect(rendered(tree)).toContain('카페인 포함 · 함량 미확인');
+  expect(rendered(tree)).toContain('카페인 정보 미확인');
   expect(mockQueries.some(([path]) => path === assessmentPath)).toBe(false);
   expect(rendered(tree)).not.toContain('예상 카페인');
   await act(() => tree.unmount());
@@ -291,10 +293,10 @@ test('모든 추천 카드는 같은 모양이고, 매장 정보나 추천 이�
   signIn();
   const items = ['11', '12', '13'].map((id, index) => ({
     cafe: { id, name: '카페 ' + id, tags: ['드라이브스루'] }, reasons: ['이유 ' + id],
-    matchedMenu: { id: '10' + index, name: '아메리카노', price: 3000 + index },
+    matchedMenu: { id: '10' + index, name: '아메리카노', price: 3000 + index, caffeineMg: 150 },
   }));
   mockResources[assessmentPath] = {
-    date: '2026-11-30', knownCaffeineMg: 0, projectedCaffeineMg: 150, adultReferenceMg: 400, status: 'BELOW_REFERENCE',
+    date: koreanLocalDateTime().slice(0, 10), knownCaffeineMg: 0, projectedCaffeineMg: 150, adultReferenceMg: 400, status: 'BELOW_REFERENCE',
     unknownCount: 0, recommendationConditions: { tastes: ['DECAF'] },
   };
   const navigate = jest.fn();
@@ -307,7 +309,7 @@ test('모든 추천 카드는 같은 모양이고, 매장 정보나 추천 이�
   // 첫 카드에만 있던 태그·'카페 보기'·'경유 길찾기'가 없다.
   expect(rendered(tree)).not.toMatch(/경유 길찾기|드라이브스루/);
   expect(tree.root.findAll(node => node.props.label === '카페 보기' || node.props.label === '경유 길찾기')).toHaveLength(0);
-  const cards = items.map((item, index) => button(tree, (index + 1) + '위 ' + item.cafe.name + ' 카페 보기'));
+  const cards = items.map((item, index) => button(tree, (index + 1) + '위 ' + item.cafe.name + ' 카페 보기, 카페인 150 mg'));
   expect(cards.every(Boolean)).toBe(true);
   // 카드는 모두 같은 스타일이다(첫 카드만 크게 보이지 않는다).
   const cardStyles = cards.map(card => JSON.stringify(card.parent?.props.style));

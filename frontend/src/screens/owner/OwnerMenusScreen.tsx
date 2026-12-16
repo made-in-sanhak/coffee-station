@@ -37,14 +37,14 @@ import { getMenuCategory, MENU_CATEGORIES, type MenuCategory } from '../cafe/men
 type DealChoice = 'menu' | 'startsAt' | 'endsAt';
 const timeLabels = { startsAt: '시작 시간 (한국 시간)', endsAt: '종료 시간 (한국 시간)' };
 
-type Draft = MenuInput & { id?: string };
+type Draft = Omit<MenuInput, 'caffeineMg'> & { id?: string; caffeineText: string };
 const blank: Draft = {
   name: '',
   category: 'COFFEE',
   size: 'Regular',
   temperature: 'ICE',
   price: 0,
-  caffeineMg: null,
+  caffeineText: '',
   available: true,
 };
 function dealDraft(menu?: Menu, deal?: Deal) {
@@ -87,6 +87,10 @@ export default function OwnerMenusScreen({
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
   const [choice, setChoice] = useState<DealChoice | null>(null);
+  const caffeineText = editor?.caffeineText.trim() ?? '';
+  const enteredCaffeineMg = caffeineText ? Number(caffeineText) : null;
+  const caffeineSelection = editor?.caffeinePresent
+    ?? (enteredCaffeineMg === null || !Number.isFinite(enteredCaffeineMg) ? null : enteredCaffeineMg > 0);
   const firstMenu = menus.data?.find(menu => menu.available !== false);
   // 점주센터에서 바로 등록할 때는 메뉴 응답을 기다리는 동안에도 같은 편집창을 유지한다.
   const [dealEditor, setDealEditor] = useState<ReturnType<typeof dealDraft> | null>(
@@ -160,22 +164,27 @@ export default function OwnerMenusScreen({
       if (!editor.name.trim()) throw new Error('메뉴 이름을 입력해 주세요.');
       if (!Number.isInteger(editor.price) || editor.price < 1)
         throw new Error('가격은 1원 이상의 정수로 입력해 주세요.');
-      const { id, ...data } = editor;
+      const { id, caffeineText: rawCaffeine, ...data } = editor;
+      const caffeineMg = data.caffeinePresent === false || !rawCaffeine.trim() ? null : Number(rawCaffeine);
+      if (caffeineMg !== null && (!Number.isFinite(caffeineMg) || caffeineMg < 0 ||
+        caffeineMg > 2000 || Number(caffeineMg.toFixed(3)) !== caffeineMg))
+        throw new Error('카페인 함량은 0~2000 mg 범위에서 소수점 셋째 자리까지 입력해 주세요.');
+      if (data.caffeinePresent === true && caffeineMg === 0)
+        throw new Error('카페인 포함 여부와 함량이 일치하는지 확인해 주세요.');
       if (id) {
         const original = menus.data?.find(menu => menu.id === id);
         if (!original)
           throw new Error('메뉴 정보가 변경되었습니다. 다시 불러와 주세요.');
         await api.patch<Menu>(`/api/owner/menus/${encodeURIComponent(id)}`, {
           ...data,
-          caffeineMg:
-            data.caffeineMg === original.caffeineMg
-              ? undefined
-              : data.caffeineMg,
+          caffeineMg: caffeineMg === original.caffeineMg ||
+            (data.caffeinePresent === false && original.caffeinePresent === false) ? undefined : caffeineMg,
+          caffeinePresent: data.caffeinePresent === original.caffeinePresent ? undefined : data.caffeinePresent,
         });
       } else
         await api.post<Menu>(
           `/api/owner/cafes/${encodeURIComponent(cafeId)}/menus`,
-          data,
+          { ...data, caffeineMg },
         );
       setEditor(null);
       refresh();
@@ -468,7 +477,10 @@ export default function OwnerMenusScreen({
                     accessibilityLabel={`${menu.name} 상세 수정`}
                     onPress={() => {
                       setError(null);
-                      setEditor(m);
+                      setEditor({
+                        ...m,
+                        caffeineText: m.caffeinePresent === false || m.caffeineMg == null ? '' : String(m.caffeineMg),
+                      });
                     }}
                     style={[s.grow, soldOut && styles.soldOut]}
                   >
@@ -684,23 +696,37 @@ export default function OwnerMenusScreen({
                     )
                   }
                 />
-                <Field
-                  label="카페인 (mg, 선택)"
-                  keyboardType="number-pad"
-                  value={
-                    editor?.caffeineMg == null ? '' : String(editor.caffeineMg)
-                  }
-                  onChangeText={caffeine =>
-                    setEditor(v =>
-                      v
-                        ? {
-                            ...v,
-                            caffeineMg: caffeine ? Number(caffeine) : null,
-                          }
-                        : v,
-                    )
-                  }
-                />
+                <Txt size={13} bold>카페인 포함 여부</Txt>
+                <Row style={{ flexWrap: 'wrap' }}>
+                  {([[true, '포함'], [false, '없음'], [null, '미확인']] as const).map(([presence, label]) => {
+                    const selected = caffeineSelection === presence;
+                    return (
+                      <Pressable
+                        key={label}
+                        accessibilityRole="radio"
+                        accessibilityLabel={'카페인 ' + label}
+                        accessibilityState={{ checked: selected }}
+                        disabled={busy}
+                        onPress={() => setEditor(value => value && {
+                          ...value,
+                          caffeinePresent: presence,
+                          caffeineText: presence === true && caffeineSelection !== false ? value.caffeineText : '',
+                        })}
+                        style={[styles.small, selected && styles.selectedTemperature]}
+                      >
+                        <Txt size={13} bold={selected} color={selected ? tokens.white : P.text}>{label}</Txt>
+                      </Pressable>
+                    );
+                  })}
+                </Row>
+                {editor?.caffeinePresent !== false && (
+                  <Field
+                    label="카페인 함량 (mg, 선택)"
+                    keyboardType="decimal-pad"
+                    value={editor?.caffeineText ?? ''}
+                    onChangeText={value => setEditor(draft => draft && { ...draft, caffeineText: value })}
+                  />
+                )}
                 {error && <Txt color={P.red}>{error}</Txt>}
                 <Button
                   label="메뉴 저장"

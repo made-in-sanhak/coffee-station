@@ -34,6 +34,7 @@ export interface Menu {
   temperature: string;
   price: number;
   caffeineMg: number | null;
+  caffeinePresent?: boolean | null;
   source?: string;
   checkedAt?: string | null;
   priceScope?: 'STORE' | 'BRAND';

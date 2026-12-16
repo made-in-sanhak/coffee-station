@@ -1,4 +1,4 @@
-import { menuCaffeineMgSql } from '../caffeine/menuCaffeine';
+import { caffeinePresence, menuCaffeineMgSql } from '../caffeine/menuCaffeine';
 import { AppError } from "../../common/AppError";
 import { pool } from "../../config/db";
 import { env } from "../../config/env";
@@ -177,7 +177,7 @@ export async function searchProducts(
       f.address, f.latitude, f.longitude, f.rating_avg, f.review_count,
       f.has_drive_thru, CAST(p.price_id AS CHAR) AS price_id,
       m.standard_name AS menu_name, m.category, p.size, p.option_name,
-      ${menuCaffeineMgSql} AS caffeine_mg,
+      ${menuCaffeineMgSql} AS caffeine_mg, n.caffeine_present,
       p.price, p.source, p.price_scope,p.owner_verified,DATE_FORMAT(p.verified_at,'%Y-%m-%d') checked_at,
       ROW_NUMBER() OVER (PARTITION BY f.cafe_id ORDER BY p.price, p.price_id) AS option_rank
       FROM menu_prices p JOIN cafes f ON f.cafe_id = p.cafe_id
@@ -296,6 +296,7 @@ export async function searchProducts(
         isDemo: menu.source === "DEMO",
         checkedAt: menu.source === "OWNER" ? String(menu.checked_at) : null,
         caffeineMg: typeof menu.caffeine_mg === "number" && menu.caffeine_mg >= 0 ? menu.caffeine_mg : null,
+        caffeinePresent: caffeinePresence(menu.caffeine_present),
       },
       reasons: [
         ...(featureMatches

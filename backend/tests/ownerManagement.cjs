@@ -4,6 +4,7 @@ process.env.NODE_ENV = "test";
 const {
   menuInput,
   menuRevision,
+  optionCaffeine,
   sizeKey,
 } = require("../dist/modules/ownerManagement/menuModel");
 const {
@@ -47,6 +48,19 @@ test("owner input preserves unknown options, validates types and normalizes alia
       status: 400,
     });
 });
+test("option caffeine keeps presence separate from the amount and validates contradictions", () => {
+  const amount = optionCaffeine({ caffeineMg: 0 }, 0);
+  assert.deepEqual(amount, { mg: 0, present: null });
+  assert.deepEqual(optionCaffeine({ caffeinePresent: false }, null), { mg: null, present: false });
+  const current = { caffeine_present: 1, caffeine_mg: 110 };
+  assert.deepEqual(optionCaffeine({ caffeineMg: null }, null, current), { mg: null, present: true });
+  assert.deepEqual(optionCaffeine({}, null, current), { mg: 110, present: true });
+  assert.deepEqual(optionCaffeine({ caffeinePresent: null, caffeineMg: null }, null, current),
+    { mg: null, present: null });
+  assert.throws(() => optionCaffeine({ caffeinePresent: false }, null, current), { status: 400 });
+  assert.throws(() => optionCaffeine({ caffeinePresent: 'false' }, null), { status: 400 });
+  assert.deepEqual(optionCaffeine({ caffeineMg: 0 }, 0, current), { mg: 0, present: null });
+});
 test("menu revision changes for editable fields and is stable across MySQL numeric representation", () => {
   const menu = {
     standard_name: "라떼",
@@ -74,6 +88,7 @@ test("menu revision changes for editable fields and is stable across MySQL numer
     { standard_name: "새 메뉴" },
     { option_name: "HOT" },
     { caffeine_regular_mg: 0 },
+    { caffeine_present: 1 },
   ])
     assert.notEqual(menuRevision(menu), menuRevision({ ...menu, ...change }));
 });

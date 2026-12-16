@@ -92,3 +92,70 @@ test('채팅 footer의 입력칸과 보내기 버튼은 키보드 표시 중에�
   expect(tree.root.findByType(TextInput)).toBe(input);
   expect(tree.root.findAllByProps({ testID: 'composer' }).length).toBeGreaterThan(0);
 });
+
+test('여러 줄 입력으로 내용 높이만 늘어나도 기존 콜백을 호출하고 한 프레임에 한 번 보정한다', () => {
+  const content = jest.fn();
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+  act(() => { tree = Renderer.create(<KeyboardScrollView navigation={navigation} onContentSizeChange={content}><TextInput multiline /></KeyboardScrollView>); });
+  const body = tree.root.findByType(View);
+  act(() => body.props.onFocus({})); emit('keyboardDidShow'); act(() => jest.runOnlyPendingTimers());
+  mockReveal.mockClear(); mockMeasure.mockClear();
+  act(() => {
+    body.props.onContentSizeChange(390, 900);
+    body.props.onContentSizeChange(390, 1100);
+    jest.runOnlyPendingTimers();
+  });
+  expect(content.mock.calls).toEqual([[390, 900], [390, 1100]]);
+  expect(mockMeasure).toHaveBeenCalledTimes(1);
+  expect(mockReveal).toHaveBeenCalledTimes(1);
+});
+
+test('프레임 실행 전에 키보드를 닫으면 예약한 측정과 스크롤을 취소한다', () => {
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+  act(() => { tree = Renderer.create(<KeyboardScrollView navigation={navigation}><TextInput /></KeyboardScrollView>); });
+  act(() => tree.root.findByType(View).props.onFocus({}));
+  emit('keyboardDidShow'); emit('keyboardDidHide');
+  act(() => jest.runOnlyPendingTimers());
+  expect(mockMeasure).not.toHaveBeenCalled();
+  expect(mockReveal).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('측정 응답 전에 키보드를 닫으면 늦은 응답을 무시한다 (다시 열기: %s)', reopen => {
+  let complete!: (x: number, y: number, w: number, h: number) => void;
+  mockMeasure.mockImplementationOnce(done => { complete = done; });
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+  act(() => { tree = Renderer.create(<KeyboardScrollView navigation={navigation}><TextInput /></KeyboardScrollView>); });
+  act(() => tree.root.findByType(View).props.onFocus({}));
+  emit('keyboardDidShow'); act(() => jest.runOnlyPendingTimers());
+  expect(complete).toBeDefined();
+  emit('keyboardDidHide');
+  if (reopen) emit('keyboardDidShow');
+  act(() => complete(0, 72, 390, 400));
+  expect(mockReveal).not.toHaveBeenCalled();
+});
+
+test('이전 대화를 직접 스크롤한 동안에는 내용 변경으로 위치를 빼앗지 않고 입력 재선택 시 다시 따라간다', () => {
+  const content = jest.fn(), drag = jest.fn();
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+  act(() => { tree = Renderer.create(<KeyboardScrollView navigation={navigation} onContentSizeChange={content} onScrollBeginDrag={drag}><TextInput multiline /></KeyboardScrollView>); });
+  const body = tree.root.findByType(View);
+  act(() => body.props.onFocus({})); emit('keyboardDidShow'); act(() => jest.runOnlyPendingTimers());
+  mockReveal.mockClear();
+  act(() => { body.props.onContentSizeChange(390, 1400); body.props.onScrollBeginDrag({}); body.props.onContentSizeChange(390, 1500); jest.runOnlyPendingTimers(); });
+  expect(drag).toHaveBeenCalledTimes(1); expect(content).toHaveBeenCalledWith(390, 1500);
+  expect(mockReveal).not.toHaveBeenCalled();
+  act(() => { body.props.onFocus({}); jest.runOnlyPendingTimers(); });
+  expect(mockReveal).toHaveBeenCalledTimes(1);
+});
+
+test('측정 도중 화면을 닫으면 늦게 도착한 응답으로 스크롤하지 않는다', () => {
+  let complete!: (x: number, y: number, w: number, h: number) => void;
+  mockMeasure.mockImplementationOnce(done => { complete = done; });
+  jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+  act(() => { tree = Renderer.create(<KeyboardScrollView navigation={navigation}><TextInput /></KeyboardScrollView>); });
+  act(() => tree.root.findByType(View).props.onFocus({}));
+  emit('keyboardDidShow'); act(() => jest.runOnlyPendingTimers());
+  act(() => tree.unmount());
+  act(() => complete(0, 72, 390, 400));
+  expect(mockReveal).not.toHaveBeenCalled();
+});

@@ -19,8 +19,9 @@
 | 기능 | 서버 계약 | 프런트 작업 |
 | --- | --- | --- |
 | 점주 인증 집계 | `/api/owner/statistics?cafeId=...`, `/api/owner/dashboard`: `verifiedReceipts`, `verifiedReceiptsChange`, `dailyVerifiedReceipts[{date,count}]` | 인증 저장 후 갱신. 인증 완료일 기준 한국 시간 집계, 메뉴 개수·재시도는 중복 집계하지 않음 |
-| 리뷰 자격 | `GET /api/reviews/eligibility?cafeId=...` → `{canReview,reviewedToday,message,receipts:[{receiptId,purchasedAt,total}]}` | 미사용 인증 영수증 선택, 당일 작성 시 차단 안내 |
-| 리뷰 작성 | `POST /api/reviews`에 `receiptId` 필수. 미입력·형식 오류 400, 미인증·다른 계정·매장 403, 재사용·당일 중복 409 | 매번 서버 자격 확인 후 제출. 영수증 인증 화면에서 저장하면 선택 매장 리뷰로 복귀 |
+| 리뷰 가능 매장 | `GET /api/reviews/eligible-cafes` → `[{cafeId,cafeName,address,reviewedToday,receipts:[{receiptId,purchasedAt,total}]}]`. 본인의 인증·매장 연결·미사용 영수증만, 최근 결제순 | 리뷰 쓰기에는 이 매장만 표시. 매장을 고르면 최근 미사용 영수증 자동 선택, 하나뿐이면 매장도 자동 선택, `reviewedToday`면 선택 불가. 없으면 내 정보(구매 캘린더)로 안내 |
+| 리뷰 자격 | `GET /api/reviews/eligibility?cafeId=...` → `{canReview,reviewedToday,message,receipts:[{receiptId,purchasedAt,total}]}` | 배포된 APK 호환용으로 유지. 새 앱은 위 목록을 사용 |
+| 리뷰 작성 | `POST /api/reviews`에 `receiptId` 필수. 미입력·형식 오류 400, 미인증·다른 계정·매장 403, 재사용·당일 중복 409 | 제출 직전 리뷰 가능 매장을 다시 확인. 영수증 인증은 내 정보의 영수증 등록에서만 하고 리뷰 화면에서는 하지 않음. 앱 주문 픽업 화면에는 리뷰 진입점을 두지 않음 |
 | 쿠폰 결제 | `/api/orders/quote`에 `couponId` 전달. 서버가 `subtotal`, `couponDiscount`, `discount`, `total` 계산 | 선택마다 재견적. 주문 생성에도 같은 `couponId`, 견적 `expectedTotal` 전달. 응답 유실 시 같은 요청 키 유지 |
 | 쿠폰함 | `/api/coupons`: `reserved:boolean`, `benefit:string` 추가 | ACTIVE여도 reserved이면 선택 차단. '영수증 인증 쿠폰'은 이름, benefit은 혜택 |
 | 픽업 알림 | READY 전환과 함께 `ORDER_READY` 한 건 저장. `/api/notifications`의 `targetId`와 `orderId`는 **주문 UUID 문자열** | 앱 활성화·주문 화면 복귀 시 알림 갱신, 주문 상세 이동. 운영체제 푸시 전송은 포함하지 않음 |
@@ -32,7 +33,7 @@
 
 ## 정책
 
-- 서버 OCR 매칭의 `matchedCafeId`를 인증에 연결한다. 사용자가 구매 저장의 매장 ID/이름을 바꾸어도 인증 매장은 바뀌지 않는다. 매장 미확인 영수증은 기존 개인 인증 보상을 유지하되 점주 집계·인증 리뷰에 임의 연결하지 않는다.
+- 서버 OCR 매칭의 `matchedCafeId`를 인증에 연결한다. 사용자가 구매 저장의 매장 ID/이름을 바꾸어도 인증 매장은 바뀌지 않는다. 매장 미확인 영수증은 기존 개인 인증 보상을 유지하되 점주 집계·인증 리뷰에 임의 연결하지 않는다. 앱은 저장 전에 "등록된 매장을 찾지 못해 이 영수증으로는 리뷰를 쓸 수 없어요."라고 알린다. 같은 도로명 주소에 매장이 여럿이면(예: 행신 `충경로 52`의 우지커피·빽다방) 정확한 매장명, 그다음 유일한 브랜드명으로 좁힌다([영수증 메뉴 매칭](api.md#영수증-메뉴-매칭)).
 - Made_In_Sanhak도 같은 이름·도로명 주소 규칙을 적용한다. 다른 매장에서 발급한 영수증을 위치가 행신역 근처라는 이유로 인증하지 않는다. 시연 영수증의 실제 이름/주소와 DB를 확인한다.
 - 영수증 한 장당 리뷰 한 개이며, 한국 시간 기준 사용자·매장별 하루 한 번이다. 기존 매장 행 잠금 안에서 당일 작성 여부를 다시 확인하므로 다른 영수증을 동시에 제출해도 한 건만 허용한다. 과거 리뷰는 보존하며 인증 연결이 없는 리뷰에는 인증 배지를 붙이지 않는다.
 - 주문 응답의 `cancellationSource: OWNER`는 실제 점주 취소 처리 이력으로 판단한다. 미결제 종료 또는 최초 REFUNDING 전환과 같은 트랜잭션에서만 주체를 기록하며, 승인 미확정으로 거절된 요청은 이력을 남기지 않는다. 환불 확인 전에는 처리 중으로 표시하고, CANCELLED 확정 후 결제 실패 화면의 초록 안내에 '매장에서 주문을 취소하였습니다'를 표시한다. 사용자 취소·자동 만료는 이 문구로 표시하지 않는다.

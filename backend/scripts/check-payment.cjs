@@ -19,8 +19,12 @@ async function main() {
   try {
     const settings = paymentSettings();
     const url = new URL(settings.base);
-    check(url.protocol === 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      && !url.hostname.endsWith('.example.com') && !url.hostname.endsWith('.example'),
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    // 공용 콜백은 DNS 도메인을 사용한다. URL이 정규화한 축약/16진 IP도 거절한다.
+    const publicDomain = host.includes('.') && !require('node:net').isIP(host)
+      && !host.includes(':') && !['localhost', 'local', 'internal', 'example', 'example.com'].some(
+        suffix => host === suffix || host.endsWith('.' + suffix));
+    check(url.protocol === 'https:' && publicDomain,
     '기기에서 접속할 HTTPS 콜백 origin (도메인 등록·접속 확인은 별도)');
   } catch {
     check(false, 'KAKAOPAY_CALLBACK_BASE_URL에 경로 없는 HTTPS 주소 설정');

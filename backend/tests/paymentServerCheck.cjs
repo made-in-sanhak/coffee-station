@@ -24,6 +24,10 @@ test('공용 서버 사전 검사는 production 테스트 CID를 허용하며 �
     { KAKAOPAY_SECRET_KEY: '' }, { KAKAOPAY_CID: 'LIVE-CID' },
     { KAKAOPAY_CALLBACK_BASE_URL: 'http://127.0.0.1:8080' },
     { KAKAOPAY_CALLBACK_BASE_URL: 'https://pay.coffee.test/api' },
+    ...['10.0.0.5','172.16.0.1','192.168.1.1','127.1','0x7f000001',
+      'localhost.','LOCALHOST.','api.localhost.','backend','backend.',
+      '[::1]','[fc00::1]','[::ffff:10.0.0.5]','pay.example.com.'].map(
+        host => ({ KAKAOPAY_CALLBACK_BASE_URL: 'https://' + host })),
   ]) assert.equal(run(patch).status, 1);
 });
 

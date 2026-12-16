@@ -42,6 +42,7 @@ jobs:
           docker compose -f infra/docker-compose.prod.yml up -d --build
           for i in $(seq 1 40); do
             if curl -fs http://localhost:8080/health | grep -q '"db":"ok"'; then
+              docker compose -f infra/docker-compose.prod.yml exec -T backend node scripts/check-payment.cjs --server
               echo HEALTHY; docker image prune -f >/dev/null; exit 0
             fi
             sleep 3

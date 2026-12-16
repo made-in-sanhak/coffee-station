@@ -6,7 +6,7 @@ import type { parseReceipt } from './model';
 
 const normalize = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 
-interface CafeRow extends RowDataPacket { id: string; name: string; address: string }
+interface CafeRow extends RowDataPacket { id: string; name: string; address: string; brand?: string | null }
 interface MenuRow extends RowDataPacket {
   id: string; name: string; size: string; temperature: string | null; caffeineMg: number | null;
 }
@@ -122,20 +122,38 @@ export async function matchReceiptMenus(
   const addresses = (draft.storeAddresses ?? []).map(roadAddress).filter(address => address !== undefined);
   if (!storeKey && !addresses.length) return draft;
 
-  const [cafes] = await pool.execute<CafeRow[]>('SELECT CAST(cafe_id AS CHAR) AS id, name, address FROM cafes');
+  const [cafes] = await pool.execute<CafeRow[]>(`SELECT CAST(c.cafe_id AS CHAR) AS id, c.name, c.address,
+      b.name AS brand
+    FROM cafes c LEFT JOIN brands b ON b.brand_id=c.brand_id`);
   signal?.throwIfAborted();
   const names = storeKey ? cafes.filter(cafe => normalize(cafe.name) === storeKey) : [];
   const addressMatches = addresses.length ? cafes.filter(cafe => {
     const registered = roadAddress(cafe.address ?? '');
     return registered && addresses.some(address => sameRoadAddress(address, registered));
   }) : [];
-  if (names.length && addressMatches.length &&
-      !addressMatches.some(cafe => names.some(named => named.id === cafe.id))) {
-    return { ...draft, storeMatch: 'conflict' };
+  let cafe: CafeRow | undefined;
+  let byName = false;
+  if (names.length && addressMatches.length) {
+    // 같은 건물에 매장이 여럿이어도 매장명이 정확히 맞는 곳이 주소 후보 중 하나면 확정합니다.
+    const both = addressMatches.filter(candidate => names.some(named => named.id === candidate.id));
+    if (!both.length) return { ...draft, storeMatch: 'conflict' };
+    if (both.length > 1) return { ...draft, storeMatch: 'ambiguous' };
+    [cafe] = both;
+    byName = true;
+  } else if (addressMatches.length > 1) {
+    // 매장명이 정확하지 않으면 같은 주소의 후보를 브랜드명으로만 좁히고, 사용자 확인을 거칩니다.
+    const sameBrand = storeKey ? addressMatches.filter(candidate => {
+      const brand = normalize(candidate.brand ?? '');
+      return brand.length > 0 && storeKey.startsWith(brand);
+    }) : [];
+    if (sameBrand.length !== 1) return { ...draft, storeMatch: 'ambiguous' };
+    [cafe] = sameBrand;
+  } else if (names.length === 1) {
+    [cafe] = names;
+    byName = true;
+  } else {
+    cafe = addressMatches[0];
   }
-  if (addressMatches.length > 1) return { ...draft, storeMatch: 'ambiguous' };
-  const byName = names.length === 1 ? names[0] : undefined;
-  const cafe = byName ?? addressMatches[0];
   if (!cafe) {
     return names.length > 1 ? { ...draft, storeMatch: 'ambiguous' } : draft;
   }

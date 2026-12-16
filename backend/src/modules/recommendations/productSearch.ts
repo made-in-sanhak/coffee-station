@@ -3,7 +3,7 @@ import { AppError } from "../../common/AppError";
 import { pool } from "../../config/db";
 import { env } from "../../config/env";
 import { distanceMeters } from "./repository";
-import { productConditions, type ProductConditions } from "./productContract";
+import { menuNameKey, productConditions, type ProductConditions } from "./productContract";
 import { FEATURE_DEFINITIONS, judgeReview, type Feature } from "./reviewFeatures";
 
 type Row = Record<string, unknown>;
@@ -120,7 +120,17 @@ export async function searchProducts(
     params.push(c.maxPrice);
   }
   if (c.purpose === "DRIVE_THRU") filters.push("f.has_drive_thru = 1");
-  if (c.tastes.includes("DECAF")) filters.push("m.is_decaf = 1");
+  const menu = c.menuName ? menuNameKey(c.menuName) : undefined;
+  const decaf = c.tastes.includes("DECAF") || menu?.startsWith("디카페인");
+  if (decaf) filters.push("m.is_decaf = 1");
+  if (menu) {
+    const nameSql = "REGEXP_REPLACE(LOWER(m.standard_name), '[[:space:]]+', '')";
+    const bareName = menu.replace(/^디카페인/, "");
+    const names = bareName === "라떼" ? ["라떼", "카페라떼"] : [bareName];
+    if (decaf) names.push(...names.map(name => `디카페인${name}`));
+    filters.push(`${nameSql} IN (${names.map(() => "?").join(", ")})`);
+    params.push(...names);
+  }
   if (c.tastes.includes("MILK")) filters.push("m.has_milk = 1");
   if (c.knownCaffeineOnly) filters.push(`${menuCaffeineMgSql} >= 0`);
   const origin = c.lat === undefined || c.lng === undefined

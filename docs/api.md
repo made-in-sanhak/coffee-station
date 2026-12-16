@@ -46,11 +46,18 @@
 
 | 경로 | 요청 | 처리 |
 | --- | --- | --- |
-| `GET /api/cafes` (`menu` 있음) | `latitude`, `longitude`, `radius`, `menu`, `temperature`, 선택 `size`·`sort` | 지도 가격 조회. 개발용 DB 시드 모드(`MVP_CATALOG_MODE=mysql-seed`)에서만 동작하고, 그 외·운영에서는 503 |
+| `GET /api/cafes` (`menu` 있음) | `latitude`, `longitude`, `radius`, `menu`, `temperature`, 선택 `size`·`sort` | 지도 가격 조회. `MVP_CATALOG_MODE=mysql-seed`가 필요하며 운영 시연은 `PRODUCTION_DEMO_MAP_ENABLED`도 켜야 한다. 비활성 시 503 |
 | `GET /api/cafes` (`menu` 없음) | 선택 `query`(이름·주소 검색), 선택 `latitude`·`longitude`·`radius` | 매장 목록·검색. 위치가 있으면 반경(기본 1000m) 안을 가까운 순으로 반환 |
-| `GET /api/cafes/options` | 없음 | 지도에서 고를 수 있는 사이즈 목록 (DB 시드 모드에서만) |
+| `GET /api/cafes/options` | 선택 `includeMenus=true` 또는 `false` | 생략·false면 기존 사이즈 배열, true면 `{ sizes: string[], menus: string[] }`. 지도 가격과 같은 활성화 조건을 사용한다. |
 | `GET /api/cafes/:id` | 숫자 매장 ID | 매장 상세. `canOrder`는 일반 주문 가능 옵션이 있는지 나타낸다. 없는 ID는 404 |
 | `GET /api/cafes/:id/menus` | 숫자 매장 ID | 매장 메뉴·가격 목록. 각 메뉴의 `canOrder`는 해당 옵션의 일반 주문 가능 여부다. 상세 응답의 메뉴에도 같은 필드를 제공한다. 없는 ID는 404 |
+
+### 지도 가격 비교
+
+- `menus`는 API가 지원하는 아메리카노, 카페라떼, 바닐라라떼, 콜드브루, 카푸치노, 디카페인 아메리카노, 카라멜 마키아또, 아인슈페너 8종이다. 해당 반경에서 판매 중인 메뉴는 실제 가격 조회 결과로 확인한다. `sizes`는 구버전과 같은 기본 2종의 사이즈 목록이다. 나머지 메뉴는 가격 응답의 판매 옵션에서 사이즈를 구한다.
+- `temperature`는 `HOT` 또는 `ICE`다. 메뉴명의 공백과 카라멜 마끼아또 표기를 허용한다. 아이스 접두어는 `ICE`에만 허용한다. 디카페인 아메리카노는 `is_decaf=1`이고 표준명이 아메리카노 또는 디카페인 아메리카노인 경우만 조회한다. 공용 메뉴와 해당 매장 브랜드의 판매 중인 옵션만 비교한다.
+- `size`는 생략하면 전체, 지정하면 DB 옵션의 원문과 정확히 비교한다. `sort`는 `price`(기본) 또는 `distance`다. 미지원 조건과 1,000개를 넘는 가격 옵션은 422, 판매점이 없으면 200과 빈 배열을 반환한다.
+- 매장 `tags`의 `DT`는 DB의 드라이브스루 등록을 뜻한다. `menus[].id`는 가격 옵션 ID다. `caffeineMg`는 매장 상세와 같은 기준으로 한 잔 함량을 반환한다. 미확인은 `null`로 유지하며 0mg과 구분한다. 시연 가격의 `checkedAt`에는 함량 확인일을 사용하지 않는다.
 
 ## 로그인·회원
 

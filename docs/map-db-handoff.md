@@ -12,9 +12,9 @@ GET /api/cafes?latitude=37.62&longitude=126.83&radius=1000&menu=아메리카노&
 
 - 좌표는 실제 지도 중심을 사용한다. 예시 좌표가 매장 위치를 보장하지 않는다.
 - radius: 미터, 1~5000. sort: price/distance. rating 정렬은 현재 미지원(422).
-- 메뉴: 아메리카노/카페라떼, 아이스 접두어 허용(ICE 조건과 일치해야 함).
+- 메뉴는 [지도 가격 비교 명세](api.md#지도-가격-비교)의 취향 메뉴 8종을 지원한다. 아이스 접두어는 ICE에만 허용한다.
 - size: 생략하면 전체 사이즈. 지도 첫 화면은 전체이며 응답 옵션으로 선택한다. 특정 값은 DB 원문과 정확히 일치해야 한다. 기본/Regular/Tall 등은 임의로 통합하지 않는다. 카드에 최저가를 만든 실제 메뉴·온도·사이즈를 표시한다.
-- 원문 사이즈 선택지는 개발 DB 모드의 `GET /api/cafes/options`에서도 제공한다. 특정 사이즈로 조회한 뒤에도 다른 사이즈로 변경할 수 있도록 전체 선택지를 유지한다. HOT/ICE도 지도에서 직접 선택한다.
+- `GET /api/cafes/options?includeMenus=true`로 지원 메뉴와 기존 사이즈 배열을 받는다. 추가 메뉴의 사이즈는 해당 판매 옵션에서 구한다. 구버전 요청의 배열 형식은 그대로 유지한다.
 - 결과: 공통 success/data/message, data는 Cafe 배열. 문자열 id, name/address, latitude/longitude, distance(직선 미터), minPrice, verified=false, tags, menus 제공.
 - menus.id는 price_id(가격 옵션 ID), cafeId는 cafe_id. menus는 요청 조건에 맞는 옵션만 포함한다. 전체 메뉴나 menu_id와 혼동하지 않는다.
 - 가격은 DEMO 출처이며 브랜드 가격이 포함될 수 있다. checkedAt=null, isDemo=true, priceScope=STORE/BRAND를 제공한다. 카드에는 시연 가격·확인일 미확인과 브랜드 기준 가격을 표시한다. seed 입력일을 가격 확인일로 해석하지 않는다. 리뷰·영업시간·카카오 placeUrl은 만들지 않는다.

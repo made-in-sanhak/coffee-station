@@ -3,6 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const mysql = require('mysql2/promise');
 const { migrateAuth, authMigrationApplied } = require('./migrate-auth.cjs');
+const { haengsinSeedParts } = require('./haengsin-seed.cjs');
 const ROOT = path.resolve(__dirname, '../..'),
   SQL = path.resolve(__dirname, '../sql');
 const localHost = host => ['localhost', '127.0.0.1', '::1'].includes(host);
@@ -174,8 +175,8 @@ async function prepareDevelopmentDatabase({
     const file = async name => fs.readFile(path.join(SQL, name), 'utf8');
     const base = await file('schema.sql'),
       community = await file('migrations/006_community_schema.sql');
-    const prices = seed ? await file('seeds/haengsin.sql') : '';
-    const caffeineOptions = seed ? await file('seeds/haengsin_caffeine.sql') : '';
+    const [prices, menuDetails] = seed ? haengsinSeedParts(await file('seeds/haengsin.sql'), 'menus') : ['', ''];
+    const caffeineParts = seed ? haengsinSeedParts(await file('seeds/haengsin_caffeine.sql'), 'caffeine') : [];
     const reviews = await file('seeds/haengsin_reviews.sql'),
       importSql = await file('migrations/003_import_generated_reviews.sql');
     const baseId = 'dev-base-v1',
@@ -185,7 +186,7 @@ async function prepareDevelopmentDatabase({
       ownerCaffeineId = '010_owner_option_caffeine',
       quotaId = '001_recommendation_quota',
       priceId = 'dev-haengsin-' + digest(prices),
-      caffeineOptionsId = 'dev-caffeine-options-' + digest(caffeineOptions),
+      menuDetailsId = 'dev-menu-details-' + digest(menuDetails),
       reviewId = 'dev-reviews-' + digest(prices + reviews + importSql);
     const authReady = await authMigrationApplied(conn);
     const seen = async id =>
@@ -245,7 +246,12 @@ async function prepareDevelopmentDatabase({
     const needsReviewDeletion = needsCommunity || !(await seen(reviewDeletionId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
-    const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
+    const needsDetails = seed && (needsPrices || !(await seen(menuDetailsId)));
+    const pendingCaffeine = [];
+    for (const sql of caffeineParts) {
+      const id = 'dev-caffeine-options-' + digest(sql);
+      if (needsPrices || needsMenuCaffeine || !(await seen(id))) pendingCaffeine.push({ id, sql });
+    }
     const importId = 'dev-import-' + digest(importSql),
       needsImport = !seed && !(await seen(importId));
     if (
@@ -270,7 +276,8 @@ async function prepareDevelopmentDatabase({
         needsReviewDeletion ||
         !authReady ||
         needsPrices ||
-        needsCaffeineOptions ||
+        needsDetails ||
+        pendingCaffeine.length ||
         needsReviews ||
         needsImport)
     ) {
@@ -321,7 +328,8 @@ async function prepareDevelopmentDatabase({
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,
       needsPrices,
     );
-    await run(caffeineOptionsId, caffeineOptions, needsCaffeineOptions);
+    await run(menuDetailsId, menuDetails, needsDetails);
+    for (const { id, sql } of pendingCaffeine) await run(id, sql);
     if (needsReviews) {
       await conn.query(await file('migrations/001_generated_reviews.sql'));
       await conn.query(reviews);

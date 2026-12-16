@@ -525,3 +525,47 @@ ON DUPLICATE KEY UPDATE
   verified_at = '2026-11-29';
 
 DROP TEMPORARY TABLE hs_caffeine_resolved, hs_caffeine_options;
+-- production-haengsin-caffeine-v2
+-- haengsin.sql이 같은 브랜드 기준점에서 복사한 시연 옵션에만 기존 공식 출처를 연결한다.
+-- 위의 v1은 이미 배포된 원문이다. 새 단계에서도 가격·점주 입력·기존 영양값은 수정하지 않는다.
+SET NAMES utf8mb4;
+INSERT INTO menu_option_caffeine (price_id, serving_ml, caffeine_mg, source_url, verified_at)
+WITH branches AS (
+  SELECT 9001 AS base_id, 9009 AS cafe_id, '투썸플레이스 고양행신점' AS cafe_name
+  UNION ALL SELECT 9002, 9010, '스타벅스 고양행신점'
+  UNION ALL SELECT 9003, 9011, '메가MGC커피 행신무원초점'
+  UNION ALL SELECT 9003, 9012, '메가MGC커피 행신햇빛마을점'
+  UNION ALL SELECT 9003, 9013, '메가MGC커피 고양샘터마을점'
+  UNION ALL SELECT 9003, 9014, '메가MGC커피 일산서정마을점'
+  UNION ALL SELECT 9004, 9015, '컴포즈커피 행신햇빛마을점'
+  UNION ALL SELECT 9004, 9016, '컴포즈커피 일산서정마을점'
+  UNION ALL SELECT 9006, 9017, '우지커피 고양서정마을점'
+  UNION ALL SELECT 9007, 9018, '빽다방 행신햇빛마을점'
+  UNION ALL SELECT 9007, 9019, '빽다방 고양서정마을점'
+  UNION ALL SELECT 9008, 9020, '더벤티 고양행신점'
+  UNION ALL SELECT 9008, 9021, '더벤티 서정마을점'
+), options AS (
+  SELECT p.price_id, p.cafe_id, p.menu_id, p.source, p.price_scope, p.owner_verified, p.sale_status,
+         LOWER(IF(TRIM(p.size) = '기본', 'regular', TRIM(p.size))) AS size_key,
+         UPPER(TRIM(p.option_name)) AS temperature
+  FROM menu_prices p
+  WHERE p.cafe_id BETWEEN 9001 AND 9021
+), matched AS (
+  SELECT target.price_id, original.price_id AS original_id,
+         COUNT(*) OVER (PARTITION BY target.cafe_id, target.menu_id, target.size_key, target.temperature) AS matches
+  FROM branches b
+  JOIN cafes c ON c.cafe_id = b.cafe_id AND c.name = b.cafe_name AND c.owner_id IS NULL
+  JOIN cafes base ON base.cafe_id = b.base_id AND base.brand_id = c.brand_id AND base.owner_id IS NULL
+  JOIN options target ON target.cafe_id = c.cafe_id
+  JOIN options original ON original.cafe_id = base.cafe_id AND original.menu_id = target.menu_id
+    AND original.size_key = target.size_key AND original.temperature = target.temperature
+  WHERE target.price_scope = 'BRAND' AND target.temperature IN ('HOT', 'ICE')
+    AND target.source = 'DEMO' AND target.owner_verified = 0 AND target.sale_status = 'ON_SALE'
+    AND original.source = 'DEMO' AND original.owner_verified = 0 AND original.sale_status = 'ON_SALE'
+)
+SELECT m.price_id, n.serving_ml, n.caffeine_mg, n.source_url, n.verified_at
+FROM matched m
+JOIN menu_option_caffeine n ON n.price_id = m.original_id
+LEFT JOIN menu_option_caffeine existing ON existing.price_id = m.price_id
+WHERE m.matches = 1 AND existing.price_id IS NULL
+  AND n.source_url LIKE 'https://%' AND n.verified_at = '2026-11-29' AND n.caffeine_mg > 0;

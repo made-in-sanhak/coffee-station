@@ -4,6 +4,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const mysql = require("mysql2/promise");
 const { migrateAuth } = require("./migrate-auth.cjs");
+const { haengsinSeedParts } = require("./haengsin-seed.cjs");
 const SQL = path.resolve(__dirname, "../sql");
 const migrations = [
   "007_caffeine_intakes",
@@ -275,16 +276,19 @@ async function deploy(conn, opts, log = console.log, sqlDirectory = SQL) {
     "utf8"
   );
   if (opts.seed) {
-    const seed = await file("seeds/haengsin.sql");
+    const [seed, menuDetails] = haengsinSeedParts(await file("seeds/haengsin.sql"), "menus");
     steps.push({
       id: "production-haengsin-refresh-v1",
       sql: refreshSql(seed),
       seed,
     });
-    steps.push({
-      id: "production-haengsin-caffeine-v1",
-      sql: await file("seeds/haengsin_caffeine.sql"),
-    });
+    // v1 원문은 이미 적용한 DB의 체크섬과 같아야 한다. 보완 전에도 점주 변경을 검사한다.
+    const [caffeine, supplement] = haengsinSeedParts(await file("seeds/haengsin_caffeine.sql"), "caffeine");
+    steps.push(
+      { id: "production-haengsin-caffeine-v1", sql: caffeine, seed },
+      { id: "production-haengsin-menus-v2", sql: menuDetails, seed },
+      { id: "production-haengsin-caffeine-v2", sql: supplement, seed }
+    );
   }
   for (const step of steps) {
     step.checksum = sha(step.sql);

@@ -19,7 +19,7 @@ const { deploy, seedPreflight } = require("../scripts/production-db.cjs");
 test(
   "actual MySQL: initial four-table RDS, stable IDs, seed refresh, replay and shared OCR cap",
   { skip: !port, timeout: 60000 },
-  async () => {
+  async (t) => {
     const db = process.env.DB_NAME;
     assert.match(db, /^coffee_deploy_test_\d+$/);
     const conn = await mysql.createConnection({
@@ -112,6 +112,49 @@ test(
         )[0][0],
         counts
       );
+      await t.test("지도에 같은 브랜드의 동일 판매 옵션만 연결하고 기존 함량을 지킨다", async () => {
+        const { nearby } = require("../dist/modules/cafes/router");
+        const { haengsinSeedParts } = require("../scripts/haengsin-seed.cjs");
+        const [, supplement] = haengsinSeedParts(
+          await fs.readFile(path.join(__dirname, "../sql/seeds/haengsin_caffeine.sql"), "utf8"), "caffeine"
+        );
+        const map = (menu) => nearby(
+          { latitude: "37.6119", longitude: "126.8341", radius: "1000", menu, temperature: "ICE" },
+          async (sql, params) => (await conn.query(sql, params))[0]
+        );
+        const vanilla = (await map("바닐라 라떼")).find(c => c.id === "9011");
+        assert.equal(vanilla.menus.length, 1);
+        assert.equal(vanilla.menus[0].caffeineMg, 236);
+        const decaf = await map("디카페인 아메리카노");
+        assert.ok(decaf.some(c => c.id === "9007"));
+        assert.ok(decaf.every(c => c.id !== "9011"));
+        assert.ok((await map("카라멜 마키아또")).some(c => c.id === "9011"));
+
+        const [[flags]] = await conn.query(
+          "SELECT has_milk, category FROM menus JOIN menu_prices USING(menu_id) WHERE price_id=?",
+          [vanilla.menus[0].id]
+        );
+        assert.deepEqual(flags, { has_milk: 1, category: "LATTE" });
+
+        await conn.beginTransaction();
+        try {
+          const id = vanilla.menus[0].id;
+          await conn.query("UPDATE cafes SET has_drive_thru=1 WHERE cafe_id=9011");
+          await conn.query("UPDATE menu_option_caffeine SET caffeine_mg=42, source_url=NULL WHERE price_id=?", [id]);
+          await conn.query(supplement);
+          const updated = (await map("바닐라라떼")).find(c => c.id === "9011");
+          assert.deepEqual(updated.tags, ["DT"]);
+          assert.equal(updated.menus[0].caffeineMg, 42);
+          await conn.query("DELETE FROM menu_option_caffeine WHERE price_id=?", [id]);
+          await conn.query("UPDATE menu_prices SET source='OWNER', owner_verified=1 WHERE price_id=?", [id]);
+          await conn.query(supplement);
+          const owner = (await map("바닐라라떼")).find(c => c.id === "9011");
+          assert.equal(owner.menus[0].caffeineMg, null);
+        } finally {
+          await conn.rollback();
+        }
+      });
+
       const seed = await fs.readFile(
         path.join(__dirname, "../sql/seeds/haengsin.sql"),
         "utf8"

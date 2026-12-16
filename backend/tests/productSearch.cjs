@@ -127,7 +127,7 @@ const priced = () => [
   row({cafe_id:'13',price_id:'103',cafe_name:'다 카페',price:3000}),
   row({cafe_id:'14',price_id:'104',cafe_name:'라 카페',price:6000}),
 ];
-const review = (cafe_id, content, verified = 0) => ({cafe_id, content, verified});
+const review = (cafe_id, content, verified = 0, source = 'USER') => ({cafe_id, content, verified, source});
 function featureSearch(reviews) {
   const calls = [];
   const select = async (sql, params) => {
@@ -145,10 +145,10 @@ test('가격순 3위 밖이어도 리뷰가 특징과 맞는 매장이 1위로 �
   assert.equal(first, '방문자 리뷰: “콘센트 있어서 작업하기 좋은 곳”');
   assert.ok(rest.includes('조용한지는 아직 리뷰에서 확인되지 않았어요.'));
   assert.ok(!result.items[0].reasons.some(reason => reason.includes('영수증 인증')));
-  // 리뷰는 후보 전체(자르기 전)를 바인딩해서 한 번 조회하고, 예시 리뷰는 SQL에서 뺀다.
+  // 리뷰는 결과 개수를 제한하기 전에 후보 전체에 대해 한 번 조회한다.
   const reviewCall = calls.find(call => /review_rank/.test(call.sql));
   assert.deepEqual(reviewCall.params, ['11','12','13','14']);
-  assert.match(reviewCall.sql, /rv\.source <> 'GENERATED'/);
+  assert.match(reviewCall.sql, /rv\.deleted_at IS NULL/);
   assert.match(reviewCall.sql, /rv\.cafe_id IN \(\?, \?, \?, \?\)/);
 });
 
@@ -177,11 +177,21 @@ test('부정 리뷰만 있거나 부정이 더 많은 매장은 나오지 않고
   assert.equal(quiet.items[0].reasons[0], '방문자 리뷰: “조용한데 콘센트는 없어요”');
 });
 
-test('예시(GENERATED) 리뷰는 근거로 쓰지 않는다', async () => {
-  // SQL이 GENERATED를 빼므로, 조회 결과에 남는 리뷰가 없으면 매장도 나오지 않는다.
-  const {calls, select} = featureSearch([]);
-  assert.deepEqual((await searchProducts({features:['OUTLET']}, select)).items, []);
-  assert.match(calls[1].sql, /rv\.source <> 'GENERATED'/);
+test('예시 리뷰의 긍정·부정을 집계하고, 인용할 때 출처를 표시한다', async () => {
+  const {calls, select} = featureSearch([
+    review('11','콘센트가 있어요', 0, 'GENERATED'),
+    review('12','콘센트가 없어요', 0, 'GENERATED'),
+    review('12','콘센트가 있어요'),
+    review('13','아메리카노 맛있어요. 다음에도 주문하고 싶어요.', 0, 'GENERATED'),
+    review('14','콘센트가 많아요', 0, 'GENERATED'),
+    review('14','콘센트가 넉넉해요'),
+  ]);
+  const {items} = await searchProducts({features:['OUTLET']}, select);
+  assert.deepEqual(items.map(item => item.cafe.id), ['11','14']);
+  assert.equal(items[0].reasons[0], '예시 리뷰: “콘센트가 있어요”');
+  assert.equal(items[1].reasons[0], '방문자 리뷰: “콘센트가 넉넉해요”');
+  assert.match(calls[1].sql, /SELECT cafe_id, content, source, verified/);
+  assert.doesNotMatch(calls[1].sql, /GENERATED/);
 });
 
 test('특징이 없으면 리뷰를 추가로 조회하지 않고 결과가 이전과 같다', async () => {

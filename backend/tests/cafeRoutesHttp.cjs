@@ -49,6 +49,29 @@ test('GET /api/cafes sends map requests (with menu) and list/search requests (wi
   });
 });
 
+test('지도 지원 메뉴를 요청한 앱만 8종과 사이즈를 함께 받는다', async () => {
+  await withServer(async get => {
+    pool.query = async () => [[{size: 'Regular'}, {size: 'Tall'}]];
+    for (const path of ['/options', '/options?includeMenus=false']) {
+      assert.deepEqual((await (await get(path)).json()).data, ['Regular', 'Tall']);
+    }
+    const {data} = await (await get('/options?includeMenus=true')).json();
+    assert.deepEqual(data.sizes, ['Regular', 'Tall']);
+    assert.deepEqual(data.menus, [
+      '아메리카노', '카페라떼', '바닐라라떼', '콜드브루', '카푸치노',
+      '디카페인 아메리카노', '카라멜 마키아또', '아인슈페너',
+    ]);
+    pool.query = async () => [[]];
+    for (const menu of data.menus) {
+      const params = new URLSearchParams(MAP);
+      params.set('menu', menu);
+      assert.equal((await get('?' + params)).status, 200, menu);
+    }
+    assert.equal((await get('/options?includeMenus=yes')).status, 422);
+    assert.equal((await get('/options?includeMenus=true&includeMenus=false')).status, 422);
+  });
+});
+
 test('the cafe list keeps working outside DB seed mode while the price map stays gated', async () => {
   const mode = env.catalogMode;
   env.catalogMode = 'mock';

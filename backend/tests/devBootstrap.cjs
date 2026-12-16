@@ -190,8 +190,25 @@ test(
         const menu = paikMenus.find(m => m.name === name && m.size === size && m.temperature === temperature);
         assert.equal(menu?.caffeineMg, caffeineMg);
       }
-      const [[nutrition]] = await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine');
-      assert.equal(Number(nutrition.n), 466);
+      const [[nutrition]] = await conn.query(`
+        SELECT SUM(p.cafe_id BETWEEN 9001 AND 9008) originals,
+               SUM(p.cafe_id BETWEEN 9009 AND 9021) branches
+        FROM menu_option_caffeine n JOIN menu_prices p USING (price_id)`);
+      assert.equal(Number(nutrition.originals), 466);
+      assert.equal(Number(nutrition.branches), 782);
+      const [classified] = await conn.query(`
+        SELECT m.standard_name, m.category, m.is_decaf, m.has_milk
+        FROM menus m JOIN brands b USING (brand_id)
+        WHERE (b.name,m.standard_name) IN (('메가MGC커피','카라멜마끼아또'),
+          ('빽다방','디카페인 아메리카노'), ('우지커피','바닐라라떼'),
+          ('빽다방','디카페인 바닐라라떼'))
+        ORDER BY b.name, m.standard_name`);
+      assert.deepEqual(classified.map(m => [m.standard_name, m.category, m.is_decaf, m.has_milk]), [
+        ['카라멜마끼아또', 'COFFEE', 0, 1],
+        ['디카페인 바닐라라떼', 'LATTE', 1, 1],
+        ['디카페인 아메리카노', 'COFFEE', 1, 0],
+        ['바닐라라떼', 'LATTE', 0, 0],
+      ]);
       const [[purchaseTables]] = await conn.query(
         'SELECT (SELECT COUNT(*) FROM user_purchases) purchases, (SELECT COUNT(*) FROM purchase_batches) batches',
       );
@@ -410,8 +427,16 @@ test(
       const upgraded = await prepareDevelopmentDatabase(opts);
       assert.ok(upgraded.applied.some(id => id.startsWith('dev-caffeine-options-')));
       assert.ok(!upgraded.applied.some(id => id.startsWith('dev-haengsin-')));
-      const [[official]] = await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine WHERE source_url IS NOT NULL');
-      assert.equal(Number(official.n), 465);
+      // 기준점 9007이 점주 매장으로 바뀌면 9018·9019에 원본 함량을 전파하지 않는다.
+      const [[official]] = await conn.query(`
+        SELECT SUM(p.cafe_id BETWEEN 9001 AND 9008) originals,
+               SUM(p.cafe_id IN (9018,9019)) ownerBranches,
+               SUM(p.cafe_id IN (9011,9013)) megaBranches
+        FROM menu_option_caffeine n JOIN menu_prices p USING (price_id)
+        WHERE n.source_url IS NOT NULL`);
+      assert.equal(Number(official.originals), 465);
+      assert.equal(Number(official.ownerBranches), 0);
+      assert.equal(Number(official.megaBranches), 126);
       const [[ownerValue]] = await conn.execute(
         'SELECT n.caffeine_mg, n.source_url, p.size, p.option_name, m.standard_name FROM menu_option_caffeine n JOIN menu_prices p ON p.price_id=n.price_id JOIN menus m ON m.menu_id=p.menu_id WHERE n.price_id=?',
         [editedPriceId],

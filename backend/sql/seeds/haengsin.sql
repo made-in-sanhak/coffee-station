@@ -1394,3 +1394,52 @@ JOIN menus m ON m.menu_id = p.menu_id
 ORDER BY c.cafe_id, m.standard_name, p.size, p.option_name, p.price_id;
 
 DROP TEMPORARY TABLE hs_stores, hs_americano_prices, hs_latte_prices, hs_prices, hs_store_ids, hs_menu_ids, hs_id_guard, hs_extra_prices;
+-- production-haengsin-menus-v2
+-- 브랜드 추가 메뉴 중 행신 시연 가격에만 연결된 항목을 보완한다.
+-- 우유 포함은 docs/caffeine-content-sources.md의 표준 레시피 근거가 있는 조합만 표시한다.
+SET NAMES utf8mb4;
+UPDATE menus m
+JOIN brands b ON b.brand_id = m.brand_id
+SET m.category = CASE
+      WHEN m.category = 'ETC' AND (
+        (m.is_decaf = 1 AND m.standard_name = '디카페인 아메리카노')
+        OR m.standard_name = '카라멜마끼아또'
+        OR (b.name = '더벤티' AND m.standard_name = '아인슈페너')
+      ) THEN 'COFFEE'
+      ELSE m.category END,
+    m.has_milk = CASE
+      WHEN m.is_decaf = 0 AND (b.name, m.standard_name) IN (
+        ('투썸플레이스', '바닐라 라떼'), ('투썸플레이스', '카라멜 마키아또'),
+        ('스타벅스', '카라멜 마키아또'),
+        ('메가MGC커피', '바닐라라떼'), ('메가MGC커피', '카라멜마끼아또'), ('메가MGC커피', '카푸치노'),
+        ('빽다방', '바닐라라떼'), ('빽다방', '카라멜마키아또'),
+        ('우지커피', '카라멜마끼아또'), ('우지커피', '카푸치노')
+      ) THEN 1
+      WHEN m.is_decaf = 1 AND (b.name, m.standard_name) IN (
+        ('투썸플레이스', '디카페인 콜드브루 라떼'), ('메가MGC커피', '디카페인 콜드브루 라떼'),
+        ('빽다방', '디카페인 카페라떼'), ('빽다방', '디카페인 바닐라라떼'),
+        ('빽다방', '디카페인 달달연유라떼'), ('빽다방', '디카페인 카라멜마키아또'),
+        ('백억커피', '디카페인 꿀 카페라떼'), ('백억커피', '디카페인 바닐라라떼'),
+        ('백억커피', '디카페인 백억 리치 라떼')
+      ) THEN 1
+      ELSE m.has_milk END
+WHERE m.standard_name IN ('바닐라 라떼', '바닐라라떼', '카라멜 마키아또', '카라멜마키아또',
+                          '카라멜마끼아또', '카푸치노', '디카페인 아메리카노', '아인슈페너',
+                          '디카페인 콜드브루 라떼', '디카페인 카페라떼', '디카페인 바닐라라떼',
+                          '디카페인 달달연유라떼', '디카페인 카라멜마키아또', '디카페인 꿀 카페라떼',
+                          '디카페인 백억 리치 라떼')
+  AND EXISTS (
+    SELECT 1 FROM menu_prices p JOIN cafes c ON c.cafe_id = p.cafe_id
+    WHERE p.menu_id = m.menu_id AND c.brand_id = m.brand_id
+      AND (c.cafe_id, c.name) IN (
+        (9001, '투썸플레이스 행신역점'), (9002, '스타벅스 행신역점'), (9003, '메가MGC커피 행신역점'),
+        (9004, '컴포즈커피 고양행신점'), (9005, '백억커피 행신점'), (9006, '우지커피 행신역점'),
+        (9007, '빽다방 행신역점'), (9008, '더벤티 행신역점')
+      )
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM menu_prices p JOIN cafes c ON c.cafe_id = p.cafe_id
+    WHERE p.menu_id = m.menu_id AND (c.cafe_id NOT BETWEEN 9001 AND 9021
+      OR c.owner_id IS NOT NULL OR NOT (c.brand_id <=> m.brand_id)
+      OR p.source <> 'DEMO' OR p.owner_verified <> 0)
+  );

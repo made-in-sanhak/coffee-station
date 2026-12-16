@@ -280,6 +280,7 @@ export default function RecommendScreen({
       navigation={navigation}
       header={false}
       tab="recommend"
+      hideFooterOnKeyboard
       contentStyle={styles.content}
       footer={
         <View style={styles.cta}>

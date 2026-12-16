@@ -1,0 +1,69 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
+import { Keyboard, ScrollView, TextInput, type ScrollViewProps } from 'react-native';
+
+type Props = ScrollViewProps & {
+  navigation?: { isFocused?: () => boolean };
+  keyboardOffset?: number;
+};
+export const KeyboardScrollOffset = createContext(12);
+
+// 화면 크기만 줄이면 아래쪽의 여러 줄 입력칸은 여전히 가려질 수 있다.
+// 키보드 표시와 최종 레이아웃 뒤, 이 스크롤 안에서 선택한 입력칸을 다시 보이게 한다.
+type Scroll = React.ComponentRef<typeof ScrollView>;
+export const KeyboardScrollView = React.forwardRef<Scroll, Props>(function KeyboardScrollBody({
+  navigation, keyboardOffset, onFocus, onLayout, ...props
+}, forwardedRef) {
+  const inheritedOffset = useContext(KeyboardScrollOffset);
+  const offset = keyboardOffset ?? inheritedOffset;
+  const scroll = useRef<Scroll | null>(null);
+  const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
+  const open = useRef(Keyboard.isVisible());
+  const frame = useRef<number | null>(null);
+  const reveal = useCallback(() => {
+    if (!open.current || frame.current !== null) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      const input = focused.current;
+      // 다른 화면·바닥 입력창으로 포커스가 옮겨졌다면 본문을 움직이지 않는다.
+      if (navigation?.isFocused?.() === false || !input ||
+        input !== TextInput.State.currentlyFocusedInput()) return;
+      const list = scroll.current;
+      // RN의 보조 메서드는 화면 전체를 쓰는 스크롤을 전제로 한다.
+      // 실제 머리글·안전 영역 아래의 시작 좌표도 더해야 입력칸이 가려지지 않는다.
+      list?.getNativeScrollRef()?.measureInWindow((_x, y) => {
+        if (navigation?.isFocused?.() !== false && input === TextInput.State.currentlyFocusedInput())
+          list.scrollResponderScrollNativeHandleToKeyboard(input, y + offset, true);
+      });
+    });
+  }, [navigation, offset]);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => {
+      open.current = true;
+      reveal();
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => { open.current = false; });
+    reveal();
+    return () => {
+      show.remove(); hide.remove();
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    };
+  }, [reveal]);
+  return (
+    <ScrollView
+      {...props}
+      ref={node => {
+        scroll.current = node;
+        if (typeof forwardedRef === 'function') forwardedRef(node);
+        else if (forwardedRef) forwardedRef.current = node;
+      }}
+      onFocus={event => {
+        focused.current = TextInput.State.currentlyFocusedInput();
+        onFocus?.(event);
+        reveal();
+      }}
+      onLayout={event => { onLayout?.(event); reveal(); }}
+      keyboardShouldPersistTaps={props.keyboardShouldPersistTaps ?? 'handled'}
+    />
+  );
+});

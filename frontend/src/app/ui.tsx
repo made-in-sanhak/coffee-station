@@ -6,6 +6,7 @@ import {
   Easing,
   Image,
   KeyboardAvoidingView,
+  Platform,
   useAnimatedValue,
   ScrollView,
   StatusBar,
@@ -22,6 +23,8 @@ import { Pressable, useReducedMotion } from '../components/common/Pressable';
 import { useDelayedBusy } from '../components/common/useDelayedBusy';
 import { native } from './native';
 import { ScreenInsets, useScreenInsets } from '../components/common/ScreenInsets';
+import { KeyboardScrollOffset, KeyboardScrollView } from '../components/common/KeyboardScrollView';
+import { useKeyboardVisible } from '../components/common/useKeyboardVisible';
 import { House, Map, MessageCircle, Sparkles, User } from 'lucide-react-native';
 
 const palette = {
@@ -410,7 +413,8 @@ export function Screen({
   tab,
   scroll = true,
   scrollProps,
-  avoidKeyboard = false,
+  avoidKeyboard = true,
+  hideFooterOnKeyboard = false,
   header = true,
   headerTone,
   headerRight,
@@ -427,6 +431,7 @@ export function Screen({
   scrollProps?: Pick<React.ComponentPropsWithRef<typeof ScrollView>,
     'ref' | 'onLayout' | 'onContentSizeChange' | 'onScrollBeginDrag'>;
   avoidKeyboard?: boolean;
+  hideFooterOnKeyboard?: boolean;
   header?: boolean;
   headerTone?: 'dark';
   headerRight?: React.ReactNode;
@@ -438,6 +443,9 @@ export function Screen({
   // 'dark'는 카메라 화면처럼 본문까지 검은 화면이다. 머리만 검은 화면은 아래 안전 영역을 본문 바탕색으로 둔다.
   surface?: 'white' | 'dark';
 }) {
+  const keyboardOpen = useKeyboardVisible(navigation, avoidKeyboard);
+  const [footerHeight, setFooterHeight] = React.useState(0);
+  const visibleFooter = !(hideFooterOnKeyboard && keyboardOpen) && footer;
   const white = surface === 'white' && headerTone !== 'dark';
   // 아래 안전 영역(제스처 바 자리)은 바로 위에 닿는 면과 같은 색으로 칠한다.
   const bottomArea = tab
@@ -448,7 +456,7 @@ export function Screen({
         ? styles.whiteScreen
         : styles.screenBackground;
   const body = (
-    <>
+    <KeyboardScrollOffset.Provider value={(visibleFooter ? footerHeight : 0) + tokens.space.sm}>
       {header ? (
         title !== undefined ? (
           <View style={[styles.header, headerTone === 'dark' && styles.darkHeader]}>
@@ -479,14 +487,16 @@ export function Screen({
       ) : null}
       <View style={[styles.flex, styles.screenBackground, white && styles.whiteScreen]}>
         {scroll ? (
-          <ScrollView
+          <KeyboardScrollView
             {...scrollProps}
+            navigation={navigation}
+            keyboardOffset={(visibleFooter ? footerHeight : 0) + tokens.space.sm}
             style={styles.flex}
             contentContainerStyle={[styles.content, contentStyle]}
             keyboardShouldPersistTaps="handled"
           >
             {children}
-          </ScrollView>
+          </KeyboardScrollView>
         ) : (
           <View style={[styles.flex, styles.content, contentStyle]}>
             {children}
@@ -494,10 +504,9 @@ export function Screen({
         )}
         {floating}
       </View>
-      {footer}
-    </>
+      {visibleFooter && <View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}>{visibleFooter}</View>}
+    </KeyboardScrollOffset.Provider>
   );
-  const { bottom } = useScreenInsets();
   const screen = (
     <ScreenInsets
       style={[styles.screen, headerTone === 'dark' && styles.darkScreen, white && styles.whiteScreen]}
@@ -506,13 +515,13 @@ export function Screen({
       {/* 머리가 검은 화면은 상태 표시줄 글씨를 흰색으로 둔다. 화면마다 두어 뒤로 가면 원래 색으로 돌아간다. */}
       <StatusBar barStyle={headerTone === 'dark' ? 'light-content' : 'dark-content'} />
       {tab ? <TabContent navigation={navigation}>{body}</TabContent> : body}
-      {tab ? <TabBar navigation={navigation} active={tab} /> : null}
-      <ScreenInsets edges={['bottom']} style={bottomArea} />
+      {tab && !keyboardOpen ? <TabBar navigation={navigation} active={tab} /> : null}
+      {!keyboardOpen && <ScreenInsets edges={['bottom']} style={bottomArea} />}
     </ScreenInsets>
   );
-  // 이미 예약한 내비게이션 바 높이를 키보드 높이에 다시 더하지 않는다.
+  // 키보드가 열리면 바닥 안전 여백 대신 입력 영역이 키보드 위에 바로 닿는다.
   return avoidKeyboard ? (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={-bottom}>
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {screen}
     </KeyboardAvoidingView>
   ) : screen;

@@ -289,6 +289,28 @@ test('고객 화면에서 주문 수락과 픽업 준비를 서버 상태에 맞
   }
 });
 
+test('픽업 화면에는 리뷰 진입점이 없고, 픽업을 마친 뒤에는 카페인 기록만 안내한다', async () => {
+  const view = () => (
+    <OrderCompleteScreen navigation={navigation as never} route={{ params: { orderId: order.id } } as never} />
+  );
+  mockData['/api/orders/order-1'] = { ...order, status: 'READY' };
+  let tree!: Renderer.ReactTestRenderer;
+  await act(() => { tree = Renderer.create(view()); });
+  try {
+    expect(renderedText(tree)).not.toMatch(/리뷰|마신 양 기록하기/);
+    mockData['/api/orders/order-1'] = { ...order, status: 'PICKED_UP' };
+    await act(() => tree.update(view()));
+    expect(renderedText(tree)).not.toContain('리뷰');
+    let caffeine: Renderer.ReactTestInstance | null = tree.root.findAllByType(Text).find(n => n.props.children === '마신 양 기록하기')!;
+    while (caffeine && typeof caffeine.props.onPress !== 'function') caffeine = caffeine.parent;
+    await act(() => caffeine!.props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('Caffeine', expect.objectContaining({ orderId: order.id }));
+    expect(navigation.navigate).not.toHaveBeenCalledWith('ReviewWrite', expect.anything());
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test('an uncertain refund is shown as pending and cannot be submitted twice', async () => {
   mockData['/api/orders/order-1'] = {
     ...order,

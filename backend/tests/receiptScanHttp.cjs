@@ -96,9 +96,14 @@ test('uses a unique road address for a misread cafe name and preserves exact nam
     ...draft, storeName: cafes[1].name,
     storeAddresses: ['충경로 38', '중앙로558번길 13'],
   });
-  assert.equal(distinctAddresses.storeMatch, 'ambiguous');
-  assert.equal(distinctAddresses.matchedCafeId, undefined);
-  assert.deepEqual(distinctAddresses.items, draft.items);
+  // 주소 후보가 여럿이어도 매장명이 정확한 후보가 하나면 그 매장으로 확정합니다.
+  assert.equal(distinctAddresses.storeMatch, undefined);
+  assert.equal(distinctAddresses.matchedCafeId, '9015');
+  assert.equal(distinctAddresses.storeName, cafes[1].name);
+  const distinctMisread = await matchReceiptMenus({ ...draft, storeAddresses: ['충경로 38', '중앙로558번길 13'] });
+  assert.equal(distinctMisread.storeMatch, 'ambiguous');
+  assert.equal(distinctMisread.matchedCafeId, undefined);
+  assert.deepEqual(distinctMisread.items, draft.items);
   const conflict = await matchReceiptMenus({ ...draft, storeName: cafes[1].name });
   assert.equal(conflict.storeMatch, 'conflict');
   assert.equal(conflict.matchedCafeId, undefined);
@@ -113,7 +118,51 @@ test('uses a unique road address for a misread cafe name and preserves exact nam
   assert.equal(ambiguous.storeMatch, 'ambiguous');
   assert.equal(ambiguous.storeName, '컴포즈카이신');
   assert.equal(ambiguous.matchedCafeId, undefined);
-  assert.deepEqual(menuLookups, ['9004', '9004', '9004', '9004']);
+  assert.deepEqual(menuLookups, ['9004', '9004', '9004', '9004', '9015']);
+});
+
+test('narrows cafes sharing a road address by exact name, then by brand, without guessing branches', async t => {
+  const address = '경기도 고양시 덕양구 충경로 52';
+  const cafes = [
+    { id: '9006', name: '우지커피 행신역점', address, brand: '우지커피' },
+    { id: '9007', name: '빽다방 행신역점', address, brand: '빽다방' },
+    { id: '9018', name: '빽다방 행신햇빛마을점', address: '경기도 고양시 덕양구 중앙로 554', brand: '빽다방' },
+  ];
+  t.mock.method(pool, 'execute', async sql => {
+    assert.match(sql, /FROM cafes c LEFT JOIN brands b/);
+    return [cafes];
+  });
+  const draft = { ...parseReceipt(receipt), items: [], storeAddresses: ['경기 고양시 덕양구 충경로 52'] };
+  const match = storeName => matchReceiptMenus({ ...draft, storeName });
+
+  const exact = await match('빽다방 행신역점');
+  assert.equal(exact.matchedCafeId, '9007');
+  assert.equal(exact.storeMatch, undefined);
+  assert.equal((await match('우지커피 행신역점')).matchedCafeId, '9006');
+
+  for (const storeName of ['빽다방', '빽다방 행신점']) {
+    const byBrand = await match(storeName);
+    assert.equal(byBrand.matchedCafeId, '9007');
+    assert.equal(byBrand.storeMatch, 'address');
+    assert.equal(byBrand.storeName, '빽다방 행신역점');
+  }
+  for (const storeName of ['', '커피', '스타벅스']) {
+    const ambiguous = await match(storeName);
+    assert.equal(ambiguous.storeMatch, 'ambiguous');
+    assert.equal(ambiguous.matchedCafeId, undefined);
+  }
+  const conflict = await match('빽다방 행신햇빛마을점');
+  assert.equal(conflict.storeMatch, 'conflict');
+  assert.equal(conflict.matchedCafeId, undefined);
+
+  // 주소 없이 브랜드명만 있으면 지점을 추측하지 않습니다.
+  const brandOnly = { ...draft, storeName: '빽다방', storeAddresses: [] };
+  assert.deepEqual(await matchReceiptMenus(brandOnly), brandOnly);
+
+  // 같은 주소에 같은 브랜드가 둘이면 브랜드로도 좁히지 않습니다.
+  cafes.push({ id: '9999', name: '빽다방 행신2호점', address, brand: '빽다방' });
+  assert.equal((await match('빽다방')).storeMatch, 'ambiguous');
+  assert.equal((await match('빽다방 행신역점')).matchedCafeId, '9007');
 });
 
 test('returns OCR when catalog lookup exceeds its deadline and skips the next query', async t => {

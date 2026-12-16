@@ -8,7 +8,7 @@ import { ok } from '../common/response';
 import { AppError } from '../common/AppError';
 import { actor } from '../modules/community/auth';
 import { receiptIdOf } from '../modules/coupons/rewards';
-import { reviewedToday, DAILY_REVIEW_MESSAGE } from '../modules/community/reviewPolicy';
+import { reviewedToday, reviewedTodaySql, DAILY_REVIEW_MESSAGE } from '../modules/community/reviewPolicy';
 import { object, text, id, integer, category, bad } from '../modules/community/validation';
 
 const router = Router();
@@ -82,6 +82,29 @@ router.get('/eligibility',async(req,res)=>{
    ORDER BY r.paid_at DESC LIMIT 50`,[user.id,cafeId]);
  res.set('Cache-Control','no-store').json(ok({canReview:rows.length>0,reviewedToday:false,
    message:rows.length?null:'이 매장의 사용하지 않은 인증 영수증이 필요해요.',receipts:rows}));
+});
+// 본인이 인증했고 아직 리뷰에 쓰지 않은 영수증이 있는 매장만 돌려줍니다.
+// '/:id'보다 먼저 등록해야 'eligible-cafes'가 리뷰 ID로 처리되지 않습니다.
+router.get('/eligible-cafes',async(req,res)=>{
+ const user=(await actor(req,true))!;
+ const [rows]=await pool.execute<RowDataPacket[]>(`SELECT r.receipt_id receiptId,r.paid_at purchasedAt,r.total_amount total,
+   CAST(c.cafe_id AS CHAR) cafeId,c.name cafeName,c.address,
+   EXISTS(SELECT 1 FROM community_reviews cr WHERE cr.author_id=r.user_id AND cr.cafe_id=c.cafe_id
+     AND ${reviewedTodaySql('cr.created_at')}) reviewedToday
+   FROM receipts r JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id JOIN cafes c ON c.cafe_id=rc.cafe_id
+   WHERE r.user_id=? AND r.status='CONFIRMED'
+   AND NOT EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.receipt_id=r.receipt_id)
+   ORDER BY r.paid_at DESC,r.receipt_id DESC LIMIT 200`,[user.id]);
+ const cafes=new Map<string,{cafeId:string;cafeName:string;address:string;reviewedToday:boolean;
+   receipts:{receiptId:string;purchasedAt:unknown;total:number}[]}>();
+ for(const row of rows){
+   const cafeId=String(row.cafeId);
+   let cafe=cafes.get(cafeId);
+   if(!cafe)cafes.set(cafeId,cafe={cafeId,cafeName:row.cafeName,address:row.address,
+     reviewedToday:!!Number(row.reviewedToday),receipts:[]});
+   cafe.receipts.push({receiptId:row.receiptId,purchasedAt:row.purchasedAt,total:Number(row.total)});
+ }
+ res.set('Cache-Control','no-store').json(ok([...cafes.values()]));
 });
 router.post('/',async(req,res)=>{
  const user=(await actor(req,true))!;const body=object(req.body);

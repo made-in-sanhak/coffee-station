@@ -145,11 +145,17 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/reviews','POST',{...input,cafeId:'102'})).status,403);
    const pending=await registerReceiptScan(buyer.id,{storeName:'Made_In_Sanhak',matchedCafeId:'101',purchasedAt:new Date(Date.now()-600000).toISOString(),total:4000},randomUUID());
    assert.equal((await call('/reviews','POST',{...input,receiptId:pending.id})).status,403);
+   // 리뷰 가능 매장은 본인의 인증·매장 연결·미사용 영수증만 셉니다.
+   await pool.query("INSERT INTO receipts(receipt_id,user_id,image_hash,store_name_raw,paid_at,total_amount,dedupe_hash,confirmed_hash,request_key,status,confirmed_at) VALUES(?,?,?,'미등록 매장',NOW(),3000,?,?,?,'CONFIRMED',NOW())",[randomUUID(),buyer.id,randomBytes(32).toString('hex'),randomBytes(32).toString('hex'),randomBytes(32).toString('hex'),randomUUID()]);
+   const eligible=(await call('/reviews/eligible-cafes')).data;
+   assert.deepEqual(eligible.map(c=>[c.cafeId,c.reviewedToday,c.receipts.length]),[['101',false,3]]);
+   assert.deepEqual((await call('/reviews/eligible-cafes','GET',null,other)).data,[]);
    const reviews=await Promise.all([call('/reviews','POST',input),call('/reviews','POST',{...input,receiptId:receiptIds[1]})]);
    assert.deepEqual(reviews.map(r=>r.status).sort(),[201,409]);
    assert.equal(reviews.find(r=>r.status===201).data.verified,true);
    const limited=await call('/reviews/eligibility?cafeId=101');
    assert.equal(limited.data.reviewedToday,true);assert.equal(limited.data.canReview,false);
+   assert.deepEqual((await call('/reviews/eligible-cafes')).data.map(c=>[c.cafeId,c.reviewedToday,c.receipts.length]),[['101',true,2]]);
    assert.equal((await call('/reviews','POST',{...input,receiptId:receiptIds[1]})).status,409);
    // 한국 자정 직전 기록은 오늘 제한에 포함하지 않습니다.
    await pool.query('UPDATE community_reviews SET created_at=FROM_UNIXTIME(FLOOR((UNIX_TIMESTAMP()+32400)/86400)*86400-32400-1) WHERE cafe_id=101');

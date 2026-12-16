@@ -3,7 +3,7 @@ import { BackHandler, Linking, ScrollView, StatusBar, StyleSheet, View } from 'r
 import { Pressable } from '../../components/common/Pressable';
 import { ScreenInsets } from '../../components/common/ScreenInsets';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Check, ChevronLeft, ChevronRight, CupSoda, Info, Pencil, Route } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, CupSoda, Info, Route } from 'lucide-react-native';
 import { CoffeeLoading } from '../../components/common/CoffeeLoading';
 import { api } from '../../app/api';
 import { useOrder } from './useOrder';
@@ -205,33 +205,18 @@ export default function OrderCompleteScreen({
               {paidAt ?? '서버 확인 중'}
             </InfoRow>
           </View>
-          <View style={[orderStyles.card, styles.next]}>
+          {/* 리뷰는 영수증 인증 기능으로 분리해 픽업 화면에서는 카페인 기록만 안내합니다. */}
+          {o.status === 'PICKED_UP' && <View style={[orderStyles.card, styles.next]}>
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: o.status !== 'PICKED_UP' }}
-              disabled={o.status !== 'PICKED_UP'}
-              onPress={() => navigation.navigate('ReviewWrite', { cafeId: o.cafeId })}
-              style={styles.nextRow}
-            >
-              <View style={styles.featureIcon}><Pencil size={18} color={tokens.amberInk} /></View>
-              <View style={styles.grow}>
-                <OText size={15} weight={700} lineHeight={21.75}>픽업하고 리뷰 남기기</OText>
-                <OText size={13} color={tokens.muted} lineHeight={18.85}>
-                  {'음료를 받은 뒤 리뷰를 쓸 수 있고, 마신 양은\n카페인 기록에서 남겨요'}
-                </OText>
-              </View>
-              <ChevronRight size={18} color={tokens.ink} />
-            </Pressable>
-            {o.status === 'PICKED_UP' && <Pressable
-              accessibilityRole="button"
               onPress={() => navigation.navigate('Caffeine', { orderId: o.id, dealId: o.dealId, menuName: o.menuName, quantity: o.quantity, cafeName: o.cafeName })}
-              style={[styles.nextRow, styles.nextDivider]}
+              style={[styles.nextRow, styles.caffeineRow]}
             >
               <View style={[styles.featureIcon, styles.caffeineIcon]}><CupSoda size={18} color={tokens.green} /></View>
               <OText size={15} weight={700} style={styles.grow}>마신 양 기록하기</OText>
               <ChevronRight size={18} color={tokens.ink} />
-            </Pressable>}
-          </View>
+            </Pressable>
+          </View>}
           {error && (
             <OText size={12} color={tokens.errorInk} style={styles.error}>
               {error}
@@ -284,7 +269,7 @@ const styles = StyleSheet.create({
   detailRow: { marginTop: 14 },
   next: { marginTop: tokens.space.compact, paddingHorizontal: tokens.space.card },
   nextRow: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md, minHeight: 87, paddingVertical: tokens.space.md },
-  nextDivider: { minHeight: 64, borderTopWidth: 1, borderTopColor: tokens.surfaceTint },
+  caffeineRow: { minHeight: 64 },
   featureIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.dealSoft },
   caffeineIcon: { backgroundColor: tokens.greenLight },
   error: { marginTop: tokens.space.md },

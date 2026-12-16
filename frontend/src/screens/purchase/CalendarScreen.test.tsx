@@ -128,6 +128,45 @@ test('opening after a receipt save loads the purchase month and selects its Kore
   }
 });
 
+test('리뷰 쓰기는 영수증으로 인증한 기록에만 보이고 매장과 영수증을 함께 넘긴다', async () => {
+  const base = {
+    menuName: '아메리카노', quantity: 1, unitPrice: 2000, total: 2000,
+    purchasedAt: '2026-10-01T03:00:00Z', caffeineMg: null,
+  };
+  const records: Purchase[] = [
+    { ...base, id: 'verified', cafeId: '9003', cafeName: '인증한 매장', source: 'ocr', verified: true, receiptId: 'receipt-1' },
+    { ...base, id: 'manual', cafeId: '9007', cafeName: '직접 기록한 매장', source: 'manual', verified: false },
+    { ...base, id: 'no-receipt', cafeId: '9006', cafeName: '영수증 없는 매장', source: 'ocr', verified: true },
+  ];
+  useSessionStore.setState({
+    user: { id: 'review-user', nickname: '회원', role: 'USER', profileImageUrl: null },
+  });
+  mockUseResource.mockImplementation((path: string, query?: { month?: string }) => ({
+    data: path === '/api/purchases' && query?.month === '2026-10' ? records : undefined,
+  }));
+  const navigate = jest.fn();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(
+        <CalendarScreen
+          navigation={{ navigate } as never}
+          route={{ params: { purchaseDate: '2026-10-01' } } as never}
+        />,
+      );
+    });
+    const reviewButtons = tree.root.findAll(
+      node => typeof node.props.onPress === 'function' &&
+        String(node.props.accessibilityLabel ?? '').endsWith('리뷰 쓰기'),
+    );
+    expect([...new Set(reviewButtons.map(node => node.props.accessibilityLabel))]).toEqual(['인증한 매장 리뷰 쓰기']);
+    await act(() => reviewButtons[0].props.onPress());
+    expect(navigate).toHaveBeenCalledWith('ReviewWrite', { cafeId: '9003', receiptId: 'receipt-1' });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
 test.each(['local', 'server'])(
   'selecting a %s purchase date shows that day and the month stats',
   async source => {

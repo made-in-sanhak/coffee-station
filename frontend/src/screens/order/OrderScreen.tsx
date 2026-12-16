@@ -41,27 +41,39 @@ import {
   orderStyles,
 } from './OrderParts';
 
+type CheckoutMenu = Pick<Deal, 'cafeName' | 'menuName' | 'size' | 'temperature' | 'price' | 'originalPrice' | 'stock'> & { endsAt?: string };
+
 export default function OrderScreen({
   navigation,
   route,
 }: RootStackScreenProps<'Order'>) {
-  const { dealId, preview } = route.params;
+  const regular = 'menuId' in route.params ? route.params : undefined;
+  const { dealId, preview } = 'dealId' in route.params ? route.params : { dealId: '', preview: undefined };
+  const source = regular ? { cafeId: regular.cafeId, menuId: regular.menuId } : { dealId };
   const token = useSessionStore(state => state.accessToken);
   // 미리보기 로그인도 로그인한 상태라 로그인 버튼은 숨깁니다. 결제는 아래 token 조건대로 계속 막힙니다.
   const previewLogin = useAuthStore(state => isParkMockToken(state.accessToken));
   const account = useSessionStore(state => state.user?.id);
   const baseUrl = useConfigStore(getApiBaseUrl);
   const client = useQueryClient();
-  const deal = useResource<Deal>(`/api/deals/${encodeURIComponent(dealId)}`);
+  const deal = useResource<Deal>(`/api/deals/${encodeURIComponent(dealId)}`, undefined, !regular);
   // 선택한 매장·메뉴는 바로 그리되, 가격과 재고 검증에는 반드시 상세 응답을 쓴다.
   const previewDeal = deal.loading && !deal.error && preview?.id === dealId ? preview : undefined;
   const visibleDeal = deal.data ?? previewDeal;
+  const cafeId = regular?.cafeId ?? visibleDeal?.cafeId;
   const cafe = useResource<Cafe>(
-    `/api/cafes/${encodeURIComponent(visibleDeal?.cafeId ?? '')}`,
+    `/api/cafes/${encodeURIComponent(cafeId ?? '')}`,
     undefined,
-    !!visibleDeal,
+    !!cafeId,
   );
-  const [quantity, setQuantity] = useState(1),
+  const menu = regular && cafe.data?.menus?.find(item => item.id === regular.menuId);
+  const regularMenu: CheckoutMenu | undefined = menu ? {
+    cafeName: cafe.data!.name, menuName: menu.name, size: menu.size, temperature: menu.temperature,
+    price: menu.price, originalPrice: menu.price, stock: 20,
+  } : undefined;
+  const item = regular ? regularMenu : visibleDeal;
+  const itemResource = regular ? cafe : deal;
+  const [quantity, setQuantity] = useState(regular?.quantity ?? 1),
     [pickupMinutes, setPickup] = useState<10 | 20 | 30>(10),
     [requestNote, setNote] = useState('');
   const [terms, setTerms] = useState(false),
@@ -73,41 +85,42 @@ export default function OrderScreen({
   const attempt = useRef<PaymentAttempt>({}),
     key = useRef<string | null>(null),
     working = useRef(false);
-  const [recovery, setRecovery] = useState<{ quote: OrderQuote; deal: Deal }>();
+  const [recovery, setRecovery] = useState<{ quote: OrderQuote; item: CheckoutMenu }>();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (regular) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
-  const selling = !!deal.data && dealAvailable(deal.data, now);
-  const editingLocked = busy || !!recovery || !selling || !!deal.error;
+  }, [regular]);
+  const selling = regular ? !!menu && menu.available !== false && menu.price > 0 : !!deal.data && dealAvailable(deal.data, now);
+  const editingLocked = busy || !!recovery || !selling || !!itemResource.error;
   const canEdit = () => !editingLocked && !working.current && !attempt.current.input;
-  const valid = selling && (deal.data?.stock ?? 0) >= quantity;
+  const valid = selling && (item?.stock ?? 0) >= quantity;
   const quote = useQuery({
-    queryKey: ['order-quote', baseUrl, account, dealId, quantity],
+    queryKey: ['order-quote', baseUrl, account, regular ? [regular.cafeId, regular.menuId] : dealId, quantity],
     queryFn: () =>
       api.post<OrderQuote>('/api/orders/quote', {
-        dealId,
+        ...source,
         quantity,
       }),
-    enabled: valid && !deal.error && !!token && !recovery,
+    enabled: valid && !itemResource.error && !!token && !recovery,
     retry: false,
   });
-  const showQuoteProgress = useDelayedBusy(!recovery && (deal.loading || quote.isFetching));
+  const showQuoteProgress = useDelayedBusy(!recovery && (itemResource.loading || quote.isFetching));
   // 409 하나로는 전량 품절인지 요청 수량만 부족한지 알 수 없다. 최신 상세를 한 번 확인한다.
-  const { reload: reloadDeal } = deal;
+  const { reload: reloadItem } = itemResource;
   useEffect(() => {
-    if (quote.error instanceof ApiError && quote.error.status === 409) reloadDeal();
-  }, [quote.error, reloadDeal]);
+    if (quote.error instanceof ApiError && quote.error.status === 409) reloadItem();
+  }, [quote.error, reloadItem]);
 
   const unavailable = deal.errorStatus === 404 || (!!deal.data && !deal.error && !selling);
   useEffect(() => {
-    if (!unavailable || recovery) return;
+    if (regular || !unavailable || recovery) return;
     client.setQueriesData<Deal[]>(
       { queryKey: ['coffee-api', baseUrl, account ?? 'anonymous', '/api/deals'] },
       items => items?.filter(item => item.id !== dealId),
     );
-  }, [account, baseUrl, client, dealId, recovery, unavailable]);
+  }, [account, baseUrl, client, dealId, recovery, regular, unavailable]);
 
   async function pay() {
     const confirmedQuote = recovery?.quote ?? quote.data;
@@ -119,7 +132,7 @@ export default function OrderScreen({
       !confirmedQuote ||
       confirmedQuote.paymentAvailable === false ||
       (!recovery &&
-        (quote.isFetching || !!quote.error || !!deal.error || !valid)) ||
+        (quote.isFetching || !!quote.error || !!itemResource.error || !valid)) ||
       working.current
     )
       return;
@@ -129,9 +142,9 @@ export default function OrderScreen({
     try {
       key.current ??= await native.randomHex(20);
       if (!recovery)
-        setRecovery({ quote: { ...confirmedQuote }, deal: { ...deal.data! } });
+        setRecovery({ quote: { ...confirmedQuote }, item: { ...item! } });
       const result = await beginPayment(api, attempt.current, {
-        dealId,
+        ...source,
         quantity,
         expectedTotal: confirmedQuote.total,
         idempotencyKey: key.current,
@@ -161,7 +174,7 @@ export default function OrderScreen({
           key.current = null;
           setTerms(false);
           setPrivacy(false);
-          deal.reload();
+          reloadItem();
           void quote.refetch();
         }
       }
@@ -170,21 +183,21 @@ export default function OrderScreen({
       setBusy(false);
     }
   }
-  const d = recovery?.deal ?? visibleDeal;
+  const d = recovery?.item ?? item;
   if (!d)
     return (
       <Screen navigation={navigation} title="주문서">
-        {deal.loading ? (
-          <CoffeeLoading label="타임딜을 확인하고 있어요." />
+        {itemResource.loading ? (
+          <CoffeeLoading label={regular ? '메뉴를 확인하고 있어요.' : '타임딜을 확인하고 있어요.'} />
         ) : (
           <Empty
-            message={deal.error ?? '타임딜을 찾을 수 없습니다.'}
-            onRetry={deal.reload}
+            message={itemResource.error ?? (regular ? '주문할 메뉴를 찾을 수 없습니다.' : '타임딜을 찾을 수 없습니다.')}
+            onRetry={reloadItem}
           />
         )}
       </Screen>
     );
-  const q = recovery?.quote ?? (valid && !quote.error && !deal.error ? quote.data : undefined);
+  const q = recovery?.quote ?? (valid && !quote.error && !itemResource.error ? quote.data : undefined);
   const original = q?.originalSubtotal ?? d.originalPrice * quantity;
   const dealDiscount =
     q?.dealDiscount ?? Math.max(0, (d.originalPrice - d.price) * quantity);
@@ -210,14 +223,14 @@ export default function OrderScreen({
           label={retrying ? `${total} 카카오페이로 기존 주문 다시 확인` : priceLabel + '카카오페이로 결제'}
           disabled={
             !token || !terms || !privacy || !q || q.paymentAvailable === false ||
-            (!recovery && (quote.isFetching || !!quote.error || !!deal.error || !valid)) || busy
+            (!recovery && (quote.isFetching || !!quote.error || !!itemResource.error || !valid)) || busy
           }
           loading={busy}
           onPress={pay}
         />
       </View>}
     >
-      {(!unavailable || recovery) && <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
+      {!regular && (!unavailable || recovery) && <OrderTimer endsAt={d.endsAt} label="타임딜 가격 유지" suffix="" banner
         note={discountPercent > 0 ? '시간 안에 결제하면 ' + discountPercent + '% 할인' : undefined} />}
       {recovery && retrying && (
         <View style={[styles.notice, styles.top]}>
@@ -229,19 +242,19 @@ export default function OrderScreen({
           </OText>
         </View>
       )}
-      {deal.error && <Empty message={deal.error} onRetry={deal.reload} />}
+      {itemResource.error && <Empty message={itemResource.error} onRetry={reloadItem} />}
       {!token && !previewLogin && (
         <Button
           label="로그인하고 주문하기"
           style={styles.top}
-          onPress={() => navigation.navigate('Login')}
+          onPress={() => navigation.navigate('Login', { returnTo: { name: 'Order', params: route.params } })}
         />
       )}
-      {!recovery && !!deal.data && !deal.error && !valid && (
-        <Empty message={selling
-          ? '남은 수량은 ' + deal.data.stock + '개예요. 주문 수량을 줄여 주세요.'
-          : deal.data.stock === 0 ? '이 타임딜은 품절됐어요.' : '지금은 판매 시간이 아니에요.'}
-          onRetry={deal.reload} />
+      {!recovery && (regular || !!deal.data) && !itemResource.error && !valid && (
+        <Empty message={regular ? '지금은 주문할 수 없는 메뉴예요.' : selling
+          ? '남은 수량은 ' + d.stock + '개예요. 주문 수량을 줄여 주세요.'
+          : d.stock === 0 ? '이 타임딜은 품절됐어요.' : '지금은 판매 시간이 아니에요.'}
+          onRetry={reloadItem} />
       )}
       <View style={[styles.store, styles.top]}>
         <StoreMark name={d.cafeName} />
@@ -271,8 +284,8 @@ export default function OrderScreen({
           <OText size={16} weight={700}>{d.menuName}</OText>
           <OText size={13} color={tokens.muted}>{options}</OText>
           <View style={styles.price}>
-            <OText size={13} color={tokens.textFaint} style={styles.crossed}>{formatMoney(d.originalPrice)}</OText>
-            <OText digits={700} size={22} color={tokens.amberInk}>{d.price.toLocaleString('ko-KR')}</OText>
+            {!regular && <OText size={13} color={tokens.textFaint} style={styles.crossed}>{formatMoney(d.originalPrice)}</OText>}
+            <OText digits={700} size={22} color={tokens.amberInk}>{(q?.unitPrice ?? d.price).toLocaleString('ko-KR')}</OText>
             <OText size={11} weight={700} color={tokens.amberInk} tracking={-0.22}>원</OText>
           </View>
         </View>
@@ -321,12 +334,11 @@ export default function OrderScreen({
           style={styles.note}
         />
       </View>
-      {/* 견적과 주문 생성 모두 couponId를 허용하지 않는다. 매장 확인용 쿠폰은 쿠폰함에서만 사용한다. */}
       <View style={[orderStyles.card, styles.coupon]}>
         <Ticket size={20} color={tokens.ink} />
         <OText size={15} weight={700}>쿠폰</OText>
         <OText size={14} color={tokens.textSecondary} align="right" style={styles.grow}>
-          타임딜에는 쿠폰을 쓸 수 없어요
+          {regular ? '쿠폰 사용은 쿠폰함에서 확인해 주세요' : '타임딜에는 쿠폰을 쓸 수 없어요'}
         </OText>
       </View>
       <View style={styles.section}>
@@ -340,15 +352,15 @@ export default function OrderScreen({
             <OText size={15} color={tokens.muted}>상품 금액</OText>
             <Money amount={original} />
           </View>
-          <View style={styles.receiptRow}>
+          {!regular && <View style={styles.receiptRow}>
             <OText size={15} color={tokens.muted}>
               {discountPercent > 0 ? '타임딜 할인 (' + discountPercent + '%)' : '타임딜 할인'}
             </OText>
             <Money amount={dealDiscount} sign="−" color={tokens.amberInk} />
-          </View>
+          </View>}
           <DashedRule style={styles.rule} />
           <OrderAmount label="최종 결제 금액" amount={q?.total} large />
-          {!recovery && valid && !deal.error && quote.error && (
+          {!recovery && valid && !itemResource.error && quote.error && (
             <Empty
               message={quote.error.message}
               onRetry={() => {

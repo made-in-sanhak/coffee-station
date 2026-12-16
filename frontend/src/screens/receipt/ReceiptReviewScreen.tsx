@@ -31,12 +31,10 @@ import {
 } from './receiptForm';
 import {
   RECEIPT_COUPON_VALUE,
-  RECEIPTS_PER_COUPON,
   purchaseDateKey,
 } from '../purchase/purchaseMath';
 import { ReceiptThumbnail } from './RewardVisuals';
 import ReceiptIntakeSheet from './ReceiptIntakeSheet';
-import { useReceiptStatistics } from './useReceiptStatistics';
 import { useRewardPreview } from './useRewardPreview';
 import { rewardColors as c, rewardStyles as s } from './RewardStyles';
 
@@ -70,10 +68,7 @@ export default function ReceiptReviewScreen({
   const user = useSessionStore(state => state.user);
   // 서버가 인증할 수 있다고 한 영수증(id 있음)만 도장과 쿠폰 안내를 보여 줘요.
   const verifiable = !!draft.id && !!user && !localOnly && !mockScan;
-  const { progress: stampProgress } = useReceiptStatistics({
-    enabled: verifiable,
-    preview: !!mockScan,
-  });
+  const sampleSaved = useMockRewards(state => mockScan && state.purchased.length > 0);
   const addPurchases = usePersonalStore(state => state.addPurchases);
   const updateLocalPurchase = usePersonalStore(
     state => state.updateLocalPurchase,
@@ -497,13 +492,9 @@ export default function ReceiptReviewScreen({
           <View style={st.rewardNote}>
             <Ticket size={18} color={tokens.reward.noteInk} />
             <Text style={[st.rewardText, s.flex]}>
-              {stampProgress === 0 ? (
-                '이미 저장한 예시예요. 쿠폰은 한 번만 발급돼요.'
-              ) : (
-                <>
-                  저장하면 <Text style={st.rewardStrong}>세 번째 인증</Text>이에요. 1,000원 쿠폰이 나와요.
-                </>
-              )}
+              {sampleSaved
+                ? '이미 저장한 예시예요. 쿠폰은 한 번만 발급돼요.'
+                : `예시를 저장하면 ${formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.`}
             </Text>
           </View>
         )}
@@ -516,19 +507,7 @@ export default function ReceiptReviewScreen({
           <View style={st.rewardNote} testID="receipt-live-reward">
             <Ticket size={18} color={tokens.reward.noteInk} />
             <Text style={[st.rewardText, s.flex]}>
-              {stampProgress === RECEIPTS_PER_COUPON - 1 ? (
-                <>
-                  저장하면 <Text style={st.rewardStrong}>세 번째 인증</Text>
-                  이에요. {formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.
-                </>
-              ) : (
-                <>
-                  저장하면 영수증 인증 도장이 찍혀요
-                  {stampProgress === undefined
-                    ? '.'
-                    : ` (${stampProgress + 1}/${RECEIPTS_PER_COUPON}).`}
-                </>
-              )}
+              {`저장 후 인증되면 ${formatMoney(RECEIPT_COUPON_VALUE)} 쿠폰이 나와요.`}
             </Text>
           </View>
         )}
@@ -816,7 +795,6 @@ const st = StyleSheet.create({
     letterSpacing: -0.18,
     marginTop: -1.5,
   },
-  rewardStrong: { fontWeight: '700' },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

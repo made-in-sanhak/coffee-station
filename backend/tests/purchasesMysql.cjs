@@ -19,6 +19,7 @@ test(
         "migrations/011_commerce.sql",
         "migrations/013_caffeine_coach.sql",
         "migrations/015_service_completion.sql",
+        "migrations/018_review_deletion.sql",
       ]) {
         const sql = require("node:fs").readFileSync(
           require("node:path").join(__dirname, "../sql", name),

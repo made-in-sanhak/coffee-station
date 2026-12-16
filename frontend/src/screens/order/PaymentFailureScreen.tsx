@@ -26,6 +26,11 @@ const STOP_REASONS = [
   '카카오페이 잔액이나 카드 한도가 모자랄 때',
   '결제 인증 시간(약 15분)이 지났을 때',
 ];
+function orderSource(order: Order) {
+  if (order.dealId) return { dealId: order.dealId };
+  if (!order.menuId) throw new Error('주문한 메뉴를 찾을 수 없습니다.');
+  return { cafeId: order.cafeId, menuId: order.menuId, quantity: order.quantity };
+}
 
 export default function PaymentFailureScreen({
   navigation,
@@ -37,7 +42,7 @@ export default function PaymentFailureScreen({
   const deal = useResource<Deal>(
     `/api/deals/${encodeURIComponent(order.data?.dealId ?? '')}`,
     undefined,
-    !!order.data,
+    !!order.data?.dealId,
   );
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false);
@@ -60,7 +65,7 @@ export default function PaymentFailureScreen({
           '환불 처리 결과를 확인 중입니다. 잠시 후 다시 확인해 주세요.',
         );
       if (fresh.status !== 'PENDING_PAYMENT') {
-        navigation.replace('Order', { dealId: fresh.dealId });
+        navigation.replace('Order', orderSource(fresh));
         return;
       }
       const deadline = paymentDeadline(fresh.createdAt);
@@ -71,7 +76,7 @@ export default function PaymentFailureScreen({
       attempt.current.orderId = fresh.id;
       key.current ??= await native.randomHex(20);
       const result = await beginPayment(api, attempt.current, {
-        dealId: fresh.dealId,
+        ...orderSource(fresh),
         quantity: fresh.quantity,
         termsAccepted: true,
         privacyAccepted: true,
@@ -144,7 +149,7 @@ export default function PaymentFailureScreen({
                 if (cancelled.status !== 'CANCELLED' && cancelled.status !== 'FAILED')
                   throw new Error('주문 취소 결과를 확인해 주세요.');
               }
-              navigation.replace('Order', { dealId: current.dealId });
+              navigation.replace('Order', orderSource(current));
             } catch (e) {
               setError(e instanceof Error ? e.message : '주문 상태를 확인하지 못했습니다.');
             } finally {

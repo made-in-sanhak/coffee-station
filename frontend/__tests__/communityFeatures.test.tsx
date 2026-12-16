@@ -1,6 +1,6 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { Image, Text } from 'react-native';
+import { Alert, Image, Text } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api, useResource } from '../src/app/api';
 import { native } from '../src/app/native';
@@ -14,7 +14,7 @@ import { env } from '../src/utils/env';
 
 const mockResources: Record<string, unknown> = {};
 jest.mock('../src/app/api', () => ({
-  api: { post: jest.fn(), get: jest.fn() },
+  api: { post: jest.fn(), get: jest.fn(), patch: jest.fn(), delete: jest.fn() },
   useResource: jest.fn((path: string) => ({
     data: mockResources[path], loading: false, error: null, reload: jest.fn(),
     updateData: (update: (value: unknown) => unknown) => { mockResources[path] = update(mockResources[path]); },
@@ -83,6 +83,43 @@ test('cancelled picking keeps the draft and invalid photo types expose a meaning
   expect(JSON.stringify(tree.toJSON())).toContain('JPEG 또는 PNG');
   expect(api.post).not.toHaveBeenCalled();
   await act(() => tree.unmount());
+});
+
+test('휴게소 본인 리뷰 더보기에서 수정 화면을 열고 확인 후 삭제한다', async () => {
+  const own = { ...review, mine: true };
+  mockResources['/api/reviews'] = [own, { ...review, id: 'other', mine: false }];
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const { tree, navigation } = await mount(CommunityScreen);
+  try {
+    await act(() => button(tree, '내 리뷰 더보기').props.onPress());
+    alert.mock.lastCall?.[2]?.find(item => item.text === '리뷰 수정')?.onPress?.();
+    expect(navigation.navigate).toHaveBeenCalledWith('ReviewWrite', { edit: own });
+    await act(() => button(tree, '내 리뷰 더보기').props.onPress());
+    alert.mock.lastCall?.[2]?.find(item => item.text === '리뷰 삭제')?.onPress?.();
+    expect(api.delete).not.toHaveBeenCalled();
+    await act(async () => alert.mock.lastCall?.[2]?.find(item => item.text === '삭제')?.onPress?.());
+    expect(api.delete).toHaveBeenCalledWith('/api/reviews/review-1');
+    expect(mockResources['/api/reviews']).toEqual([{ ...review, id: 'other', mine: false }]);
+  } finally {
+    alert.mockRestore();
+    await act(() => tree.unmount());
+  }
+});
+
+test('리뷰 수정은 기존 글을 불러오고 본문과 별점·분류만 저장한다', async () => {
+  jest.mocked(api.patch).mockResolvedValue({ ...review, text: '고친 리뷰' });
+  const { tree, navigation } = await mount(ReviewWriteScreen, { edit: { ...review, mine: true } });
+  try {
+    const input = tree.root.findAll(node => node.props.multiline && typeof node.props.onChangeText === 'function')[0];
+    expect(input.props.value).toBe(review.text);
+    expect(button(tree, '변경사항 저장').props.disabled).toBe(false);
+    await act(() => input.props.onChangeText('고친 리뷰'));
+    await act(async () => button(tree, '변경사항 저장').props.onPress());
+    expect(api.patch).toHaveBeenCalledWith('/api/reviews/review-1', { rating: 5, text: '고친 리뷰', category: '리뷰' });
+    expect(navigation.goBack).toHaveBeenCalled();
+  } finally {
+    await act(() => tree.unmount());
+  }
 });
 
 test('리뷰마다 해당 매장의 인증 영수증이 필요하고 인증 화면에서 돌아올 수 있다', async () => {

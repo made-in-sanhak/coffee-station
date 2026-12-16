@@ -26,13 +26,19 @@
 
 ## 영수증 인증과 쿠폰 (`/api/coupons`)
 
-규칙: 서버 OCR로 읽은 영수증을 저장하면 인증 도장 1개, 3개마다 1,000원 쿠폰 1장(발급일부터 30일째 날 23:59:59 KST까지). 같은 영수증은 계정과 관계없이 한 번만 인증된다. 결제 후 30일이 지났거나 매장·결제 일시·합계를 읽지 못한 영수증은 인증하지 않는다. 타임딜 견적·주문에 `couponId`를 전달하면 서버가 할인·예약하며 결제 확정 시 사용, 미결제 종료 또는 전액 환불 확인 후 복구한다.
+서버 OCR로 읽은 영수증을 저장하고 인증하면 영수증당 1,000원 쿠폰 한 장을 발급한다(발급일부터 30일째 날 23:59:59 KST까지). 같은 영수증은 계정과 관계없이 한 번만 인증된다. 기존 인증에 쿠폰을 소급 발급하지 않는다. 결제 후 30일이 지났거나 매장·결제 일시·합계를 읽지 못한 영수증은 인증하지 않는다. 견적·주문에 `couponId`를 전달하면 서버가 할인·예약하며 결제 확정 시 사용, 미결제 종료 또는 전액 환불 확인 후 복구한다.
 
 - `POST /api/receipts/scan` 응답에 다음 중 하나가 더해진다. 로그인한 사용자이고 인증할 수 있으면 `id`(영수증 UUID, 24시간 유효), 아니면 `verificationNote`(인증할 수 없는 이유). 인증 판단은 사용자가 고치기 전의 OCR 값으로 한다.
-- `POST /api/purchases/batch`: 항목이 `source: "ocr"`, `receiptId: <id>`이면 같은 트랜잭션에서 영수증을 인증하고 필요하면 쿠폰을 발급한다. 한 요청에는 영수증 한 장만 담는다. 같은 영수증의 두 번째 인증은 409, 만료되거나 다른 사람의 `receiptId`는 409/404이며, 이 인증 거절에는 응답에 `code: "RECEIPT_REJECTED"`가 붙는다(저장 전체가 롤백됨). 앱은 이 코드일 때만 요청 키를 버리고 재촬영 또는 인증 없는 저장을 허용한다. 영수증 인증이 있는 저장은 회원 행 잠금을 트랜잭션의 첫 작업으로 잡아 같은 회원의 동시 저장을 직렬화한다. 같은 `idempotencyKey` 재시도는 인증·발급 없이 저장 결과만 돌려준다. 응답과 `GET /api/purchases`의 `verified`는 인증된 영수증으로 저장한 기록만 `true`다.
-- `GET /api/users/me/statistics` → `{ reviewCount, stamps, receiptReward: { total, progress, target: 3 } }`.
+- `POST /api/purchases/batch`: 항목이 `source: "ocr"`, `receiptId: <id>`이면 같은 트랜잭션에서 영수증을 인증하고 쿠폰을 발급한다. 한 요청에는 영수증 한 장만 담는다. 같은 영수증의 두 번째 인증은 409, 만료되거나 다른 사람의 `receiptId`는 409/404이며, 이 인증 거절에는 응답에 `code: "RECEIPT_REJECTED"`가 붙는다(저장 전체가 롤백됨). 앱은 이 코드일 때만 요청 키를 버리고 재촬영 또는 인증 없는 저장을 허용한다. 영수증 인증이 있는 저장은 회원 행 잠금을 트랜잭션의 첫 작업으로 잡아 같은 회원의 동시 저장을 직렬화한다. 같은 `idempotencyKey` 재시도는 인증·발급 없이 저장 결과만 돌려준다. 응답과 `GET /api/purchases`의 `verified`는 인증된 영수증으로 저장한 기록만 `true`다.
+- `GET /api/users/me/statistics` → `{ reviewCount, stamps, receiptReward: { total, progress: 0, target: 1 } }`. `stamps`와 `total`은 누적 인증 수다.
 - `GET /api/coupons?status=ACTIVE|USED|EXPIRED`(USER) → `Coupon[]`: `id, title, type(FIXED), value, minSpend, expiresAt, status, code(14자리 바코드), issuedAt, usedAt?, cafeId?, cafeName?`. 만료는 조회 시 `expiresAt`으로 계산한다.
 - `POST /api/coupons/{couponId}/use`(USER) `{ cafeId? }` → 사용 처리된 `Coupon`. 매장 직원이 확인한 뒤 앱에서 누른다. 이미 사용 409, 만료 409, 다른 사람의 쿠폰 404.
+
+## 휴게소 리뷰 (`/api/reviews`)
+
+- 리뷰 응답의 `mine`은 로그인한 조회자가 글의 작성자일 때만 `true`다.
+- `PATCH /api/reviews/:id`는 본인 리뷰의 `rating`(1~5), `text`, `category`를 수정해 리뷰를 반환한다. 매장·사진·영수증 인증은 유지한다.
+- `DELETE /api/reviews/:id`는 본인 리뷰의 공개 본문과 연결된 댓글·좋아요·사진을 삭제하고 `{ deleted: true }`를 반환한다. 작성일과 영수증 사용 이력은 보존해 삭제 후에도 하루 한 번·영수증당 한 번 제한을 적용한다. 수정과 삭제는 매장 평점을 갱신한다. 다른 작성자의 리뷰는 403, 없거나 삭제된 리뷰는 404다.
 
 ## 매장 (`/api/cafes`)
 
@@ -43,8 +49,8 @@
 | `GET /api/cafes` (`menu` 있음) | `latitude`, `longitude`, `radius`, `menu`, `temperature`, 선택 `size`·`sort` | 지도 가격 조회. 개발용 DB 시드 모드(`MVP_CATALOG_MODE=mysql-seed`)에서만 동작하고, 그 외·운영에서는 503 |
 | `GET /api/cafes` (`menu` 없음) | 선택 `query`(이름·주소 검색), 선택 `latitude`·`longitude`·`radius` | 매장 목록·검색. 위치가 있으면 반경(기본 1000m) 안을 가까운 순으로 반환 |
 | `GET /api/cafes/options` | 없음 | 지도에서 고를 수 있는 사이즈 목록 (DB 시드 모드에서만) |
-| `GET /api/cafes/:id` | 숫자 매장 ID | 매장 상세. 없는 ID는 404 |
-| `GET /api/cafes/:id/menus` | 숫자 매장 ID | 매장 메뉴·가격 목록. 없는 ID는 404 |
+| `GET /api/cafes/:id` | 숫자 매장 ID | 매장 상세. `canOrder`는 일반 주문 가능 옵션이 있는지 나타낸다. 없는 ID는 404 |
+| `GET /api/cafes/:id/menus` | 숫자 매장 ID | 매장 메뉴·가격 목록. 각 메뉴의 `canOrder`는 해당 옵션의 일반 주문 가능 여부다. 상세 응답의 메뉴에도 같은 필드를 제공한다. 없는 ID는 404 |
 
 ## 로그인·회원
 

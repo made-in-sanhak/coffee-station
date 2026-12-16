@@ -67,9 +67,8 @@ test.each([
 );
 
 test.each([
-  [{ receiptReward: { total: 4, progress: 1, target: 3 } }, '영수증 1/3 · 2장 더 인증하면 쿠폰 발급'],
-  [{ stamps: 5 }, '영수증 2/3 · 1장 더 인증하면 쿠폰 발급'],
-  [{ stamps: 3 }, '영수증 0/3 · 3장 더 인증하면 쿠폰 발급'],
+  [{ receiptReward: { total: 4, progress: 0, target: 1 } }, '영수증 한 장 인증하면 쿠폰 발급'],
+  [{ stamps: 5 }, '영수증 한 장 인증하면 쿠폰 발급'],
   [undefined, '쿠폰함 보기'],
 ] as const)('촬영 전에도 로그인한 계정의 영수증 인증 진행률을 보여 준다 %j', async (statistics, label) => {
   const navigate = jest.fn();
@@ -105,7 +104,7 @@ test.each([false, true])('비로그인 또는 통계 실패 시 이전 인증 �
       tree = Renderer.create(<ReceiptScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
     });
     expect(useResource).toHaveBeenLastCalledWith('/api/users/me/statistics', undefined, signedIn, 0);
-    expect(JSON.stringify(tree.toJSON())).not.toContain('2/3');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('한 장 인증하면');
     expect(JSON.stringify(tree.toJSON())).toContain('쿠폰함 보기');
   } finally {
     await act(() => tree?.unmount());

@@ -27,6 +27,7 @@ import { native, type PickedImage } from '../../app/native';
 import { env } from '../../utils/env';
 import { MAX_REVIEW_IMAGES, reviewPhotoInput } from './reviewImages';
 import { requestCommunityLogin } from './communityLogin';
+import ReviewPhotos from './ReviewPhotos';
 
 interface ReviewEligibility {
   canReview: boolean;
@@ -40,14 +41,15 @@ export default function ReviewWriteScreen({
   route,
 }: RootStackScreenProps<'ReviewWrite'>) {
   const queryClient = useQueryClient();
+  const edit = route.params?.edit;
   const token = useSessionStore(state => state.accessToken);
   const preview = env.useMockApi && !token;
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Cafe | null>(null);
   const [receiptId, setReceiptId] = useState<string | null>(route.params?.receiptId ?? null);
-  const [rating, setRating] = useState(5);
-  const [text, setText] = useState('');
-  const [category, setCategory] = useState('리뷰');
+  const [rating, setRating] = useState(edit?.rating ?? 5);
+  const [text, setText] = useState(edit?.text ?? '');
+  const [category, setCategory] = useState(edit?.category || '리뷰');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [images, setImages] = useState<PickedImage[]>([]);
@@ -55,16 +57,18 @@ export default function ReviewWriteScreen({
   const initial = useResource<Cafe>(
     `/api/cafes/${encodeURIComponent(route.params?.cafeId ?? '')}`,
     undefined,
-    !!route.params?.cafeId,
+    !edit && !!route.params?.cafeId,
   );
   const cafes = useResource<Cafe[]>(
     '/api/cafes',
     { query: query || undefined },
-    !selected,
+    !edit && !selected,
   );
-  const eligibility = useResource<ReviewEligibility>('/api/reviews/eligibility', { cafeId: selected?.id }, !!token && !!selected && !preview);
+  const eligibility = useResource<ReviewEligibility>('/api/reviews/eligibility', { cafeId: selected?.id }, !edit && !!token && !!selected && !preview);
   const reloadEligibility = eligibility.reload;
-  useEffect(() => navigation.addListener?.('focus', reloadEligibility), [navigation, reloadEligibility]);
+  useEffect(() => {
+    if (!edit && token && selected) return navigation.addListener?.('focus', reloadEligibility);
+  }, [edit, token, selected, navigation, reloadEligibility]);
   useEffect(() => { setReceiptId(route.params?.receiptId ?? null); }, [route.params?.receiptId, selected?.id]);
   const selectedReceipt = eligibility.data?.receipts.find(item => item.receiptId === receiptId);
   useEffect(() => {
@@ -90,9 +94,15 @@ export default function ReviewWriteScreen({
     }
     setError(null);
     try {
-      const body = makeReviewInput(selected?.id ?? '', rating, text, category);
-      if (!selected || !selectedReceipt) throw new Error('이 매장의 영수증을 인증하고 선택해 주세요.');
+      const body = makeReviewInput(edit?.cafeId ?? selected?.id ?? '', rating, text, category);
       setSaving(true);
+      if (edit) {
+        await api.patch<Review>(`/api/reviews/${encodeURIComponent(edit.id)}`, { rating: body.rating, text: body.text, category: body.category });
+        await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
+        if (navigation.isFocused?.() !== false) navigation.goBack();
+        return;
+      }
+      if (!selected || !selectedReceipt) throw new Error('이 매장의 영수증을 인증하고 선택해 주세요.');
       const current = await api.get<ReviewEligibility>('/api/reviews/eligibility', { cafeId: selected.id });
       if (!current.canReview || !current.receipts.some(item => item.receiptId === receiptId)) {
         reloadEligibility();
@@ -110,7 +120,8 @@ export default function ReviewWriteScreen({
   };
 
   return (
-    <Screen title="커피 리뷰 쓰기" navigation={navigation}>
+    <Screen title={edit ? '리뷰 수정' : '커피 리뷰 쓰기'} navigation={navigation}>
+      {edit ? <Card><Text style={s.title}>{edit.cafeName}</Text></Card> : <>
       <Text style={s.title}>어느 카페에 다녀오셨나요?</Text>
       {selected ? (
         <Card>
@@ -175,6 +186,7 @@ export default function ReviewWriteScreen({
         <Button label="영수증 인증하기" variant="outline" disabled={saving || !!eligibility.data?.reviewedToday}
           onPress={() => navigation.navigate('Receipt', { reviewCafeId: selected.id })} />
       </Card>}
+      </>}
       <View style={s.wrap}>
         {['리뷰', '신메뉴', '질문'].map(label => (
           <Chip
@@ -217,6 +229,7 @@ export default function ReviewWriteScreen({
         style={styles.input}
       />
       <Text style={s.tiny}>{text.length}/2,000</Text>
+      {edit ? <ReviewPhotos paths={edit.imageUrls} /> : <>
       <Text style={s.title}>사진 {images.length}/{MAX_REVIEW_IMAGES}</Text>
       <View style={s.row}>
         <Button label="사진 촬영" variant="outline" onPress={() => pickPhoto(true)} disabled={picking || saving || images.length >= MAX_REVIEW_IMAGES} />
@@ -232,13 +245,14 @@ export default function ReviewWriteScreen({
       </View>}
       <Text style={s.tiny}>JPEG·PNG 사진을 최대 3장, 한 장당 2MB까지 첨부할 수 있습니다.</Text>
       <Notice>직접 경험한 커피 맛과 공간의 특징을 남겨 주세요.</Notice>
+      </>}
       {preview && <Notice>게시하려면 서비스에 연결해야 해요.</Notice>}
       {error && <Notice>{error}</Notice>}
       <Button
-        label={token || preview ? '리뷰 등록' : '로그인하고 리뷰 쓰기'}
+        label={edit ? '변경사항 저장' : token || preview ? '리뷰 등록' : '로그인하고 리뷰 쓰기'}
         onPress={submit}
         loading={saving}
-        disabled={picking || preview || (!!token && (!selectedReceipt || !eligibility.data?.canReview || !!eligibility.error || eligibility.loading))}
+        disabled={picking || preview || (!edit && !!token && (!selectedReceipt || !eligibility.data?.canReview || !!eligibility.error || eligibility.loading))}
       />
     </Screen>
   );

@@ -14,7 +14,7 @@ async function setup(conn, { legacy = false } = {}) {
   else await require('../../scripts/migrate-auth.cjs').migrateAuth(conn);
   if (!legacy) {
     await apply('tests/fixtures/community.sql');
-    for (const name of ['011_commerce','013_caffeine_coach','014_receipt_coupons','015_service_completion'])
+    for (const name of ['011_commerce','013_caffeine_coach','014_receipt_coupons','015_service_completion','018_review_deletion'])
       await apply('sql/migrations/'+name+'.sql');
   }
 }

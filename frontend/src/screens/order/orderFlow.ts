@@ -1,7 +1,7 @@
 import type { Order, OrderStatus } from '../../app/domain';
 
-export interface OrderInput {
-  dealId: string;
+export type OrderSource = { dealId: string } | { cafeId: string; menuId: string };
+export type OrderInput = OrderSource & {
   quantity: number;
   expectedTotal?: number;
   idempotencyKey: string;
@@ -9,7 +9,7 @@ export interface OrderInput {
   privacyAccepted?: true;
   pickupMinutes?: 10 | 20 | 30;
   requestNote?: string;
-}
+};
 interface Transport {
   post<T>(path: string, body?: unknown): Promise<T>;
 }

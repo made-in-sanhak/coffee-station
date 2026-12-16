@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2';
+import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../config/db';
 import { transaction } from '../config/transaction';
 import { ok } from '../common/response';
@@ -12,7 +13,8 @@ import { object, text, id, integer, category, bad } from '../modules/community/v
 
 const router = Router();
 const select = `SELECT r.id, CAST(r.cafe_id AS CHAR) cafeId, c.name cafeName,
- COALESCE(a.nickname,r.author_nickname) authorNickname, r.rating, r.content text, r.category, r.created_at createdAt,
+ COALESCE(a.nickname,r.author_nickname) authorNickname, COALESCE(r.author_id=?,FALSE) mine,
+ r.rating, r.content text, r.category, r.created_at createdAt,
  EXISTS(SELECT 1 FROM review_receipts rr JOIN receipts rc ON rc.receipt_id=rr.receipt_id WHERE rr.review_id=r.id AND rc.status='CONFIRMED') verified,
  (SELECT COUNT(*) FROM community_review_likes l WHERE l.review_id=r.id) likes,
  EXISTS(SELECT 1 FROM community_review_likes l WHERE l.review_id=r.id AND l.user_id=?) liked,
@@ -26,11 +28,11 @@ const reviewId = (value: unknown) => {
 async function serialized(rows: RowDataPacket[]) {
  if (!rows.length) return [];
  const [images] = await pool.query<RowDataPacket[]>('SELECT id,review_id FROM community_review_images WHERE review_id IN (?) ORDER BY position', [rows.map(r=>r.id)]);
- return rows.map(r=>({...r, rating:Number(r.rating),likes:Number(r.likes),liked:!!Number(r.liked),commentCount:Number(r.commentCount),verified:!!Number(r.verified),
+ return rows.map(r=>({...r, mine:!!Number(r.mine),rating:Number(r.rating),likes:Number(r.likes),liked:!!Number(r.liked),commentCount:Number(r.commentCount),verified:!!Number(r.verified),
    imageUrls:images.filter(i=>i.review_id===r.id).map(i=>'/api/review-images/'+i.id)}));
 }
 async function detail(value: string, viewer: string | null) {
- const [rows] = await pool.execute<RowDataPacket[]>(select+' WHERE r.id=?', [viewer,value]);
+ const [rows] = await pool.execute<RowDataPacket[]>(select+' WHERE r.id=? AND r.deleted_at IS NULL', [viewer,viewer,value]);
  if (!rows.length) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
  return (await serialized(rows))[0];
 }
@@ -49,8 +51,15 @@ function photos(value: unknown): { type:string; data:Buffer }[] {
    return {type:image.type,data};
  });
 }
+async function updateCafeRating(connection: PoolConnection, cafeId: string) {
+ await connection.execute(`UPDATE cafes SET
+   review_count=(SELECT COUNT(*) FROM community_reviews WHERE cafe_id=? AND deleted_at IS NULL),
+   rating_avg=(SELECT COALESCE(AVG(rating),0) FROM community_reviews WHERE cafe_id=? AND deleted_at IS NULL)
+   WHERE cafe_id=?`,
+   [cafeId,cafeId,cafeId]);
+}
 router.get('/',async(req,res)=>{
- const user=await actor(req); const where:string[]=[]; const args:(string|null)[]=[user?.id??null];
+ const user=await actor(req); const where=['r.deleted_at IS NULL']; const args:(string|null)[]=[user?.id??null,user?.id??null];
  if(req.query.cafeId!==undefined){where.push('r.cafe_id=?');args.push(id(req.query.cafeId,'매장 ID'));}
  if(req.query.authorId!==undefined){
    const author=id(req.query.authorId,'작성자 ID');
@@ -58,7 +67,7 @@ router.get('/',async(req,res)=>{
    where.push('r.author_id=?');args.push(author);
  }
  if(req.query.category!==undefined && req.query.category!=='전체'){where.push('r.category=?');args.push(category(req.query.category));}
- const [rows]=await pool.execute<RowDataPacket[]>(select+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY r.created_at DESC,r.id DESC',args);
+ const [rows]=await pool.execute<RowDataPacket[]>(select+' WHERE '+where.join(' AND ')+' ORDER BY r.created_at DESC,r.id DESC',args);
  res.json(ok(await serialized(rows)));
 });
 router.get('/eligibility',async(req,res)=>{
@@ -94,7 +103,7 @@ router.post('/',async(req,res)=>{
    await connection.execute('INSERT INTO community_reviews(id,cafe_id,author_id,author_nickname,rating,content,category) VALUES(?,?,?,?,?,?,?)',[review,cafeId,user.id,user.nickname,rating,content,cat]);
    await connection.execute('INSERT INTO review_receipts(review_id,receipt_id) VALUES(?,?)',[review,receiptId]);
    for(let i=0;i<images.length;i++)await connection.execute('INSERT INTO community_review_images(id,review_id,position,mime_type,image_data) VALUES(?,?,?,?,?)',[randomUUID(),review,i,images[i].type,images[i].data]);
-   await connection.execute(`UPDATE cafes SET review_count=(SELECT COUNT(*) FROM community_reviews WHERE cafe_id=?),rating_avg=(SELECT COALESCE(AVG(rating),0) FROM community_reviews WHERE cafe_id=?) WHERE cafe_id=?`,[cafeId,cafeId,cafeId]);
+   await updateCafeRating(connection,cafeId);
  });
  res.status(201).json(ok(await detail(review,user.id)));
 });
@@ -105,20 +114,62 @@ router.get('/:id/comments',async(req,res)=>{
 });
 router.post('/:id/comments',async(req,res)=>{
  const user=(await actor(req,true))!;const value=reviewId(req.params.id),content=text(object(req.body).text,'댓글',1000);
- await detail(value,user.id);const comment=randomUUID();
- await pool.execute('INSERT INTO community_review_comments(id,review_id,author_id,content) VALUES(?,?,?,?)',[comment,value,user.id,content]);
- const [rows]=await pool.execute<RowDataPacket[]>('SELECT id,content text,created_at createdAt FROM community_review_comments WHERE id=?',[comment]);
- res.status(201).json(ok({...rows[0],authorNickname:user.nickname}));
+ const comment=randomUUID();
+ const saved = await transaction(async connection => {
+   const [[review]] = await connection.execute<RowDataPacket[]>('SELECT id FROM community_reviews WHERE id=? AND deleted_at IS NULL FOR UPDATE',[value]);
+   if (!review) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
+   await connection.execute('INSERT INTO community_review_comments(id,review_id,author_id,content) VALUES(?,?,?,?)',[comment,value,user.id,content]);
+   const [[row]]=await connection.execute<RowDataPacket[]>('SELECT id,content text,created_at createdAt FROM community_review_comments WHERE id=?',[comment]);
+   return row;
+ });
+ res.status(201).json(ok({...saved,authorNickname:user.nickname}));
 });
 router.post('/:id/like',async(req,res)=>{
  const user=(await actor(req,true))!;const value=reviewId(req.params.id);
  await transaction(async connection=>{
-   const [rows]=await connection.execute<RowDataPacket[]>('SELECT id FROM community_reviews WHERE id=? FOR UPDATE',[value]);
+   const [rows]=await connection.execute<RowDataPacket[]>('SELECT id FROM community_reviews WHERE id=? AND deleted_at IS NULL FOR UPDATE',[value]);
    if(!rows.length)throw new AppError(404,'리뷰를 찾을 수 없습니다.');
    const [likes]=await connection.execute<RowDataPacket[]>('SELECT user_id FROM community_review_likes WHERE review_id=? AND user_id=?',[value,user.id]);
    await connection.execute(likes.length?'DELETE FROM community_review_likes WHERE review_id=? AND user_id=?':'INSERT INTO community_review_likes(review_id,user_id) VALUES(?,?)',[value,user.id]);
  });
  res.json(ok(await detail(value,user.id)));
+});
+async function changeOwnReview(value: string, userId: string, update?: { rating: number; content: string; cat: string }) {
+ const [[review]] = await pool.execute<RowDataPacket[]>(
+   'SELECT CAST(cafe_id AS CHAR) cafeId,CAST(author_id AS CHAR) authorId FROM community_reviews WHERE id=? AND deleted_at IS NULL', [value]);
+ if (!review) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
+ if (review.authorId !== userId) throw new AppError(403,'내 리뷰만 수정하거나 삭제할 수 있습니다.');
+ await transaction(async connection => {
+   // 리뷰 등록과 같은 순서로 매장을 먼저 잠급니다.
+   await connection.execute('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE', [review.cafeId]);
+   const [[current]] = await connection.execute<RowDataPacket[]>(
+     'SELECT id FROM community_reviews WHERE id=? AND author_id=? AND deleted_at IS NULL FOR UPDATE', [value,userId]);
+   if (!current) throw new AppError(404,'리뷰를 찾을 수 없습니다.');
+   if (update)
+     await connection.execute('UPDATE community_reviews SET rating=?,content=?,category=? WHERE id=?',
+       [update.rating,update.content,update.cat,value]);
+   else {
+     // 이용한 영수증과 작성 시각은 재작성 제한에 사용하고 공개 콘텐츠는 지웁니다.
+     await connection.execute("UPDATE community_reviews SET deleted_at=CURRENT_TIMESTAMP(3),content='',author_nickname='' WHERE id=?", [value]);
+     await connection.execute('DELETE FROM community_review_comments WHERE review_id=?', [value]);
+     await connection.execute('DELETE FROM community_review_likes WHERE review_id=?', [value]);
+     await connection.execute('DELETE FROM community_review_images WHERE review_id=?', [value]);
+   }
+   await updateCafeRating(connection,review.cafeId);
+ });
+}
+router.patch('/:id',async(req,res)=>{
+ const user = (await actor(req,true))!;
+ const value = reviewId(req.params.id), body = object(req.body);
+ await changeOwnReview(value,user.id,{
+   rating:integer(body.rating,'별점',1,5),content:text(body.text,'리뷰',2000),cat:category(body.category),
+ });
+ res.json(ok(await detail(value,user.id)));
+});
+router.delete('/:id',async(req,res)=>{
+ const user = (await actor(req,true))!;
+ await changeOwnReview(reviewId(req.params.id),user.id);
+ res.json(ok({ deleted:true }));
 });
 router.get('/:id',async(req,res)=>{const user=await actor(req);res.json(ok(await detail(reviewId(req.params.id),user?.id??null)));});
 export const reviewImagesRouter=Router();

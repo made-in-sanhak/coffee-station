@@ -82,26 +82,26 @@ afterEach(async () => {
 
 test('통계와 쿠폰 목록이 각각 실패했다가 복구되면 다섯 화면에서 확인된 정보만 보여 준다', async () => {
   let failure = '';
-  let progress = 2;
+  let hasCoupon = true;
   const get = jest.spyOn(api, 'get').mockImplementation(async path => {
     if (path === failure) throw new Error('조회 실패');
-    if (path === statistics) return { receiptReward: { progress, total: progress + 3, target: 3 } };
-    if (path === coupons) return progress === 2 ? [coupon] : [];
+    if (path === statistics) return { receiptReward: { progress: 0, total: Number(hasCoupon), target: 1 } };
+    if (path === coupons) return hasCoupon ? [coupon] : [];
     return [];
   });
   await render();
   expect(get.mock.calls.filter(([path]) => path === statistics)).toHaveLength(1);
   expect(get.mock.calls.filter(([path]) => path === coupons)).toHaveLength(1);
   expect(text(HomeScreen)).toContain('영수증 한 장이면');
-  expect(text(ReceiptScreen)).toContain('영수증 2/3');
-  expect(text(ReceiptReviewScreen)).toContain('세 번째 인증');
+  expect(text(ReceiptScreen)).toContain('영수증 한 장 인증하면 쿠폰 발급');
+  expect(text(ReceiptReviewScreen)).toContain('저장 후 인증되면');
   expect(text(CouponsScreen)).toContain('사용 가능 1');
   expect(text(CalendarScreen)).toContain('쿠폰 1장 사용 가능');
 
   failure = statistics;
   await act(async () => { await client.invalidateQueries(); });
   expect(text(HomeScreen)).not.toContain('영수증 한 장이면');
-  expect(text(ReceiptReviewScreen)).not.toContain('세 번째 인증');
+  expect(text(ReceiptReviewScreen)).toContain('저장 후 인증되면');
   expect(text(ReceiptScreen)).toContain('쿠폰함 보기');
   expect(text(CalendarScreen)).not.toContain('영수증 한 장 더');
   expect(text(CouponsScreen)).toContain('영수증 인증 내역');
@@ -109,7 +109,7 @@ test('통계와 쿠폰 목록이 각각 실패했다가 복구되면 다섯 화�
 
   failure = coupons;
   await act(async () => { await client.invalidateQueries(); });
-  expect(text(ReceiptScreen)).toContain('영수증 2/3');
+  expect(text(ReceiptScreen)).toContain('영수증 한 장 인증하면 쿠폰 발급');
   expect(text(HomeScreen)).not.toContain('쿠폰 1장');
   expect(text(CalendarScreen)).toContain('사용 가능 쿠폰 확인 필요');
   expect(text(CouponsScreen)).not.toMatch(/사용 가능 [01]|영수증 인증 쿠폰|쿠폰이 없어요/);
@@ -117,23 +117,23 @@ test('통계와 쿠폰 목록이 각각 실패했다가 복구되면 다섯 화�
   expect(tree.root.findAllByProps({ testID: 'coupon-redeem-14' })).toHaveLength(0);
 
   failure = '';
-  progress = 0;
+  hasCoupon = false;
   await act(async () => { await client.invalidateQueries(); });
   expect(text(CouponsScreen)).toContain('사용 가능 0');
   expect(text(CouponsScreen)).toContain('사용 가능한 쿠폰이 없어요');
   expect(text(HomeScreen)).toContain('쿠폰 0장');
   expect(text(HomeScreen)).not.toContain('벌써 0장');
-  expect(text(ReceiptScreen)).toContain('영수증 0/3');
+  expect(text(ReceiptScreen)).toContain('영수증 한 장 인증하면 쿠폰 발급');
   expect(text(CalendarScreen)).toContain('쿠폰 0장 사용 가능');
 });
 
-test('미리보기에서 세 번째 영수증을 저장하면 홈도 새 쿠폰과 초기화된 도장을 보인다', async () => {
+test('미리보기 영수증을 한 번 저장하면 홈에도 쿠폰이 한 장 늘어난다', async () => {
   jest.useFakeTimers().setSystemTime(new Date('2026-12-13T15:01:00Z'));
   const get = jest.spyOn(api, 'get').mockResolvedValue([]);
   await render(true);
   expect(text(ReceiptScreen)).toContain('2026-12-14 08:42:17');
   expect(mockReceiptDraft().purchasedAt).toBe('2026-12-13T23:42:17.000Z');
-  expect(text(ReceiptReviewScreen)).toContain('세 번째 인증');
+  expect(text(ReceiptReviewScreen)).toContain('예시를 저장하면');
   expect(text(HomeScreen)).toContain('쿠폰 2장');
   expect(text(HomeScreen)).toContain('영수증 한 장이면');
   await act(() => useMockRewards.getState().saveReceipt([{
@@ -141,7 +141,7 @@ test('미리보기에서 세 번째 영수증을 저장하면 홈도 새 쿠폰�
     unitPrice: 2000, quantity: 1, source: 'manual', caffeineMg: null,
   }]));
   expect(text(HomeScreen)).toContain('쿠폰 3장');
-  expect(text(ReceiptReviewScreen)).not.toContain('세 번째 인증');
+  expect(text(ReceiptReviewScreen)).not.toContain('예시를 저장하면');
   expect(text(ReceiptReviewScreen)).toContain('쿠폰은 한 번만');
   // 발급일(12/14)을 포함한 한국 날짜 기준 30일. 오전과 오후의 결과가 같다.
   for (const hour of ['00', '15']) {
@@ -153,9 +153,9 @@ test('미리보기에서 세 번째 영수증을 저장하면 홈도 새 쿠폰�
   const tomorrow = Date.parse('2026-12-15T08:00:00+09:00');
   expect(mockRewardsCoupons(tomorrow).find(item => item.id === 'mock-coupon-new-receipt')?.expiresAt)
     .toBe('2027-01-12');
-  expect(text(HomeScreen)).not.toMatch(/영수증 한 장이면|벌써 0장/);
+  expect(text(HomeScreen)).not.toContain('벌써 0장');
   expect(text(CouponsScreen)).toContain('사용 가능 3');
-  expect(text(ReceiptScreen)).toContain('영수증 0/3');
+  expect(text(ReceiptScreen)).toContain('영수증 한 장 인증하면 쿠폰 발급');
   expect(get.mock.calls.some(([path]) => path === statistics || path === coupons)).toBe(false);
 });
 

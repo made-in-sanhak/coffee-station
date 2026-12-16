@@ -239,6 +239,10 @@ async function prepareDevelopmentDatabase({
     const needsCompletion = !(await seen(completionId));
     const dealClosureId = '016_commerce_deal_closure';
     const needsDealClosure = needsCommerce || !(await seen(dealClosureId));
+    const regularOrdersId = '017_regular_orders';
+    const needsRegularOrders = needsCommerce || !(await seen(regularOrdersId));
+    const reviewDeletionId = '018_review_deletion';
+    const needsReviewDeletion = needsCommunity || !(await seen(reviewDeletionId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsCaffeineOptions = seed && (needsPrices || needsMenuCaffeine || !(await seen(caffeineOptionsId)));
@@ -262,6 +266,8 @@ async function prepareDevelopmentDatabase({
         needsCoupons ||
         needsCompletion ||
         needsDealClosure ||
+        needsRegularOrders ||
+        needsReviewDeletion ||
         !authReady ||
         needsPrices ||
         needsCaffeineOptions ||
@@ -308,6 +314,8 @@ async function prepareDevelopmentDatabase({
     await run(couponsId, await file('migrations/014_receipt_coupons.sql'), needsCoupons);
     await run(completionId, await file('migrations/015_service_completion.sql'), needsCompletion);
     await run(dealClosureId, await file('migrations/016_commerce_deal_closure.sql'), needsDealClosure);
+    await run(regularOrdersId, await file('migrations/017_regular_orders.sql'), needsRegularOrders);
+    await run(reviewDeletionId, await file('migrations/018_review_deletion.sql'), needsReviewDeletion);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

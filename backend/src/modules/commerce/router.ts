@@ -17,11 +17,13 @@ import {
   fingerprint,
   instant,
   nowSql,
+  orderCafe,
+  orderItem,
   orderOutput,
   orderSelect,
+  orderSource,
   owned,
   requestKey,
-  saleable,
   uuid,
 } from "./model";
 import { paymentAvailable } from "./gateway";
@@ -183,7 +185,7 @@ ownerCommerceRouter.get("/orders", async (req, res) => {
   const cafeId = await cafeFor(res.locals.user.id, req.query.cafeId);
   const [rows] = await pool.query<RowDataPacket[]>(
     orderSelect +
-      " WHERE d.cafe_id=? AND o.status IN ('PAID','ACCEPTED','READY','PICKED_UP','CANCELLED','FAILED') ORDER BY (o.status IN ('PAID','ACCEPTED','READY')) DESC,o.created_at DESC LIMIT 200",
+      " WHERE " + orderCafe + "=? AND o.status IN ('PAID','ACCEPTED','READY','PICKED_UP','CANCELLED','FAILED') ORDER BY (o.status IN ('PAID','ACCEPTED','READY')) DESC,o.created_at DESC LIMIT 200",
     [cafeId]
   );
   res.json(ok(rows.map(orderOutput)));
@@ -247,13 +249,13 @@ export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
 ordersRouter.post("/quote", async (req, res) => {
   const v = object(req.body);
-  const quantity = integer(v.quantity, "수량", 1, 20),
-    d = await dealRow(pool, uuid(v.dealId));
-  saleable(d, quantity);
+  const source = orderSource(v);
+  const quantity = integer(v.quantity, "수량", 1, 20);
+  const d = await orderItem(pool, source, quantity);
   const discount = await couponDiscount(pool, couponIdOf(v.couponId), res.locals.user.id, String(d.cafe_id), d.price * quantity);
   res.json(
     ok({
-      dealId: d.id,
+      dealId: source.dealId ?? null,
       quantity,
       unitPrice: d.price,
       subtotal: d.price * quantity,

@@ -45,7 +45,10 @@
 ## 휴게소 리뷰 (`/api/reviews`)
 
 - 리뷰 응답의 `mine`은 로그인한 조회자가 글의 작성자일 때만 `true`다.
-- 리뷰는 영수증으로 인증한 매장에만 쓸 수 있다. 영수증 인증은 내 정보(구매 캘린더)의 영수증 등록(`POST /api/purchases/batch`)에서만 하며, 리뷰 화면 안에서는 인증하지 않는다.
+- 영수증 등록과 도장 적립은 구매 캘린더의 `POST /api/purchases/batch`에서 처리한다. 리뷰 화면에서는 이미 인증한 영수증의 방문 지점을 확인할 수 있다.
+- `GET /api/reviews/eligible-cafes?includeUnlinked=true`는 `{ cafes, unlinked }`를 반환한다. `cafes`는 기존 목록이다. `unlinked`는 본인의 구매 내역이 남아 있고 매장 연결이 빠진 미사용 인증 영수증을 최근 결제순으로 최대 200장까지 반환한다. 각 항목은 `receiptId, storeName, purchasedAt, total, candidates, receiptCafeProof?`이다. 저장된 OCR 상호와 지점명이 한 곳으로 일치할 때만 후보와 서명을 발급한다. 메가커피·메가MGC커피의 브랜드 표기는 통일하고 지점 전체 이름은 구분한다.
+- 후보가 없으면 `POST /api/receipts/scan`에 `reviewReceiptId`와 처음 등록한 사진의 `type, base64`를 보낸다. 본인의 미연결 영수증과 사진 해시가 일치해야만 OCR을 다시 요청한다. 응답은 `{ candidates: [{ cafeId, name, address }], receiptCafeProof? }`이며 새 구매·영수증을 만들지 않는다. 지점 근거가 없으면 후보는 빈 배열이다.
+- `POST /api/reviews/confirm-visit`(회원) 요청은 `{ receiptId, cafeId, receiptCafeProof }`이다. 사용자가 확인한 서명 후보를 영수증과 구매 항목 전체에 연결하고 `{ receiptId, cafeId }`를 반환한다. 같은 확인을 재시도해도 도장·쿠폰은 늘지 않는다. 서명 불일치 400, 타인 영수증·구매 내역 없음 404, 이미 리뷰에 사용했거나 다른 매장에 연결된 건 409. 리뷰 등록은 기존 제한을 그대로 적용한다.
 - `GET /api/reviews/eligible-cafes`(로그인 필수, 비로그인 401, `Cache-Control: no-store`) → `[{ cafeId, cafeName, address, reviewedToday, receipts: [{ receiptId, purchasedAt, total }] }]`. 본인 영수증 중 `status='CONFIRMED'`이고 `receipt_cafes`로 매장이 연결됐으며 `review_receipts`에 아직 쓰이지 않은 것만 매장별로 묶는다. 영수증과 매장 모두 최근 결제순이다. `reviewedToday`는 한국 시간 기준 오늘 그 매장에 쓴 리뷰가 있는지이며 삭제한 리뷰도 포함한다. 앱은 이 목록의 매장만 선택지로 보여 주고, 매장을 고르면 가장 최근 미사용 영수증을 쓴다.
 - `GET /api/reviews/eligibility?cafeId=...` → `{ canReview, reviewedToday, message, receipts }`는 배포된 APK 호환을 위해 유지한다.
 - `POST /api/reviews`는 `receiptId`가 필수다. 본인의 인증 영수증이 그 매장에 연결돼 있어야 하며(아니면 403), 이미 쓴 영수증과 같은 매장 당일 중복은 409다. 영수증 한 장당 리뷰 하나다.

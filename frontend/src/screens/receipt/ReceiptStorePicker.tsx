@@ -55,14 +55,15 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, certifie
     <View style={st.box} testID="receipt-store-picker">
       <Text style={st.title}>방문한 매장이 맞나요?</Text>
       <Text style={s.muted}>
-        {matchedCafeId || candidates.length
-          ? '영수증에서 찾은 매장을 고르면 이 영수증으로 리뷰를 쓸 수 있어요. 다른 매장을 검색해 고르면 구매 기록에만 남아요.'
-          : '영수증에서 매장을 확인하지 못했어요. 선택한 매장명은 구매 기록에만 남아요.'}
+        {candidates.some(candidate => certifiedIds.includes(candidate.cafeId))
+          ? '리뷰 가능 표시가 있는 매장을 선택하면 방문이 인증돼요.'
+          : '영수증에서 지점을 확인하지 못했어요. 도장은 적립되지만 리뷰를 쓰려면 매장 확인이 필요해요.'}
       </Text>
       {candidates.map(candidate => option(
         candidate.cafeId, candidate.name, candidate.address,
-        candidate.cafeId === matchedCafeId ? '영수증에서 찾은 매장'
-          : certifiedIds.includes(candidate.cafeId) ? undefined : REVIEW_UNAVAILABLE,
+        certifiedIds.includes(candidate.cafeId)
+          ? candidate.cafeId === matchedCafeId ? '영수증에서 찾은 매장 · 리뷰 가능' : '리뷰 가능'
+          : REVIEW_UNAVAILABLE,
       ))}
       <Field
         label="다른 매장 찾기"

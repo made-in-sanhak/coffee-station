@@ -9,6 +9,7 @@ import { AppError } from '../common/AppError';
 import { actor } from '../modules/community/auth';
 import { receiptIdOf } from '../modules/coupons/rewards';
 import { verifiedReceiptFrom } from '../modules/receipts/verifiedCafe';
+import { confirmVisit, unlinkedVisits } from '../modules/receipts/visit';
 import { reviewedToday, reviewedTodaySql, DAILY_REVIEW_MESSAGE } from '../modules/community/reviewPolicy';
 import { object, text, id, integer, category, bad } from '../modules/community/validation';
 
@@ -105,7 +106,14 @@ router.get('/eligible-cafes',async(req,res)=>{
      reviewedToday:!!Number(row.reviewedToday),receipts:[]});
    cafe.receipts.push({receiptId:row.receiptId,purchasedAt:row.purchasedAt,total:Number(row.total)});
  }
- res.set('Cache-Control','no-store').json(ok([...cafes.values()]));
+ const eligible=[...cafes.values()];
+ res.set('Cache-Control','no-store').json(ok(req.query.includeUnlinked==='true'
+   ? {cafes:eligible,unlinked:await unlinkedVisits(user.id)} : eligible));
+});
+router.post('/confirm-visit',async(req,res)=>{
+ const user=(await actor(req,true))!;
+ const body=object(req.body);
+ res.json(ok(await confirmVisit(Number(user.id),receiptIdOf(body.receiptId),id(body.cafeId,'매장 ID'),body.receiptCafeProof)));
 });
 router.post('/',async(req,res)=>{
  const user=(await actor(req,true))!;const body=object(req.body);

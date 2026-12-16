@@ -6,7 +6,23 @@ import type { parseReceipt } from './model';
 
 const normalize = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 
-interface CafeRow extends RowDataPacket { id: string; name: string; address: string; brand?: string | null }
+export interface CafeRow extends RowDataPacket { id: string; name: string; address: string; brand?: string | null }
+
+// 영수증의 브랜드 표기만 통일한다. 행신점과 행신역점처럼 지점명이 다르면 일치하지 않는다.
+export function receiptStoreKey(name: string) {
+  return normalize(name).replace(/^메가(?:mgc|엠지씨)?커피/, '메가mgc커피');
+}
+
+export async function receiptStores() {
+  const [cafes] = await pool.execute<CafeRow[]>(`SELECT CAST(c.cafe_id AS CHAR) AS id, c.name, c.address,
+      b.name AS brand
+    FROM cafes c LEFT JOIN brands b ON b.brand_id=c.brand_id`);
+  return cafes;
+}
+
+export function matchesStoreName(cafe: CafeRow, key: string) {
+  return !!key && receiptStoreKey(cafe.name) === key && receiptStoreKey(cafe.brand ?? '') !== key;
+}
 interface MenuRow extends RowDataPacket {
   id: string; name: string; size: string; temperature: string | null; caffeineMg: number | null;
 }
@@ -125,21 +141,19 @@ export async function matchReceiptMenus(
   signal?: AbortSignal,
   onStoreMatched?: (draft: MatchedReceiptDraft) => void,
 ): Promise<MatchedReceiptDraft> {
-  const storeKey = normalize(draft.storeName);
+  const storeKey = receiptStoreKey(draft.storeName);
   const addresses = (draft.storeAddresses ?? []).map(roadAddress).filter(address => address !== undefined);
   if (!storeKey && !addresses.length) return draft;
 
-  const [cafes] = await pool.execute<CafeRow[]>(`SELECT CAST(c.cafe_id AS CHAR) AS id, c.name, c.address,
-      b.name AS brand
-    FROM cafes c LEFT JOIN brands b ON b.brand_id=c.brand_id`);
+  const cafes = await receiptStores();
   signal?.throwIfAborted();
-  const names = storeKey ? cafes.filter(cafe => normalize(cafe.name) === storeKey) : [];
+  const names = cafes.filter(cafe => matchesStoreName(cafe, storeKey));
   const addressMatches = addresses.length ? cafes.filter(cafe => {
     const registered = roadAddress(cafe.address ?? '');
     return registered && addresses.some(address => sameRoadAddress(address, registered));
   }) : [];
   const brandMatches = storeKey ? cafes.filter(candidate => {
-    const brand = normalize(candidate.brand ?? '');
+    const brand = receiptStoreKey(candidate.brand ?? '');
     return brand.length > 0 && storeKey.startsWith(brand);
   }) : [];
   // 이름·주소·브랜드로 찾은 매장을 후보로 돌려줍니다. 후보는 확정이 아니라 사용자 확인용입니다.

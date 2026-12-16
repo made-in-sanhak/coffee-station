@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { AppError } from "../../common/AppError";
 import { integer, text } from "../community/validation";
+import { caffeinePresence } from "../caffeine/menuCaffeine";
 
 export type MenuRow = Record<string, unknown>;
 export function menuRevision(row: MenuRow): string {
@@ -19,9 +20,32 @@ export function menuRevision(row: MenuRow): string {
           : Number(row.caffeine_regular_mg),
         row.caffeine_large_mg == null ? null : Number(row.caffeine_large_mg),
         row.caffeine_mg == null ? null : Number(row.caffeine_mg),
+        ...(row.caffeine_present == null ? [] : [caffeinePresence(row.caffeine_present)]),
       ])
     )
     .digest("hex");
+}
+
+export function optionCaffeine(
+  body: Record<string, unknown>,
+  validatedMg: number | null,
+  current?: MenuRow,
+) {
+  const previousPresence = caffeinePresence(current?.caffeine_present);
+  let present = body.caffeinePresent === undefined ? previousPresence : body.caffeinePresent;
+  if (present !== null && typeof present !== "boolean")
+    throw new AppError(400, "카페인 포함 여부를 확인해 주세요.");
+
+  const mg = body.caffeineMg !== undefined
+    ? validatedMg
+    : previousPresence !== false && typeof current?.caffeine_mg === "number" ? current.caffeine_mg : null;
+  if (mg !== null && present !== null && present !== (mg > 0)) {
+    if (body.caffeinePresent !== undefined)
+      throw new AppError(400, "카페인 포함 여부와 함량이 일치하는지 확인해 주세요.");
+    // 이전 앱에서 함량만 변경하면 새 함량과 모순되는 포함 표시를 지운다.
+    present = null;
+  }
+  return { mg: present === false ? null : mg, present };
 }
 export const sizeKey = (size: string) =>
   ["regular", "기본", "r"].includes(size.toLowerCase())

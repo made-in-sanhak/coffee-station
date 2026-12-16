@@ -34,6 +34,8 @@
 
 기존 DB는 적용 전에 백업한다. `menu_prices`를 생성한 뒤 `008_menu_option_caffeine.sql`과 `010_owner_option_caffeine.sql`을 순서대로 적용한다. 행신 메뉴 시드 실행 후 [카페인 시드](../seeds/haengsin_caffeine.sql)를 실행한다. 로컬 개발 DB는 `npm.cmd run dev`에서 이 순서로 자동 적용한다.
 
+`019_menu_caffeine_presence.sql`은 판매 옵션의 `menu_option_caffeine.caffeine_present`에 포함(1), 없음(0), 미확인(NULL)을 저장한다. 기존 함량과 출처는 그대로 유지한다. 포함 여부가 확인되지 않은 기존 옵션은 숫자 함량이 있는 경우에만 그 값을 표시한다. 개발 초기화와 운영 마이그레이션에 등록되어 있다.
+
 `price_id`로 매장·메뉴·사이즈·온도가 확정된 옵션에 함량을 연결한다. 공식 함량에는 출처 URL을 저장하고, 점주가 변경한 옵션의 출처 URL은 비워 둔다. 점주가 함량 없이 이름·디카페인·사이즈·온도를 바꾸면 해당 옵션을 미확인으로 기록한다. 기존 DB에서 원래 메뉴 옵션을 찾을 수 없는 시드 항목은 건너뛴다. 나머지 옵션에는 공식 함량을 적재하고 출처 URL이 없는 점주 입력은 보존한다. 확인된 0mg은 0으로 저장한다. `SHOW CREATE TABLE menu_option_caffeine;`으로 소수점 타입과 외래 키를 확인한다.
 
 ## 001 추천 호출 제한

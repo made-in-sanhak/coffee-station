@@ -71,7 +71,8 @@ test('binds filters and returns one evidenced offer per cafe in price order', as
   let statement, parameters;
   const select = async (sql, params) => {
     statement = sql; parameters = params;
-    return [row({cafe_id:'12',price_id:'102',price:4000}), row()];
+    return [row({cafe_id:'12',price_id:'102',price:4000,caffeine_mg:0,caffeine_present:0}),
+      row({caffeine_mg:null,caffeine_present:1})];
   };
   const result = await searchProducts({maxPrice:5000,purpose:'DRIVE_THRU',tastes:['DECAF','MILK'],lat:37.62,lng:126.83},select);
   assert.match(statement,/ROW_NUMBER\(\) OVER \(PARTITION BY f.cafe_id/);
@@ -80,6 +81,8 @@ test('binds filters and returns one evidenced offer per cafe in price order', as
   assert.match(statement,/m.has_milk = 1/);
   assert.deepEqual(parameters,[5000]);
   assert.deepEqual(result.items.map(item => item.matchedMenu.id),['101','102']);
+  assert.deepEqual(result.items.map(({matchedMenu}) => [matchedMenu.caffeineMg, matchedMenu.caffeinePresent]),
+    [[null, true], [0, false]]);
   assert.equal(result.items[0].matchedMenu.isDemo,true);
   assert.equal(result.items[0].matchedMenu.checkedAt,null);
   assert.equal(result.items[0].cafe.distance,0);

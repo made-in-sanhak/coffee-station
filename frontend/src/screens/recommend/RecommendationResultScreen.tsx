@@ -25,16 +25,6 @@ import {
 } from './RecommendationUi';
 import { distanceLabel } from '../map/exploreLogic';
 
-// 21-8: 함량을 모르는 매장은 회색 표로 따로 알린다.
-function UnknownCaffeine() {
-  return (
-    <View style={styles.unknownCaffeine}>
-      <Info size={16} color={tokens.textSecondary} />
-      <Text style={styles.unknownCaffeineText}>카페인 함량 미확인</Text>
-    </View>
-  );
-}
-
 function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
   menuId: string; menuLabel: string; onDecaf?: () => void; searching: boolean;
 }) {
@@ -89,7 +79,9 @@ function MenuCaffeine({ menuId, menuLabel, onDecaf, searching }: {
           <Text style={styles.caffeineLoadingText}>예상 카페인을 확인하고 있어요</Text>
         </View>
       ) : null}
-      {assessment && total === null && <UnknownCaffeine />}
+      {assessment && total === null && (
+        <Text style={styles.caffeineFailedText}>예상 카페인을 확인할 수 없어요.</Text>
+      )}
       {assessment?.recommendationConditions?.tastes.includes('DECAF') && onDecaf &&
         <ActionButton label="디카페인으로 다시 찾기" variant="line" compact Icon={Moon} loading={searching} onPress={onDecaf} />}
     </View>
@@ -248,38 +240,50 @@ function SearchResults({ navigation, route }: RootStackScreenProps<'Recommendati
       {result && !!result.items.length && (
         <>
           <Text style={styles.title}>조건에 맞는 카페 {result.items.length}곳</Text>
-          {result.items.map((item, index) => (
-            <View key={item.cafe.id} style={styles.card}>
-              {/* 매장 정보와 추천 이유 어디를 눌러도 카페 상세로 간다. 카페인 영역의 버튼은 이 영역 밖에 둔다. */}
-              <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '위 ' + item.cafe.name + ' 카페 보기'}
-                onPress={() => openCafe(item)} style={styles.cardMain}>
-                <View style={styles.resultHeading}>
-                  <Text style={styles.rank}>{index + 1}</Text>
-                  <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={40} />
-                  <View style={styles.resultInfo}>
-                    <Text style={styles.cafeName}>{item.cafe.name}</Text>
-                    <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
-                      {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
-                      {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
-                    </Text>
+          {result.items.map((item, index) => {
+            const menu = item.matchedMenu;
+            const caffeineMg = menu?.caffeinePresent === false ? 0 : menu?.caffeineMg;
+            const caffeineLabel = menu && (caffeineMg != null
+              ? `카페인 ${caffeineMg} mg`
+              : menu.caffeinePresent === true ? '카페인 포함 · 함량 미확인' : '카페인 정보 미확인');
+            return (
+              <View key={item.cafe.id} style={styles.card}>
+                {/* 매장 정보와 추천 이유 어디를 눌러도 카페 상세로 간다. 카페인 영역의 버튼은 이 영역 밖에 둔다. */}
+                <Pressable accessibilityRole="button" accessibilityLabel={(index + 1) + '위 ' + item.cafe.name + ' 카페 보기' + (caffeineLabel ? ', ' + caffeineLabel : '')}
+                  onPress={() => openCafe(item)} style={styles.cardMain}>
+                  <View style={styles.resultHeading}>
+                    <Text style={styles.rank}>{index + 1}</Text>
+                    <V2StoreLogo name={item.cafe.brand ?? item.cafe.name} size={40} />
+                    <View style={styles.resultInfo}>
+                      <Text style={styles.cafeName}>{item.cafe.name}</Text>
+                      <Text style={styles.resultMeta}>{distanceLabel(item.cafe.distance)}
+                        {item.matchedMenu ? ' · ' + item.matchedMenu.name : ''}
+                        {item.cafe.rating == null ? '' : ' · ★ ' + item.cafe.rating.toFixed(1)}
+                      </Text>
+                      {caffeineLabel && (
+                        <Text style={[styles.resultCaffeine, caffeineMg == null && styles.unmeasuredCaffeine]}>
+                          {caffeineLabel}
+                        </Text>
+                      )}
+                    </View>
+                    {item.matchedMenu && <Price amount={item.matchedMenu.price} />}
                   </View>
-                  {item.matchedMenu && <Price amount={item.matchedMenu.price} />}
-                </View>
-                {item.reasons.length > 0 && (
-                  <View style={styles.reason}>
-                    <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
-                    <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
-                  </View>
+                  {item.reasons.length > 0 && (
+                    <View style={styles.reason}>
+                      <Sparkles size={18} color={tokens.recommend.reasonInk} style={styles.reasonIcon} />
+                      <Text style={styles.reasonText}>{item.reasons.join(' ')}</Text>
+                    </View>
+                  )}
+                </Pressable>
+                {(account || preview) && menu && caffeineMg != null && (
+                  <MenuCaffeine key={(account ?? 'preview') + ':' + menu.id + ':' + date}
+                    menuId={menu.id} menuLabel={menu.name}
+                    searching={filtering === menu.id}
+                    onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(menu.id)} />
                 )}
-              </Pressable>
-              {item.matchedMenu?.caffeineMg === null ? <UnknownCaffeine /> : (account || preview) && item.matchedMenu && (
-                <MenuCaffeine key={(account ?? 'preview') + ':' + item.matchedMenu.id + ':' + date}
-                  menuId={item.matchedMenu.id} menuLabel={item.matchedMenu.name}
-                  searching={filtering === item.matchedMenu.id}
-                  onDecaf={request.tastes.includes('디카페인') ? undefined : () => openKnownCaffeineResults(item.matchedMenu?.id)} />
-              )}
-            </View>
-          ))}
+              </View>
+            );
+          })}
           {(account || preview) && (request.knownCaffeineOnly ? <Notice>함량이 확인된 메뉴만 표시하고 있어요.</Notice>
             : <ActionButton label="함량 확인된 메뉴 보기" variant="line" compact loading={filtering === 'all'} onPress={() => openKnownCaffeineResults()} />)}
           {locationUnavailable && (
@@ -352,6 +356,8 @@ const styles = StyleSheet.create({
   resultInfo: { flex: 1 },
   cafeName: { color: tokens.ink, fontWeight: '800', fontSize: 16, lineHeight: 23.2, letterSpacing: -0.18 },
   resultMeta: { color: tokens.muted, fontSize: 13, lineHeight: 18.85, letterSpacing: -0.18, flexShrink: 1 },
+  resultCaffeine: { color: tokens.green, fontWeight: '700', fontSize: 13, lineHeight: 18.85 },
+  unmeasuredCaffeine: { color: tokens.textSecondary },
   rank: { width: 20, fontFamily: tokens.fontNumbersStrong, color: tokens.textFaint, fontSize: 32, lineHeight: 32, includeFontPadding: false },
   price: { fontFamily: tokens.fontNumbers, color: tokens.ink, fontSize: 24, lineHeight: 24, includeFontPadding: false },
   priceUnit: { ...font, fontWeight: '700', fontSize: 12, letterSpacing: -0.24 },
@@ -402,15 +408,4 @@ const styles = StyleSheet.create({
     letterSpacing: -0.18,
   },
   caffeineMeta: { marginTop: 1, color: tokens.textSecondary, fontSize: 12, lineHeight: 17.4, letterSpacing: -0.18 },
-  unknownCaffeine: {
-    alignSelf: 'flex-start',
-    height: 22,
-    paddingHorizontal: 7,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    borderRadius: 6,
-    backgroundColor: tokens.surfaceTint,
-  },
-  unknownCaffeineText: { color: tokens.textSecondary, fontWeight: '700', fontSize: 12, lineHeight: 17.4, letterSpacing: -0.12 },
 });

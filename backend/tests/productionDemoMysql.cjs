@@ -63,6 +63,10 @@ test(
       // 기본 계획 모드는 테이블도 만들지 않는다.
       await deploy(conn, { apply: false, seed: true }, () => {});
       assert.equal((await conn.query("SHOW TABLES"))[0].length, 4);
+      for (const file of ["008_menu_option_caffeine.sql", "010_owner_option_caffeine.sql"])
+        await conn.query(await fs.readFile(path.join(__dirname, "../sql/migrations", file), "utf8"));
+      await conn.query(`INSERT INTO menu_option_caffeine(price_id,caffeine_mg,serving_ml,source_url,verified_at)
+        VALUES(502,123.45,350,'https://example.com/nutrition','2026-01-01')`);
       const opts = {
         apply: true,
         database: db,
@@ -72,6 +76,10 @@ test(
         seedConfirmed: true,
       };
       await deploy(conn, opts, () => {});
+      const [[existingCaffeine]] = await conn.query(`SELECT CAST(caffeine_mg AS DOUBLE) caffeineMg,
+        caffeine_present, serving_ml, source_url FROM menu_option_caffeine WHERE price_id=502`);
+      assert.deepEqual(existingCaffeine, { caffeineMg: 123.45, caffeine_present: null,
+        serving_ml: 350, source_url: "https://example.com/nutrition" });
       assert.equal(
         (
           await conn.query("SELECT price FROM menu_prices WHERE price_id=501")

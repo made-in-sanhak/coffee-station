@@ -1,4 +1,4 @@
-import { menuCaffeineMgSql } from '../caffeine/menuCaffeine';
+import { caffeinePresence, menuCaffeineMgSql } from '../caffeine/menuCaffeine';
 import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
@@ -26,7 +26,7 @@ async function readMenus(ids: string[]) {
     SELECT CAST(p.price_id AS CHAR) AS id, CAST(p.cafe_id AS CHAR) AS cafeId,
       m.standard_name, m.category, m.is_decaf, p.size, p.option_name, p.price,
       m.caffeine_regular_mg, m.caffeine_large_mg,
-      ${menuCaffeineMgSql} AS caffeine_mg, p.source, p.sale_status,
+      ${menuCaffeineMgSql} AS caffeine_mg, n.caffeine_present, p.source, p.sale_status,
       (${regularOrderEligibleSql}) AS canOrder,
       DATE_FORMAT(p.verified_at, '%Y-%m-%d') AS checkedAt
     FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
@@ -44,6 +44,7 @@ async function readMenus(ids: string[]) {
     temperature: String(row.option_name).trim().toUpperCase(),
     price: Number(row.price),
     caffeineMg: typeof row.caffeine_mg === 'number' && row.caffeine_mg >= 0 ? row.caffeine_mg : null,
+    caffeinePresent: caffeinePresence(row.caffeine_present),
     source: row.source === 'DEMO' ? '시연 데이터 (가격 검증일 아님)' : row.source,
     checkedAt: row.source === 'DEMO' ? undefined : row.checkedAt,
     available: row.sale_status === 'ON_SALE',

@@ -1,12 +1,11 @@
 import type { Coordinate, RecommendationFeature, RecommendationRequest } from '../../app/domain';
 
 // 상품 검색의 지원 조건입니다. 목록을 따로 내려 주는 API는 없습니다.
-export const SEARCH_PURPOSES = ['드라이브스루'];
 export const SEARCH_TASTES = ['디카페인', '우유 들어간'];
-// 매장 특징은 자연어로만 고른다. 리뷰 내용으로 확인한다.
 export const FEATURE_LABELS: Record<RecommendationFeature, string> = {
   OUTLET: '콘센트', QUIET: '조용한', WORK: '공부·작업', WIFI: '와이파이', SPACIOUS: '넓은', PARKING: '주차',
 };
+export const SEARCH_PURPOSES = [FEATURE_LABELS.WORK, '드라이브스루'];
 const isFeature = (value: unknown): value is RecommendationFeature =>
   typeof value === 'string' && Object.hasOwn(FEATURE_LABELS, value);
 export const featureLabels = (features?: RecommendationFeature[]) =>
@@ -60,6 +59,10 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
   if (request.travelMinutes !== 0 && !validTravelMinutes(request.travelMinutes)) {
     throw new Error('이동 시간은 1~60분 사이의 정수로 입력해 주세요.');
   }
+  // 공부·작업은 드라이브스루와 달리 매장 리뷰로 확인하는 조건입니다.
+  const searchFeatures = request.purposes.includes(FEATURE_LABELS.WORK)
+    ? [...new Set<RecommendationFeature>([...features, 'WORK'])]
+    : features;
   const location = recommendationLocation(request);
   return {
     maxPrice: request.budget,
@@ -69,7 +72,7 @@ export function toProductConditions(request: RecommendationRequest): ProductCond
       ...(request.tastes.includes('디카페인') ? ['DECAF' as const] : []),
       ...(request.tastes.includes('우유 들어간') ? ['MILK' as const] : []),
     ],
-    ...(features.length ? { features: [...features] } : {}),
+    ...(searchFeatures.length ? { features: [...searchFeatures] } : {}),
     ...(!location ? {} : {
       lat: location.latitude, lng: location.longitude,
       ...(request.travelMinutes > 0 ? { travelMode: request.travelMode, travelMinutes: request.travelMinutes } : {}),

@@ -18,8 +18,8 @@ test('이동 시간은 위치가 있는 상품 검색 요청에만 포함한다'
   expect(toProductConditions(request)).toEqual({maxPrice:5000,purpose:null,tastes:[]});
 });
 
-test('review-derived preferences are rejected rather than silently dropped', () => {
-  expect(() => toProductConditions({...request,purposes:['공부·작업']})).toThrow('아직 검색');
+test('지원하지 않는 방문 목적과 커피 취향은 검색 요청에서 거절한다', () => {
+  expect(() => toProductConditions({...request,purposes:['대화']})).toThrow('아직 검색');
   expect(() => toProductConditions({...request,tastes:['산미 적은']})).toThrow('아직 검색');
 });
 

@@ -27,10 +27,6 @@ import {
 } from './recommendContract';
 import { TravelPicker, travelOptions, type Travel } from './TravelPicker';
 
-// 시안의 선택지 순서는 유지하되 서버가 해석할 수 있는 항목만 활성화한다.
-const purposes = ['테이크아웃', '공부·작업', '대화', ...SEARCH_PURPOSES];
-const tastes = ['산미 적은', '고소한', '달달한', ...SEARCH_TASTES];
-
 const defaultTravel = {
   travelMode: DEFAULT_PREFERENCES.travelMode,
   travelMinutes: DEFAULT_PREFERENCES.travelMinutes,
@@ -349,12 +345,11 @@ export default function RecommendScreen({
       <View style={styles.group}>
         <Text style={styles.label}>방문 목적</Text>
         <View style={styles.chips}>
-          {purposes.map(label => (
+          {SEARCH_PURPOSES.map(label => (
             <ChoiceChip
               key={label}
               label={label}
               Icon={label === '드라이브스루' ? Car : undefined}
-              disabled={!SEARCH_PURPOSES.includes(label)}
               selected={request.purposes.includes(label)}
               onPress={() => changeList('purposes', label)}
             />
@@ -367,12 +362,11 @@ export default function RecommendScreen({
           <Text style={styles.optional}>여러 개 고를 수 있어요</Text>
         </View>
         <View style={styles.chips}>
-          {tastes.map(label => (
+          {SEARCH_TASTES.map(label => (
             <ChoiceChip
               key={label}
               label={label}
               multi
-              disabled={!SEARCH_TASTES.includes(label)}
               selected={request.tastes.includes(label)}
               onPress={() => changeList('tastes', label)}
             />

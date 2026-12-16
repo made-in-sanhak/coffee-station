@@ -389,19 +389,45 @@ test('unsupported saved tastes do not block natural language preparation', async
   } finally { post.mockRestore(); }
 });
 
-test('시안의 선택지 중 서버가 받는 목적·취향만 활성화하고 초기화는 제거한다', async () => {
+test('화면에 표시되는 추천 칩은 모두 선택할 수 있다', async () => {
   const { tree } = await render();
-  const chip = (label: string) => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === label)!;
-  for (const label of ['드라이브스루', '디카페인', '우유 들어간']) {
-    expect(chip(label).props.disabled).toBe(false);
+  const chips = tree.root.findAllByType(ChoiceChip);
+  expect(chips.map(node => node.props.label)).toEqual(expect.arrayContaining([
+    '공부·작업', '드라이브스루', '디카페인', '우유 들어간',
+  ]));
+  for (const { props } of chips) {
+    expect(props.disabled).toBeFalsy();
   }
-  for (const label of ['테이크아웃', '공부·작업', '대화', '고소한', '산미 적은', '달달한']) {
-    expect(chip(label).props.disabled).toBe(true);
-    expect(chip(label).props.selected).toBe(false);
+  for (const label of ['테이크아웃', '대화', '고소한', '산미 적은', '달달한']) {
+    expect(chips.some(node => node.props.label === label)).toBe(false);
   }
   expect(tree.root.findAllByType(ChoiceChip).filter(node => node.props.segment).map(node => node.props.label))
     .toEqual(['도보 5분', '도보 10분', '차로 10분']);
   expect(JSON.stringify(tree.toJSON())).not.toContain('추천 조건 초기화');
+});
+
+test('공부·작업 칩은 조건 검색과 자연어 조건 확인에 리뷰 특징을 전달한다', async () => {
+  const { tree, input } = await render();
+  const work = () => tree.root.findAllByType(ChoiceChip).find(node => node.props.label === '공부·작업')!;
+  const submit = () => tree.root.findByType(ActionButton).props.onPress();
+  const conditions = expect.objectContaining({ purpose: null, features: ['WORK'] });
+  await act(() => work().props.onPress());
+  expect(work().props.selected).toBe(true);
+  await act(async () => submit());
+  expect(api.post).toHaveBeenLastCalledWith('/api/recommendations/search', { conditions });
+
+  await act(() => input().props.onChangeText('5천 원 이하로 찾아줘'));
+  await act(async () => submit());
+  expect(api.post).toHaveBeenLastCalledWith('/api/recommendations/chat/prepare', expect.objectContaining({
+    selectedConditions: conditions,
+  }));
+
+  await act(() => work().props.onPress());
+  expect(work().props.selected).toBe(false);
+  await act(() => input().props.onChangeText(''));
+  await act(async () => submit());
+  expect(jest.mocked(api.post).mock.lastCall?.[0]).toBe('/api/recommendations/search');
+  expect(jest.mocked(api.post).mock.lastCall?.[1]).not.toHaveProperty('conditions.features');
 });
 
 test('직접 입력한 이동 시간은 1~60분 정수만 허용하고 선택을 해제할 수 있다', async () => {

@@ -2,6 +2,8 @@
 
 APK 설치 화면·홈 화면·앱 목록에 로그인 화면의 노란색 커피잔 로고를 사용한다.
 
+표시 이름은 debug·release 모두 **커피 주유소**다. `res/values/strings.xml`의 `app_name`을 application과 시작 activity가 함께 참조한다. Gradle에서 영어 이름을 덮어쓰지 않으며 기기의 언어 설정과 관계없이 같은 이름을 표시한다.
+
 - 디자인 원본: `frontend/assets/branding/app-icon.svg`. 로그인 화면과 같은 `#FFB21E` 배경, `#15120F` 커피잔, 44dp 배경/22dp Coffee 비율이다.
 - Android 7.x(API 24~25): `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}`의 기본·원형 PNG. 크기는 각각 48, 72, 96, 144, 192px이다.
 - Android 8+(API 26+): `mipmap-anydpi-v26`의 adaptive icon. 배경색과 투명 커피잔 전경을 나누며 기기의 원형·둥근 사각형 마스크에 맞춘다. 실제 외곽 모양은 런처 설정을 따른다.

@@ -11,10 +11,11 @@ const CAFE: Cafe = {
   latitude: 37.5663,
   longitude: 126.9779,
   verified: true,
+  canOrder: true,
 };
 const MENUS: Menu[] = [
-  { id: 'mock-menu-americano', cafeId: CAFE.id, name: '아메리카노', category: '커피', size: 'Regular', temperature: 'ICE', price: 3000, caffeineMg: null, isDemo: true, available: true },
-  { id: 'mock-menu-latte', cafeId: CAFE.id, name: '카페라떼', category: '커피', size: 'Regular', temperature: 'HOT', price: 3500, caffeineMg: null, isDemo: true, available: true },
+  { id: 'mock-menu-americano', cafeId: CAFE.id, name: '아메리카노', category: '커피', size: 'Regular', temperature: 'ICE', price: 3000, caffeineMg: null, isDemo: true, available: true, canOrder: true },
+  { id: 'mock-menu-latte', cafeId: CAFE.id, name: '카페라떼', category: '커피', size: 'Regular', temperature: 'HOT', price: 3500, caffeineMg: null, isDemo: true, available: true, canOrder: true },
 ];
 const DEAL_LENGTH_MS = 2 * 60 * 60 * 1000;
 let deal: Deal | null = null;
@@ -91,7 +92,7 @@ export function mockPreviewResponse(method: string, path: string): { data: unkno
     case '/api/owner/dashboard': return { data: mockDashboard() };
     case '/api/owner/deals': return { data: [mockPreviewDeal()] };
     case '/api/owner/orders': return { data: [] };
-    case `/api/cafes/${CAFE.id}`: return { data: CAFE };
+    case `/api/cafes/${CAFE.id}`: return { data: { ...CAFE, menus: MENUS } };
     case `/api/cafes/${CAFE.id}/menus`: return { data: MENUS };
     default: return mockCommunityResponse(method, path) ?? mockExploreResponse(path);
   }

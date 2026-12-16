@@ -155,6 +155,7 @@ export default function CommunityScreen({
     try {
       await api.delete(`/api/reviews/${encodeURIComponent(review.id)}`);
       reviews.updateData(items => items.filter(item => item.id !== review.id));
+      setBookmarks(current => current.filter(id => id !== review.id));
       await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
     } catch (reason) {
       setError(readableError(reason));
@@ -504,7 +505,9 @@ export default function CommunityScreen({
           const saved = bookmarks.includes(review.id);
           return (
             <Card key={review.id} style={styles.review}>
-                <View style={[s.row, styles.reviewHead]}>
+              <View style={[s.row, styles.reviewHead]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`${review.authorNickname}님의 리뷰 상세 보기`}
+                  onPress={open} style={[s.row, s.grow, styles.reviewHead]}>
                   <CommunityAvatar name={review.authorNickname} size={36} />
                   <View style={s.grow}>
                     <View style={[s.row, styles.author]}>
@@ -525,13 +528,14 @@ export default function CommunityScreen({
                       {relativeTime(review.createdAt)}
                     </Text>
                   </View>
-                  {token && review.mine && (
-                    <Pressable accessibilityRole="button" accessibilityLabel="내 리뷰 더보기"
-                      hitSlop={8} disabled={!!busy} onPress={() => showReviewActions(review)}>
-                      <CommunityIcon name="ellipsis" size={20} />
-                    </Pressable>
-                  )}
-                </View>
+                </Pressable>
+                {token && review.mine && (
+                  <Pressable accessibilityRole="button" accessibilityLabel="내 리뷰 더보기"
+                    hitSlop={8} disabled={!!busy} onPress={() => showReviewActions(review)}>
+                    <CommunityIcon name="ellipsis" size={20} />
+                  </Pressable>
+                )}
+              </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${review.authorNickname}님의 글 보기`}

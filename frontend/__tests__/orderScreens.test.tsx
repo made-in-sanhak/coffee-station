@@ -1,7 +1,7 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Linking, Modal, Text } from 'react-native';
-import type { Deal, Event, Order } from '../src/app/domain';
+import type { Cafe, Deal, Event, Order } from '../src/app/domain';
 import { BUSY_DELAY_MS } from '../src/components/common/useDelayedBusy';
 import PaymentPendingScreen from '../src/screens/order/PaymentPendingScreen';
 import OrderCompleteScreen from '../src/screens/order/OrderCompleteScreen';
@@ -17,6 +17,8 @@ import OrderScreen from '../src/screens/order/OrderScreen';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useSessionStore } from '../src/store/sessionStore';
 import { useAuthStore } from '../src/store/authStore';
+import { mockPreviewResponse } from '../src/api/mocks/preview';
+import { env } from '../src/utils/env';
 
 const mockReload = jest.fn();
 let mockData: Record<string, unknown> = {};
@@ -592,6 +594,61 @@ test('주문서는 같은 딜의 메뉴만 먼저 그리고 상세 응답 전에
   }
 });
 
+test.each([[true, false], [false, true]])('일반 주문서에 직접 진입해도 매장과 메뉴의 주문 가능 여부를 모두 확인한다 (%s, %s)', async (cafeCanOrder, menuCanOrder) => {
+  const session = useSessionStore.getState();
+  useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
+  const cafe = mockPreviewResponse('GET', '/api/cafes/mock-owner-cafe-1')?.data as Cafe;
+  mockData['/api/cafes/' + cafe.id] = { ...cafe, canOrder: cafeCanOrder, menus: cafe.menus!.map(menu => ({ ...menu, canOrder: menuCanOrder })) };
+  const params = { cafeId: cafe.id, menuId: cafe.menus![0].id };
+  const client = new QueryClient();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(<QueryClientProvider client={client}><OrderScreen {...({ navigation, route: { params } } as any)} /></QueryClientProvider>);
+    });
+    expect(renderedText(tree)).toContain('지금은 주문할 수 없는 메뉴예요.');
+    expect(tree.root.findAllByProps({ accessibilityLabel: '수량 늘리기' })[0].props.disabled).toBe(true);
+    expect(api.post).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree?.unmount());
+    client.clear();
+    useSessionStore.setState(session);
+  }
+});
+
+test('모의 API의 일반 주문서는 기기에서 금액을 계산하고 결제를 잠근다', async () => {
+  const originalMode = env.useMockApi;
+  const auth = useAuthStore.getState();
+  const session = useSessionStore.getState();
+  env.useMockApi = true;
+  useAuthStore.setState({ accessToken: 'mock-access-token' });
+  useSessionStore.setState({ accessToken: null, user: null });
+  const cafe = mockPreviewResponse('GET', '/api/cafes/mock-map-mega')?.data as Cafe;
+  mockData['/api/cafes/' + cafe.id] = cafe;
+  const menu = cafe.menus![0];
+  const params = { cafeId: cafe.id, menuId: menu.id, quantity: 2 };
+  const client = new QueryClient();
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(() => {
+      tree = Renderer.create(<QueryClientProvider client={client}><OrderScreen {...({ navigation, route: { params } } as any)} /></QueryClientProvider>);
+    });
+    await act(async () => { await jest.runOnlyPendingTimersAsync(); });
+    expect(renderedText(tree)).toContain('주문서 미리보기예요.');
+    expect(tree.root.findAllByProps({ accessibilityLabel: '수량 늘리기' })[0].props.disabled).toBe(false);
+    const pay = tree.root.findAllByProps({ testID: 'checkout-pay' })[0];
+    expect(pay.props.label).toContain((menu.price * 2).toLocaleString('ko-KR'));
+    expect(pay.props.disabled).toBe(true);
+    expect(api.post).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree?.unmount());
+    client.clear();
+    env.useMockApi = originalMode;
+    useAuthStore.setState(auth);
+    useSessionStore.setState(session);
+  }
+});
+
 test('재고가 0으로 확인된 타임딜만 목록에서 제외하고 새 견적을 요청하지 않는다', async () => {
   const session = useSessionStore.getState();
   useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
@@ -673,8 +730,8 @@ test('일반 메뉴 주문서는 선택한 메뉴와 수량으로 견적을 받�
   const session = useSessionStore.getState();
   useSessionStore.setState({ user: { id: '1', nickname: '테스트', role: 'USER', profileImageUrl: null }, accessToken: 'fixture' });
   mockData['/api/cafes/101'] = {
-    name: '주문 매장',
-    menus: [{ id: '2', name: '일반 메뉴', temperature: 'HOT', size: 'Regular', price: 3000 }],
+    name: '주문 매장', canOrder: true,
+    menus: [{ id: '2', name: '일반 메뉴', temperature: 'HOT', size: 'Regular', price: 3000, canOrder: true }],
   };
   jest.mocked(api.post).mockResolvedValue({ dealId: null, unitPrice: 3000, total: 6000, paymentAvailable: true });
   const client = new QueryClient();

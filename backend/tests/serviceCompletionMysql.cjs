@@ -45,6 +45,7 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
   }
   await t.test('일반 메뉴는 DB 가격으로 결제하고 담당 점주가 옵션을 확인해 처리한다', async () => {
    const source = { cafeId:'101',menuId:'1',quantity:2 };
+   await pool.query("UPDATE menu_prices SET size='기본',option_name=' ice ' WHERE price_id=1");
    assert.equal((await call('/orders/quote','POST',{...source,cafeId:'102'})).status,409);
    const quote = await call('/orders/quote','POST',source);
    assert.equal(quote.data.total,6000);
@@ -55,11 +56,20 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    const order = created.data;
    assert.equal(order.dealId,null);
    assert.equal(order.menuId,'1');
+   assert.equal(order.size,'Regular');
    assert.equal(order.temperature,'ICE');
+   const [[snapshot]] = await pool.query('SELECT regular_size,regular_temperature FROM commerce_orders WHERE id=?',[order.id]);
+   assert.deepEqual(snapshot,{regular_size:'Regular',regular_temperature:'ICE'});
+   await pool.query("UPDATE menu_prices SET size='Regular',option_name='ICE' WHERE price_id=1");
+   await pool.query("UPDATE commerce_orders SET regular_size='기본',regular_temperature=' ice ' WHERE id=?",[order.id]);
    assert.equal((await call('/orders','POST',input)).data.id,order.id);
    assert.equal((await call('/orders/'+order.id+'/pay','POST',{idempotencyKey:randomUUID()})).status,200);
    assert.equal((await call('/owner/dashboard?cafeId=101','GET',null,owner)).data.waitingOrders,1);
-   assert.ok((await call('/owner/orders?cafeId=101','GET',null,owner)).data.some(item=>item.id===order.id));
+   const ownerOrder = (await call('/owner/orders?cafeId=101','GET',null,owner)).data.find(item=>item.id===order.id);
+   assert.equal(ownerOrder.size,'Regular');
+   assert.equal(ownerOrder.temperature,'ICE');
+   assert.deepEqual((await call('/owner/orders?cafeId=102','GET',null,other)).data,[]);
+   assert.equal((await call('/owner/dashboard?cafeId=102','GET',null,other)).data.waitingOrders,0);
    assert.equal((await call('/owner/orders/'+order.id+'/accept','POST',{},other)).status,403);
    for (const action of ['accept','ready','complete'])
     assert.equal((await call('/owner/orders/'+order.id+'/'+action,'POST',{},owner)).status,200);
@@ -71,6 +81,25 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    const rejected = (await call('/orders/'+second.data.id)).data;
    assert.equal(rejected.status,'CANCELLED');
    assert.equal(rejected.cancellationSource,'OWNER');
+  });
+  await t.test('일반 주문은 가격 행만 잠가 공용 메뉴와 다른 매장 주문을 막지 않는다', async () => {
+   const {orderItem} = require('../dist/modules/commerce/model');
+   const transaction = await pool.getConnection();
+   const probe = await pool.getConnection();
+   try {
+    await transaction.beginTransaction();
+    await probe.beginTransaction();
+    await orderItem(transaction,{cafeId:'101',menuId:'1'},1,true);
+    await probe.query('SELECT menu_id FROM menus WHERE menu_id=1 FOR UPDATE NOWAIT');
+    await probe.query('SELECT cafe_id FROM cafes WHERE cafe_id=101 FOR UPDATE NOWAIT');
+    await probe.query('SELECT price_id FROM menu_prices WHERE price_id=2 FOR UPDATE NOWAIT');
+    await assert.rejects(probe.query('SELECT price_id FROM menu_prices WHERE price_id=1 FOR UPDATE NOWAIT'),{code:'ER_LOCK_NOWAIT'});
+   } finally {
+    await probe.rollback();
+    probe.release();
+    await transaction.rollback();
+    transaction.release();
+   }
   });
   await t.test('타임딜 종료는 양쪽 목록에서 제외하고 진행 중인 주문과 비공개 타임딜을 보존한다', async () => {
    const dealInput = {

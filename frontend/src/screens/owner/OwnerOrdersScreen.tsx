@@ -148,7 +148,7 @@ export default function OwnerOrdersScreen({
             <Txt size={fresh ? 17 : 16} style={fresh ? [t.p800, styles.menuLarge] : [t.p700, styles.menu]}>
               {o.menuName} × {o.quantity}
             </Txt>
-            {!o.dealId && (o.size || o.temperature) && (
+            {!o.dealId && Boolean(o.size || o.temperature) && (
               <Txt size={13} color={tokens.muted}>
                 {[o.temperature && temperatureLabel(o.temperature), o.size && sizeLabel(o.size)].filter(Boolean).join(' · ')}
               </Txt>

@@ -17,7 +17,7 @@ import {
   fingerprint,
   instant,
   nowSql,
-  orderCafe,
+  cafeOrderIds,
   orderItem,
   orderOutput,
   orderSelect,
@@ -185,8 +185,10 @@ ownerCommerceRouter.get("/orders", async (req, res) => {
   const cafeId = await cafeFor(res.locals.user.id, req.query.cafeId);
   const [rows] = await pool.query<RowDataPacket[]>(
     orderSelect +
-      " WHERE " + orderCafe + "=? AND o.status IN ('PAID','ACCEPTED','READY','PICKED_UP','CANCELLED','FAILED') ORDER BY (o.status IN ('PAID','ACCEPTED','READY')) DESC,o.created_at DESC LIMIT 200",
-    [cafeId]
+      ` JOIN (${cafeOrderIds}) cafe_orders ON cafe_orders.id=o.id
+        WHERE o.status IN ('PAID','ACCEPTED','READY','PICKED_UP','CANCELLED','FAILED')
+        ORDER BY (o.status IN ('PAID','ACCEPTED','READY')) DESC,o.created_at DESC LIMIT 200`,
+    [cafeId, cafeId]
   );
   res.json(ok(rows.map(orderOutput)));
 });

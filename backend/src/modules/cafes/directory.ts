@@ -4,6 +4,7 @@ import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
 import { menuRevision } from '../ownerManagement/menuModel';
 import { regularOrderEligibleSql } from '../commerce/regularOrderEligibility';
+import { normalizeMenuSize, normalizeMenuTemperature } from '../../common/menuOption';
 
 // 매장 목록·이름 검색·상세·메뉴 조회 (지도 가격 조회는 router.ts 의 nearby)
 
@@ -39,9 +40,9 @@ async function readMenus(ids: string[]) {
     name: Number(row.is_decaf) && !String(row.standard_name).includes('디카페인')
       ? `디카페인 ${row.standard_name}` : String(row.standard_name),
     category: row.category,
-    size: row.size === '기본' ? 'Regular' : row.size,
+    size: normalizeMenuSize(row.size),
     // Only explicit temperature options are interpreted; unknown options stay unknown.
-    temperature: String(row.option_name).trim().toUpperCase(),
+    temperature: normalizeMenuTemperature(row.option_name),
     price: Number(row.price),
     caffeineMg: typeof row.caffeine_mg === 'number' && row.caffeine_mg >= 0 ? row.caffeine_mg : null,
     source: row.source === 'DEMO' ? '시연 데이터 (가격 검증일 아님)' : row.source,

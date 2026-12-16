@@ -91,6 +91,8 @@ test('휴게소 본인 리뷰 더보기에서 수정 화면을 열고 확인 후
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const { tree, navigation } = await mount(CommunityScreen);
   try {
+    await act(() => button(tree, '작성자님의 리뷰 상세 보기').props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('ReviewDetail', { reviewId: own.id });
     await act(() => button(tree, '내 리뷰 더보기').props.onPress());
     alert.mock.lastCall?.[2]?.find(item => item.text === '리뷰 수정')?.onPress?.();
     expect(navigation.navigate).toHaveBeenCalledWith('ReviewWrite', { edit: own });

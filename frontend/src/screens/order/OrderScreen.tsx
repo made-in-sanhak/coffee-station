@@ -19,6 +19,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import { useAuthStore } from '../../store/authStore';
 import { isParkMockToken } from '../../integration/parkSession';
 import { useConfigStore } from '../../store/configStore';
+import { env } from '../../utils/env';
 import type { Cafe, Deal, OrderQuote } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
@@ -53,6 +54,7 @@ export default function OrderScreen({
   const token = useSessionStore(state => state.accessToken);
   // 미리보기 로그인도 로그인한 상태라 로그인 버튼은 숨깁니다. 결제는 아래 token 조건대로 계속 막힙니다.
   const previewLogin = useAuthStore(state => isParkMockToken(state.accessToken));
+  const previewOrder = !!regular && previewLogin && env.useMockApi;
   const account = useSessionStore(state => state.user?.id);
   const baseUrl = useConfigStore(getApiBaseUrl);
   const client = useQueryClient();
@@ -92,18 +94,22 @@ export default function OrderScreen({
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [regular]);
-  const selling = regular ? !!menu && menu.available !== false && menu.price > 0 : !!deal.data && dealAvailable(deal.data, now);
+  const selling = regular
+    ? cafe.data?.canOrder === true && menu?.canOrder === true && menu.available !== false && menu.price > 0
+    : !!deal.data && dealAvailable(deal.data, now);
   const editingLocked = busy || !!recovery || !selling || !!itemResource.error;
   const canEdit = () => !editingLocked && !working.current && !attempt.current.input;
   const valid = selling && (item?.stock ?? 0) >= quantity;
-  const quote = useQuery({
-    queryKey: ['order-quote', baseUrl, account, regular ? [regular.cafeId, regular.menuId] : dealId, quantity],
-    queryFn: () =>
-      api.post<OrderQuote>('/api/orders/quote', {
-        ...source,
-        quantity,
-      }),
-    enabled: valid && !itemResource.error && !!token && !recovery,
+  const quote = useQuery<OrderQuote>({
+    queryKey: ['order-quote', baseUrl, previewOrder ? 'preview' : account, regular ? [regular.cafeId, regular.menuId] : dealId, quantity],
+    queryFn: async () => {
+      if (previewOrder && regularMenu) {
+        const subtotal = regularMenu.price * quantity;
+        return { dealId: null, quantity, unitPrice: regularMenu.price, subtotal, discount: 0, total: subtotal, paymentAvailable: false };
+      }
+      return api.post<OrderQuote>('/api/orders/quote', { ...source, quantity });
+    },
+    enabled: valid && !itemResource.error && (!!token || previewOrder) && !recovery,
     retry: false,
   });
   const showQuoteProgress = useDelayedBusy(!recovery && (itemResource.loading || quote.isFetching));
@@ -440,7 +446,8 @@ export default function OrderScreen({
           </Pressable>
         </View>
       </View>}
-      {q?.paymentAvailable === false && (
+      {previewOrder && valid && <Empty message="주문서 미리보기예요. 결제는 서비스 로그인 후 이용할 수 있어요." />}
+      {!previewOrder && q?.paymentAvailable === false && (
         <Empty
           message="현재 결제를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요."
           onRetry={() => {

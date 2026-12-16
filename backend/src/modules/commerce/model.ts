@@ -6,6 +6,7 @@ import { AppError } from "../../common/AppError";
 import { id, integer, object, text } from "../community/validation";
 import { couponIdOf, couponDiscount, reserveCoupon, settleCoupon } from './coupons';
 import { regularOrderEligibleSql } from "./regularOrderEligibility";
+import { normalizeMenuSize, normalizeMenuTemperature } from "../../common/menuOption";
 export type Db = typeof pool | PoolConnection;
 export const nowSql = "(UTC_TIMESTAMP(3) + INTERVAL 9 HOUR)";
 export const fingerprint = (v: unknown) =>
@@ -113,7 +114,14 @@ export function saleable(r: RowDataPacket, quantity: number, now = Date.now()) {
   )
     throw new AppError(409, "판매 기간이 아니거나 재고가 부족한 타임딜입니다.");
 }
-export const orderCafe = "COALESCE(d.cafe_id,o.regular_cafe_id)";
+const orderCafe = "COALESCE(d.cafe_id,o.regular_cafe_id)";
+// 주문 출처 제약으로 두 조회 결과가 겹치지 않는다.
+export const cafeOrderIds = `
+  SELECT id FROM commerce_orders WHERE regular_cafe_id=?
+  UNION ALL
+  SELECT deal_order.id FROM commerce_deals cafe_deal
+  JOIN commerce_orders deal_order ON deal_order.deal_id=cafe_deal.id
+  WHERE cafe_deal.cafe_id=?`;
 export const orderSelect =
   `SELECT o.*,${orderCafe} cafe_id,COALESCE(d.menu_name,o.regular_menu_name) menu_name,
    COALESCE(d.size,o.regular_size) menu_size,COALESCE(d.temperature,o.regular_temperature) menu_temperature,
@@ -132,6 +140,9 @@ export async function orderRow(db: Db, orderId: string, lock = false) {
   return r[0];
 }
 export function orderOutput(r: RowDataPacket) {
+  const regular = r.deal_id == null;
+  const size = r.menu_size ?? undefined;
+  const temperature = r.menu_temperature ?? undefined;
   return {
     id: r.id,
     dealId: r.deal_id,
@@ -139,8 +150,8 @@ export function orderOutput(r: RowDataPacket) {
     cafeId: String(r.cafe_id),
     cafeName: r.cafe_name,
     menuName: r.menu_name,
-    size: r.menu_size ?? undefined,
-    temperature: r.menu_temperature ?? undefined,
+    size: regular && size !== undefined ? normalizeMenuSize(size) : size,
+    temperature: regular && temperature !== undefined ? normalizeMenuTemperature(temperature) : temperature,
     quantity: r.quantity,
     unitPrice: r.unit_price,
     subtotal: r.unit_price * r.quantity,
@@ -224,7 +235,7 @@ export async function orderItem(db: Db, source: ReturnType<typeof orderSource>, 
   const [[menu]] = await db.query<RowDataPacket[]>(
     "SELECT p.cafe_id,p.price,p.price original_price,m.standard_name menu_name,p.size,p.option_name temperature " +
       "FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id JOIN cafes c ON c.cafe_id=p.cafe_id " +
-      `WHERE p.price_id=? AND p.cafe_id=? AND ${regularOrderEligibleSql}` + (lock ? " FOR UPDATE" : ""),
+      `WHERE p.price_id=? AND p.cafe_id=? AND ${regularOrderEligibleSql}` + (lock ? " FOR UPDATE OF p" : ""),
     [source.menuId, source.cafeId]
   );
   if (!menu)
@@ -310,8 +321,8 @@ export async function createOrder(userId: number, value: unknown) {
         input.dealId ? null : d.cafe_id,
         input.menuId ?? null,
         input.dealId ? null : d.menu_name,
-        input.dealId ? null : d.size,
-        input.dealId ? null : d.temperature,
+        input.dealId ? null : normalizeMenuSize(d.size),
+        input.dealId ? null : normalizeMenuTemperature(d.temperature),
       ]
     );
     await reserveCoupon(conn, input.couponId, orderId, discount);

@@ -27,7 +27,7 @@ const cafeMenus: ReadonlyArray<{ name: string; category: string; price: number }
   { name: '얼그레이', category: '차', price: 3000 },
 ];
 function makeMenu(cafeId: string, key: string, props: Pick<Menu, 'name' | 'price' | 'size' | 'temperature' | 'category' | 'caffeineMg'>): Menu {
-  return { id: cafeId + '-' + key, cafeId, available: true, source: 'DEMO', isDemo: true, ...props };
+  return { id: cafeId + '-' + key, cafeId, available: true, canOrder: true, source: 'DEMO', isDemo: true, ...props };
 }
 
 const cafes: Cafe[] = cafeRows.map((row, index) => {
@@ -49,7 +49,7 @@ const cafes: Cafe[] = cafeRows.map((row, index) => {
     address: '경기도 고양시 덕양구 행신동', distance: row.metres,
     rating: 4.3 + index * 0.1, reviewCount: 30 + index * 24,
     closesAt: '22:00', tags: ['영업 중', ...(index === 4 ? ['드라이브스루'] : [])],
-    menus: [...mainMenus, ...otherMenus],
+    canOrder: true, menus: [...mainMenus, ...otherMenus],
   };
 });
 

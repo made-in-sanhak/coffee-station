@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2';
 import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
 import { menuRevision } from '../ownerManagement/menuModel';
+import { regularOrderEligibleSql } from '../commerce/regularOrderEligibility';
 
 // 매장 목록·이름 검색·상세·메뉴 조회 (지도 가격 조회는 router.ts 의 nearby)
 
@@ -26,8 +27,10 @@ async function readMenus(ids: string[]) {
       m.standard_name, m.category, m.is_decaf, p.size, p.option_name, p.price,
       m.caffeine_regular_mg, m.caffeine_large_mg,
       ${menuCaffeineMgSql} AS caffeine_mg, p.source, p.sale_status,
+      (${regularOrderEligibleSql}) AS canOrder,
       DATE_FORMAT(p.verified_at, '%Y-%m-%d') AS checkedAt
     FROM menu_prices p JOIN menus m ON m.menu_id = p.menu_id
+    JOIN cafes c ON c.cafe_id = p.cafe_id
     LEFT JOIN menu_option_caffeine n ON n.price_id = p.price_id
     WHERE p.cafe_id IN (${ids.map(() => '?').join(',')}) AND p.sale_status<>'DELETED'
     ORDER BY p.cafe_id, p.price, p.price_id`, ids);
@@ -44,6 +47,7 @@ async function readMenus(ids: string[]) {
     source: row.source === 'DEMO' ? '시연 데이터 (가격 검증일 아님)' : row.source,
     checkedAt: row.source === 'DEMO' ? undefined : row.checkedAt,
     available: row.sale_status === 'ON_SALE',
+    canOrder: Number(row.canOrder) === 1,
     revision: menuRevision(row),
   }));
 }
@@ -63,6 +67,7 @@ async function hydrate(rows: RowDataPacket[]) {
       verified: row.info_verified_at != null,
       tags: Number(row.has_drive_thru) ? ['DT'] : [],
       minPrice: prices.length ? Math.min(...prices) : null,
+      canOrder: cafeMenus.some(menu => menu.canOrder),
       menus: cafeMenus,
     };
   });

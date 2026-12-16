@@ -76,10 +76,10 @@ test('average per cup rounds the month spend and is empty without purchases', ()
 });
 
 test('receipt coupon progress prefers the reward progress and wraps every three receipts', () => {
-  expect(receiptCouponProgress({ stamps: 5 })).toBe(2);
+  expect(receiptCouponProgress({ stamps: 5 })).toBe(0);
   expect(
-    receiptCouponProgress({ stamps: 5, receiptReward: { total: 3, progress: 1, target: 3 } }),
-  ).toBe(1);
+    receiptCouponProgress({ stamps: 5, receiptReward: { total: 3, progress: 0, target: 1 } }),
+  ).toBe(0);
   expect(receiptCouponProgress(undefined)).toBeUndefined();
   expect(receiptCouponProgress({})).toBeUndefined();
 });

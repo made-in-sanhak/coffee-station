@@ -485,16 +485,11 @@ test('a receipt the server can verify is saved with its receipt id and shows the
     user: { id: 'user', nickname: '회원', role: 'USER', profileImageUrl: null },
     accessToken: 'token',
   });
-  mockUseResource.mockImplementation((path: string, _query: unknown, enabled: boolean) =>
-    path === '/api/users/me/statistics' && enabled
-      ? { data: { receiptReward: { total: 5, progress: 2, target: 3 } }, error: null }
-      : { data: undefined, error: null },
-  );
   const receiptId = '0b5b1c3e-1d2f-4a5b-8c9d-0e1f2a3b4c5d';
   (api.post as jest.Mock).mockResolvedValue([]);
   const { tree, replace } = await render({ ...draft, scanned: true, id: receiptId });
   expect(control(tree, 'receipt-live-reward')).toBeDefined();
-  expect(JSON.stringify(tree.toJSON())).toContain('세 번째 인증');
+  expect(JSON.stringify(tree.toJSON())).toContain('저장 후 인증되면');
   await act(async () => control(tree, 'receipt-save').props.onPress());
   expect((api.post as jest.Mock).mock.calls[0][1].items).toEqual([
     expect.objectContaining({ source: 'ocr', receiptId }),

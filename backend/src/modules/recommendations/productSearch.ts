@@ -150,10 +150,10 @@ export async function searchProducts(
   try {
     rows = await query(
       `SELECT ranked.*,
-      (SELECT COUNT(*) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id WHERE rv.cafe_id=ranked.cafe_id) verified_review_count,
-      (SELECT AVG(rv.rating) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id WHERE rv.cafe_id=ranked.cafe_id) verified_review_rating,
+      (SELECT COUNT(*) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id WHERE rv.cafe_id=ranked.cafe_id AND rv.deleted_at IS NULL) verified_review_count,
+      (SELECT AVG(rv.rating) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id WHERE rv.cafe_id=ranked.cafe_id AND rv.deleted_at IS NULL) verified_review_rating,
       (SELECT LEFT(rv.content,120) FROM community_reviews rv JOIN review_receipts rr ON rr.review_id=rv.id
-        WHERE rv.cafe_id=ranked.cafe_id AND rv.rating>=4 ORDER BY rv.created_at DESC,rv.id DESC LIMIT 1) review_text
+        WHERE rv.cafe_id=ranked.cafe_id AND rv.deleted_at IS NULL AND rv.rating>=4 ORDER BY rv.created_at DESC,rv.id DESC LIMIT 1) review_text
       FROM (SELECT CAST(f.cafe_id AS CHAR) AS cafe_id, f.name AS cafe_name,
       f.address, f.latitude, f.longitude, f.rating_avg, f.review_count,
       f.has_drive_thru, CAST(p.price_id AS CHAR) AS price_id,

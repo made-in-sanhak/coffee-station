@@ -39,6 +39,7 @@ export interface Menu {
   priceScope?: 'STORE' | 'BRAND';
   isDemo?: boolean;
   available?: boolean;
+  canOrder?: boolean;
 }
 export type MenuInput = Omit<Menu, 'id' | 'cafeId'>;
 export interface Cafe extends Coordinate {
@@ -57,6 +58,7 @@ export interface Cafe extends Coordinate {
   verified?: boolean;
   favorite?: boolean;
   menus?: Menu[];
+  canOrder?: boolean;
 }
 export interface ComparisonItem {
   cafeId: Id;
@@ -172,6 +174,7 @@ export interface ReviewComment {
   createdAt: string;
 }
 export interface Review {
+  mine?: boolean;
   imageUrls?: string[];
   id: Id;
   cafeId: Id;
@@ -245,7 +248,7 @@ export type OrderStatus =
   | 'FAILED';
 export interface OrderQuote {
   paymentAvailable?: boolean;
-  dealId: Id;
+  dealId: Id | null;
   quantity: number;
   unitPrice: number;
   subtotal: number;
@@ -262,7 +265,10 @@ export interface Order extends OrderQuote {
   id: Id;
   cafeId: Id;
   cafeName: string;
+  menuId?: Id;
   menuName: string;
+  size?: string;
+  temperature?: string;
   status: OrderStatus;
   pickupCode?: string;
   createdAt: string;

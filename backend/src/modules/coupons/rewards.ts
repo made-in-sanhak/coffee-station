@@ -4,8 +4,7 @@ import { pool } from '../../config/db';
 import { AppError } from '../../common/AppError';
 import { notify } from '../notifications/service';
 
-// 영수증 인증 보상 규칙. 앱의 RECEIPTS_PER_COUPON(3)과 같은 값을 써야 진행도 표시가 맞습니다.
-export const RECEIPTS_PER_COUPON = 3;
+export const RECEIPTS_PER_COUPON = 1;
 export const RECEIPT_COUPON = { title: '영수증 인증 쿠폰', value: 1000, validDays: 30 } as const;
 // 인증할 수 있는 영수증: 결제 후 30일 이내. 스캔 결과는 24시간 안에 저장해야 인증됩니다.
 export const RECEIPT_MAX_AGE_DAYS = 30;
@@ -79,7 +78,7 @@ export function receiptIdOf(value: unknown) {
   return value;
 }
 
-// 구매 기록 저장 트랜잭션 안에서, lockRewardUser 다음에 호출합니다. 영수증을 인증하고, 3장째마다 쿠폰을 한 장 발급합니다.
+// 구매 기록 저장 트랜잭션에서 영수증 한 장당 쿠폰 한 장을 발급합니다.
 export async function confirmReceipt(
   conn: PoolConnection,
   userId: number,
@@ -87,7 +86,7 @@ export async function confirmReceipt(
   requestKey: string,
   now = new Date(),
 ) {
-  // 호출한 쪽이 이미 잡았으면 같은 트랜잭션이라 바로 통과합니다. n번째 쿠폰이 두 번 계산되지 않게 합니다.
+  // 호출한 쪽이 이미 잡았으면 같은 트랜잭션이라 바로 통과합니다.
   await lockRewardUser(conn, userId);
   const [rows] = await conn.query<RowDataPacket[]>(
     'SELECT status,dedupe_hash dedupeHash,created_at createdAt FROM receipts WHERE receipt_id=? AND user_id=? FOR UPDATE',
@@ -107,15 +106,11 @@ export async function confirmReceipt(
     if (isDuplicate(error)) throw rejected(409, '같은 영수증은 한 번만 인증할 수 있어요. 인증 없이 기록으로 저장할 수 있어요.');
     throw error;
   }
-  const [[count]] = await conn.query<RowDataPacket[]>(
-    "SELECT COUNT(*) total FROM receipts WHERE user_id=? AND status='CONFIRMED'", [userId]);
-  const total = Number(count.total);
-  if (total % RECEIPTS_PER_COUPON === 0)
-    await issueReceiptCoupon(conn, userId, total / RECEIPTS_PER_COUPON, now);
+  await issueReceiptCoupon(conn, userId, receiptId, now);
 }
 
-async function issueReceiptCoupon(conn: PoolConnection, userId: number, nth: number, now: Date) {
-  const issueKey = `RECEIPT:${userId}:${nth}`;
+async function issueReceiptCoupon(conn: PoolConnection, userId: number, receiptId: string, now: Date) {
+  const issueKey = `RECEIPT:${receiptId}`;
   const [existing] = await conn.query<RowDataPacket[]>('SELECT 1 FROM coupons WHERE issue_key=?', [issueKey]);
   if (existing.length) return;
   // 한국 시간으로 발급일부터 30일째 되는 날 23:59:59까지 쓸 수 있습니다.
@@ -128,7 +123,7 @@ async function issueReceiptCoupon(conn: PoolConnection, userId: number, nth: num
         "INSERT INTO coupons(user_id,coupon_type,title,issue_key,discount_type,discount_value,min_spend,coupon_code,issued_at,valid_until) VALUES(?,'VERIFICATION',?,?,'FIXED',?,0,?,?,?)",
         [userId, RECEIPT_COUPON.title, issueKey, RECEIPT_COUPON.value, code, now, validUntil],
       );
-      await notify(conn, userId, 'COUPON_ISSUED', String(inserted.insertId), '영수증 인증 쿠폰이 도착했어요', '영수증 3회 인증으로 1,000원 할인 쿠폰을 받았어요.');
+      await notify(conn, userId, 'COUPON_ISSUED', String(inserted.insertId), '영수증 인증 쿠폰이 도착했어요', '영수증 인증으로 1,000원 할인 쿠폰을 받았어요.');
       return;
     } catch (error) {
       if (!isDuplicate(error) || attempt >= 4) throw error;

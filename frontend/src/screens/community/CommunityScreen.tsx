@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   ScrollView,
   StyleSheet,
@@ -146,6 +147,34 @@ export default function CommunityScreen({
     setError(null);
     setBookmarks([]);
   }, [account]);
+  const deleteReview = async (review: Review) => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(`review-${review.id}`);
+    setError(null);
+    try {
+      await api.delete(`/api/reviews/${encodeURIComponent(review.id)}`);
+      reviews.updateData(items => items.filter(item => item.id !== review.id));
+      await queryClient.invalidateQueries({ queryKey: ['coffee-api'] });
+    } catch (reason) {
+      setError(readableError(reason));
+    } finally {
+      working.current = false;
+      setBusy(null);
+    }
+  };
+  const showReviewActions = (review: Review) => {
+    Alert.alert('리뷰 관리', undefined, [
+      { text: '닫기', style: 'cancel' },
+      { text: '리뷰 수정', onPress: () => navigation.navigate('ReviewWrite', { edit: review }) },
+      { text: '리뷰 삭제', style: 'destructive', onPress: () => {
+        Alert.alert('리뷰를 삭제할까요?', '리뷰와 댓글이 함께 삭제돼요.', [
+          { text: '취소', style: 'cancel' },
+          { text: '삭제', style: 'destructive', onPress: () => { void deleteReview(review); } },
+        ]);
+      } },
+    ]);
+  };
   const like = async (review: Review) => {
     if (!token) {
       requestCommunityLogin(
@@ -475,12 +504,6 @@ export default function CommunityScreen({
           const saved = bookmarks.includes(review.id);
           return (
             <Card key={review.id} style={styles.review}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${review.authorNickname}님의 글 보기`}
-                onPress={open}
-                style={styles.reviewContent}
-              >
                 <View style={[s.row, styles.reviewHead]}>
                   <CommunityAvatar name={review.authorNickname} size={36} />
                   <View style={s.grow}>
@@ -502,8 +525,19 @@ export default function CommunityScreen({
                       {relativeTime(review.createdAt)}
                     </Text>
                   </View>
-                  <CommunityIcon name="ellipsis" size={20} />
+                  {token && review.mine && (
+                    <Pressable accessibilityRole="button" accessibilityLabel="내 리뷰 더보기"
+                      hitSlop={8} disabled={!!busy} onPress={() => showReviewActions(review)}>
+                      <CommunityIcon name="ellipsis" size={20} />
+                    </Pressable>
+                  )}
                 </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${review.authorNickname}님의 글 보기`}
+                onPress={open}
+                style={styles.reviewContent}
+              >
                 <View style={styles.cafe}>
                   <CommunityCafeLogo name={review.cafeName} compact />
                   <Text numberOfLines={1} style={[styles.cafeName, s.grow]}>

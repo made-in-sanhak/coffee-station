@@ -16,7 +16,6 @@ import { usePreferenceStore } from '../store/preferenceStore';
 import SettingsScreen from '../screens/settings/SettingsScreen';
 import LocationPermissionScreen from '../screens/onboarding/LocationPermissionScreen';
 import CafeDetailScreen from '../screens/cafe/CafeDetailScreen';
-import MenuOrderPreviewScreen from '../screens/cafe/MenuOrderPreviewScreen';
 import CompareScreen from '../screens/cafe/CompareScreen';
 import RecommendScreen from '../screens/recommend/RecommendScreen';
 import MidtermTestScreen from '../screens/recommend/MidtermTestScreen';
@@ -100,7 +99,6 @@ export default function RootNavigator() {
       />
       <Stack.Screen name="PlaceSearch" options={detail} component={PlaceSearchScreen} />
       <Stack.Screen name="CafeDetail" options={cafeOptions} component={CafeDetailScreen} />
-      <Stack.Screen name="MenuOrderPreview" component={MenuOrderPreviewScreen} />
       <Stack.Screen name="Compare" component={CompareScreen} />
       <Stack.Screen name="Recommend" component={RecommendScreen} />
       <Stack.Screen

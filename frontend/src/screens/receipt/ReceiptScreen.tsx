@@ -15,7 +15,6 @@ import { native } from '../../app/native';
 import { Screen, tokens } from '../../app/ui';
 import { mockReceiptDraft } from '../../api/mocks/rewards';
 import type { RootStackScreenProps } from '../../navigation/types';
-import { RECEIPTS_PER_COUPON } from '../purchase/purchaseMath';
 import { useReceiptStatistics } from './useReceiptStatistics';
 import { createManualDraft } from './receiptForm';
 import { clovaReceiptDraft } from './clovaReceipt';
@@ -180,7 +179,6 @@ export default function ReceiptScreen({
   );
 }
 
-// 카메라 위 쿠폰 알약. 진행 도장(노랑=모은 영수증)은 progress 가 있을 때만 그려요.
 function CouponPill({
   progress,
   onPress,
@@ -190,11 +188,7 @@ function CouponPill({
 }) {
   const label = progress === undefined
     ? '쿠폰함 보기'
-    : `영수증 ${progress}/${RECEIPTS_PER_COUPON} · ${RECEIPTS_PER_COUPON - progress}장 더 인증하면 쿠폰 발급`;
-  const stamps = Array.from(
-    { length: RECEIPTS_PER_COUPON },
-    (_, index) => progress !== undefined && index < progress,
-  );
+    : '영수증 한 장 인증하면 쿠폰 발급';
   return (
     <Pressable
       accessibilityRole="button"
@@ -205,13 +199,6 @@ function CouponPill({
     >
       <Ticket size={16} color={tokens.white} />
       <Text style={st.stripLabel}>{label}</Text>
-      {progress !== undefined && (
-        <View style={st.stamps}>
-          {stamps.map((done, index) => (
-            <View key={index} style={[st.stamp, done && st.stampDone]} />
-          ))}
-        </View>
-      )}
     </Pressable>
   );
 }
@@ -266,14 +253,6 @@ const st = StyleSheet.create({
     lineHeight: 18.85,
     letterSpacing: -0.18,
   },
-  stamps: { flexDirection: 'row', gap: 2 },
-  stamp: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: tokens.reward.stampEmpty,
-  },
-  stampDone: { backgroundColor: tokens.deal },
   status: {
     flexDirection: 'row',
     alignItems: 'center',

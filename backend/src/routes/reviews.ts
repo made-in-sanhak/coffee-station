@@ -8,6 +8,7 @@ import { ok } from '../common/response';
 import { AppError } from '../common/AppError';
 import { actor } from '../modules/community/auth';
 import { receiptIdOf } from '../modules/coupons/rewards';
+import { verifiedReceiptFrom } from '../modules/receipts/verifiedCafe';
 import { reviewedToday, reviewedTodaySql, DAILY_REVIEW_MESSAGE } from '../modules/community/reviewPolicy';
 import { object, text, id, integer, category, bad } from '../modules/community/validation';
 
@@ -76,7 +77,7 @@ router.get('/eligibility',async(req,res)=>{
  const dailyLimit=await reviewedToday(pool,user.id,cafeId);
  if(dailyLimit){res.set('Cache-Control','no-store').json(ok({canReview:false,reviewedToday:true,message:DAILY_REVIEW_MESSAGE,receipts:[]}));return;}
  const [rows]=await pool.execute<RowDataPacket[]>(`SELECT r.receipt_id receiptId,r.paid_at purchasedAt,r.total_amount total
-   FROM receipts r JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
+   ${verifiedReceiptFrom}
    WHERE r.user_id=? AND rc.cafe_id=? AND r.status='CONFIRMED'
    AND NOT EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.receipt_id=r.receipt_id)
    ORDER BY r.paid_at DESC LIMIT 50`,[user.id,cafeId]);
@@ -91,7 +92,7 @@ router.get('/eligible-cafes',async(req,res)=>{
    CAST(c.cafe_id AS CHAR) cafeId,c.name cafeName,c.address,
    EXISTS(SELECT 1 FROM community_reviews cr WHERE cr.author_id=r.user_id AND cr.cafe_id=c.cafe_id
      AND ${reviewedTodaySql('cr.created_at')}) reviewedToday
-   FROM receipts r JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id JOIN cafes c ON c.cafe_id=rc.cafe_id
+   ${verifiedReceiptFrom} JOIN cafes c ON c.cafe_id=rc.cafe_id
    WHERE r.user_id=? AND r.status='CONFIRMED'
    AND NOT EXISTS(SELECT 1 FROM review_receipts rr WHERE rr.receipt_id=r.receipt_id)
    ORDER BY r.paid_at DESC,r.receipt_id DESC LIMIT 200`,[user.id]);
@@ -117,8 +118,7 @@ router.post('/',async(req,res)=>{
    const [cafes]=await connection.execute<RowDataPacket[]>('SELECT cafe_id FROM cafes WHERE cafe_id=? FOR UPDATE',[cafeId]);
    if(!cafes.length)throw new AppError(404,'매장을 찾을 수 없습니다.');
    if(await reviewedToday(connection,user.id,cafeId))throw new AppError(409,DAILY_REVIEW_MESSAGE);
-   const [receipts]=await connection.execute<RowDataPacket[]>(`SELECT r.receipt_id FROM receipts r
-     JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
+   const [receipts]=await connection.execute<RowDataPacket[]>(`SELECT r.receipt_id ${verifiedReceiptFrom}
      WHERE r.receipt_id=? AND r.user_id=? AND r.status='CONFIRMED' AND rc.cafe_id=? FOR UPDATE`,[receiptId,user.id,cafeId]);
    if(!receipts.length)throw new AppError(403,'이 매장에서 인증한 본인 영수증이 필요합니다.');
    const [used]=await connection.execute<RowDataPacket[]>('SELECT review_id FROM review_receipts WHERE receipt_id=?',[receiptId]);

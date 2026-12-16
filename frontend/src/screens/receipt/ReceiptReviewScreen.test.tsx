@@ -83,6 +83,7 @@ test('영수증 인증 저장은 리뷰로 돌아가지 않고, 리뷰 가능 �
     expect(control(tree, 'receipt-save').props.disabled).toBe(true);
     expect(JSON.stringify(tree.toJSON())).toContain('영수증에서 찾은 매장');
     await pickStore(tree, '테스트 카페 행신점 선택');
+    expect(control(tree, 'receipt-no-review-cafe')).toBeUndefined();
     await act(async () => control(tree, 'receipt-save').props.onPress());
     expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', expect.objectContaining({
       receiptCafeId: '101',
@@ -109,7 +110,7 @@ test('목록에 없는 매장을 고른 인증 영수증은 리뷰에 쓸 수 �
     expect(control(tree, 'receipt-no-review-cafe')).toBeUndefined();
     await pickStore(tree, NO_STORE);
     expect(JSON.stringify(control(tree, 'receipt-no-review-cafe').props.children))
-      .toContain('등록된 매장이 아니라서 이 영수증으로는 리뷰를 쓸 수 없어요. 구매 기록과 도장은 저장돼요.');
+      .toContain('구매 기록과 도장은 저장되지만 이 영수증으로는 리뷰를 쓸 수 없어요.');
     expect(control(tree, 'receipt-save').props.disabled).toBeFalsy();
     await act(async () => control(tree, 'receipt-save').props.onPress());
     expect(api.post).toHaveBeenCalledWith('/api/purchases/batch', expect.objectContaining({ receiptCafeId: null }));
@@ -615,7 +616,7 @@ test('an unexplained 409 keeps the request key so a lost response is never saved
   await act(() => tree.unmount());
 });
 
-test('영수증 후보에 없는 매장은 등록 매장을 검색해 고르고, 그 매장으로 인증한다', async () => {
+test('직접 검색한 다른 매장은 저장 전에 리뷰 불가를 알리고 선택한 매장명을 전송한다', async () => {
   useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   const found = { id: '9007', name: '빽다방 행신역점', address: '경기도 고양시 덕양구 충경로 52', latitude: 37.6, longitude: 126.8 };
   mockUseResource.mockImplementation((path: string, query: { query?: string } | undefined, enabled: boolean) =>
@@ -624,7 +625,8 @@ test('영수증 후보에 없는 매장은 등록 매장을 검색해 고르고,
       : { data: undefined, error: null },
   );
   const receipt: ReceiptDraft = {
-    ...draft, scanned: true, id: 'receipt-id', storeName: '빽다방 행신점', purchasedAt: '2026-12-15T08:42:00Z',
+    ...draft, scanned: true, id: 'receipt-id', matchedCafeId: '101', storeName: '빽다방 행신점', purchasedAt: '2026-12-15T08:42:00Z',
+    storeCandidates: [{ cafeId: '101', name: '빽다방 행신점', address: '경기 고양시 중앙로 1' }],
     items: [{ ...draft.items[0], matchedMenuId: '1', standardMenuName: '아메리카노' }],
   };
   (api.post as jest.Mock).mockResolvedValue([]);
@@ -634,6 +636,8 @@ test('영수증 후보에 없는 매장은 등록 매장을 검색해 고르고,
     await act(() => search.props.onChangeText('빽다방'));
     expect(mockUseResource).toHaveBeenCalledWith('/api/cafes', { query: '빽다방' }, true);
     await pickStore(tree, '빽다방 행신역점 선택');
+    expect(control(tree, 'receipt-no-review-cafe').props.children).toContain('리뷰를 쓸 수 없어요');
+    expect(control(tree, 'receipt-save').props.disabled).toBeFalsy();
     // 서버가 찾은 매장이 아닌 곳을 고르면 메뉴 매칭은 다시 확인 대상이에요.
     expect(JSON.stringify(tree.toJSON())).not.toContain('메뉴 매칭됨');
     await act(async () => control(tree, 'receipt-save').props.onPress());

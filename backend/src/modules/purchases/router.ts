@@ -161,8 +161,7 @@ router.post("/batch", async (req, res) => {
   if (receiptIds.size > 1)
     throw new AppError(400, "한 번에 영수증 한 장의 기록만 저장할 수 있습니다.");
   const receiptId = records[0].receiptId;
-  // 영수증 인증 때 사용자가 확인한 방문 매장입니다. 문자열은 등록 매장 ID, null은 '등록되지 않은 매장'이며,
-  // 생략하면(이전 앱) 스캔 때 서버가 찾은 매장을 그대로 씁니다.
+  // 선택한 매장은 개인 기록에 사용합니다. 이전 앱이 생략하면 스캔 결과를 유지합니다.
   const receiptCafeId = receiptCafeIdOf(rawReceiptCafeId, !!receiptId);
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(receiptCafeId === undefined ? records : { records, receiptCafeId }))
@@ -184,50 +183,56 @@ router.post("/batch", async (req, res) => {
       "SELECT id FROM user_purchases WHERE user_id=? AND request_key=? LIMIT 1",
       [userId, idempotencyKey]
     );
-    // 같은 요청 키로 다시 보내면(응답 유실 후 재시도) 인증·발급 없이 저장된 기록만 돌려줍니다.
-    if (!existing.length && receiptId) {
+    // 응답 유실 후 재시도는 매장 연결과 보상을 다시 처리하지 않습니다.
+    if (existing.length) return batchRows(conn, userId, idempotencyKey);
+    let receiptStoreId: string | null = null;
+    let receiptStoreName: string | undefined;
+    if (receiptId) {
       if (receiptCafeId) {
         const [cafes] = await conn.query<RowDataPacket[]>(
-          "SELECT cafe_id FROM cafes WHERE cafe_id=?", [receiptCafeId]);
+          "SELECT name FROM cafes WHERE cafe_id=?", [receiptCafeId]);
         if (!cafes.length) throw new AppError(400, "존재하지 않는 매장입니다.");
+        receiptStoreName = cafes[0].name;
       }
       await confirmReceipt(conn, userId, receiptId, idempotencyKey);
-      if (receiptCafeId !== undefined) {
-        // 확인한 매장이 리뷰 자격·점주 인증 집계에 쓰입니다. 인증과 같은 트랜잭션에서 바꿉니다.
+      const [matchedCafes] = await conn.query<RowDataPacket[]>(
+        `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
+         JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]);
+      const matched = matchedCafes[0];
+      // 리뷰·점주 집계에는 스캔 때 서버가 연결한 매장만 사용합니다.
+      // 다른 곳을 고르거나 매장을 거부하면 인증 연결을 해제하고 개인 기록에만 이름을 남깁니다.
+      if (matched && receiptCafeId !== undefined && receiptCafeId !== matched.cafeId) {
         await conn.query("DELETE FROM receipt_cafes WHERE receipt_id=?", [receiptId]);
-        if (receiptCafeId)
-          await conn.query("INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,?)", [receiptId, receiptCafeId]);
+      } else if (matched) {
+        receiptStoreId = matched.cafeId;
+        receiptStoreName = matched.cafeName;
       }
     }
-    const [matchedCafes] = receiptId ? await conn.query<RowDataPacket[]>(
-      `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
-       JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]) : [[]];
-    if (!existing.length)
-      for (const r of records) {
-        if (!receiptId && r.cafeId) {
-          const [cafes] = await conn.query<RowDataPacket[]>(
-            "SELECT cafe_id FROM cafes WHERE cafe_id=?",
-            [r.cafeId]
-          );
-          if (!cafes.length)
-            throw new AppError(400, "존재하지 않는 매장입니다.");
-        }
-        await conn.query(
-          "INSERT INTO user_purchases(id,user_id,request_key,cafe_id,cafe_name,menu_name,quantity,unit_price,caffeine_mg,purchased_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-          [
-            randomUUID(),
-            userId,
-            idempotencyKey,
-            receiptId ? matchedCafes[0]?.cafeId ?? null : r.cafeId,
-            receiptId ? matchedCafes[0]?.cafeName ?? r.cafeName : r.cafeName,
-            r.menuName,
-            r.quantity,
-            r.unitPrice,
-            r.caffeineMg,
-            new Date(r.purchasedAt),
-          ]
+    for (const r of records) {
+      if (!receiptId && r.cafeId) {
+        const [cafes] = await conn.query<RowDataPacket[]>(
+          "SELECT cafe_id FROM cafes WHERE cafe_id=?",
+          [r.cafeId]
         );
+        if (!cafes.length)
+          throw new AppError(400, "존재하지 않는 매장입니다.");
       }
+      await conn.query(
+        "INSERT INTO user_purchases(id,user_id,request_key,cafe_id,cafe_name,menu_name,quantity,unit_price,caffeine_mg,purchased_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        [
+          randomUUID(),
+          userId,
+          idempotencyKey,
+          receiptId ? receiptStoreId : r.cafeId,
+          receiptStoreName ?? r.cafeName,
+          r.menuName,
+          r.quantity,
+          r.unitPrice,
+          r.caffeineMg,
+          new Date(r.purchasedAt),
+        ]
+      );
+    }
     return batchRows(conn, userId, idempotencyKey);
   });
   res.json(ok(saved));

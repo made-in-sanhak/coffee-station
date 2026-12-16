@@ -51,7 +51,9 @@ export default function ReceiptStorePicker({ candidates, matchedCafeId, choice, 
     <View style={st.box} testID="receipt-store-picker">
       <Text style={st.title}>방문한 매장이 맞나요?</Text>
       <Text style={s.muted}>
-        고른 매장이 영수증 인증 매장이 되고, 휴게소에서 이 매장의 리뷰를 쓸 수 있어요.
+        {matchedCafeId
+          ? '영수증에서 찾은 매장을 선택하면 이 영수증으로 리뷰를 쓸 수 있어요.'
+          : '영수증에서 매장을 확인하지 못했어요. 선택한 매장명은 구매 기록에만 남아요.'}
       </Text>
       {candidates.map(candidate => option(
         candidate.cafeId, candidate.name, candidate.address,

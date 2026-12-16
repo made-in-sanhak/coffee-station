@@ -14,7 +14,7 @@ const item = {
 };
 
 // 구매 저장 트랜잭션의 쿼리를 기록하는 가짜 연결입니다. confirmedCount는 인증 후 누적 인증 수입니다.
-function fakeConnection({ cafeExists = true, confirmedCount = 1 } = {}) {
+function fakeConnection({ cafeExists = true, matched = true, confirmedCount = 1 } = {}) {
   const calls = [];
   let fingerprint;
   const conn = {
@@ -24,12 +24,12 @@ function fakeConnection({ cafeExists = true, confirmedCount = 1 } = {}) {
       calls.push({ sql, params });
       if (sql.startsWith('INSERT IGNORE INTO purchase_batches')) { fingerprint = params[2]; return [{}]; }
       if (sql.startsWith('SELECT fingerprint')) return [[{ fingerprint }]];
-      if (sql.startsWith('SELECT cafe_id FROM cafes')) return [cafeExists ? [{ cafe_id: params[0] }] : []];
+      if (sql.startsWith('SELECT name FROM cafes')) return [cafeExists ? [{ name: '빽다방 행신역점' }] : []];
       if (sql.startsWith('SELECT status,dedupe_hash')) return [[{ status: 'PENDING', createdAt: new Date() }]];
       if (sql.startsWith('SELECT COUNT(*) total')) return [[{ total: confirmedCount }]];
       if (sql.startsWith('SELECT 1 FROM coupons')) return [[]];
       if (sql.startsWith('INSERT INTO coupons')) return [{ insertId: 55 }];
-      if (sql.includes('FROM receipt_cafes rc')) return [[{ cafeId: '9007', cafeName: '빽다방 행신역점' }]];
+      if (sql.includes('FROM receipt_cafes rc')) return [matched ? [{ cafeId: '9007', cafeName: '빽다방 행신역점' }] : []];
       if (sql.startsWith('SELECT')) return [[]];
       return [{}];
     },
@@ -56,18 +56,23 @@ async function save(t, body, connection) {
 }
 const index = (calls, prefix) => calls.findIndex(call => call.sql.startsWith(prefix));
 
-test('영수증 인증 때 사용자가 확인한 등록 매장으로 인증 매장을 바꾼다', async t => {
+test('서버가 찾은 매장을 확인하면 기존 인증 연결을 유지한다', async t => {
   const conn = fakeConnection();
   const result = await save(t, { receiptCafeId: '9007' }, conn);
   assert.equal(result.status, 200, JSON.stringify(result.body));
-  const confirmed = index(conn.calls, "UPDATE receipts SET status='CONFIRMED'");
-  const removed = index(conn.calls, 'DELETE FROM receipt_cafes');
-  const linked = index(conn.calls, 'INSERT INTO receipt_cafes');
-  assert.ok(confirmed >= 0 && confirmed < removed && removed < linked);
-  assert.deepEqual(conn.calls[linked].params, [receiptId, '9007']);
+  assert.equal(index(conn.calls, 'DELETE FROM receipt_cafes'), -1);
+  assert.equal(index(conn.calls, 'INSERT INTO receipt_cafes'), -1);
   const purchase = conn.calls.find(call => call.sql.startsWith('INSERT INTO user_purchases'));
   assert.equal(purchase.params[3], '9007');
   assert.equal(purchase.params[4], '빽다방 행신역점');
+});
+
+test('OCR 매장을 찾지 못하면 검색으로 선택한 매장은 이름만 저장한다', async t => {
+  const conn = fakeConnection({ matched: false });
+  assert.equal((await save(t, { receiptCafeId: '9007' }, conn)).status, 200);
+  assert.equal(index(conn.calls, 'INSERT INTO receipt_cafes'), -1);
+  const purchase = conn.calls.find(call => call.sql.startsWith('INSERT INTO user_purchases'));
+  assert.deepEqual(purchase.params.slice(3, 5), [null, '빽다방 행신역점']);
 });
 
 test("'등록되지 않은 매장'을 고르면 서버가 찾은 매장 연결도 지우고 인증은 그대로 한다", async t => {

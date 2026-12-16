@@ -127,6 +127,8 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     const receipt=await registerReceiptScan(buyer.id,{...raw,matchedCafeId:matched.matchedCafeId},randomUUID());
     receiptIds.push(receipt.id);
     const input={idempotencyKey:randomUUID(),items:[{cafeId:'102',cafeName:'사용자가 바꾼 매장',menuName:'아메리카노',quantity:1,unitPrice:3000,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]};
+    // 앱에서 같은 매장을 선택한 경우와 이전 앱이 선택을 생략한 경우 모두 OCR 연결을 유지합니다.
+    if(n===0) input.receiptCafeId='101';
     const saved=await call('/purchases/batch','POST',input);assert.equal(saved.status,200);
     assert.equal(saved.data[0].cafeId,'101');
     assert.equal((await call('/purchases/batch','POST',input)).status,200);
@@ -208,24 +210,39 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    assert.equal((await call('/reviews/eligibility?cafeId=101')).data.receipts.some(r=>r.receiptId===used.receipt_id),false);
    assert.equal((await call('/reviews','POST',{...update,cafeId:'101',receiptId:used.receipt_id})).status,409);
   });
-  await t.test('영수증 인증 때 고른 매장으로 연결하고 등록되지 않은 매장을 고르면 연결하지 않는다',async()=>{
+  let declinedReceiptId;
+  await t.test('다른 매장을 고르면 개인 기록과 도장만 남고 어느 매장에도 인증 리뷰·점주 실적을 부여하지 않는다',async()=>{
    const save=async(n,receiptCafeId,storeName)=>{
     const raw={storeName,storeAddresses:['경기 고양시 덕양구 중앙로 100'],purchasedAt:new Date(Date.now()-600000*(n+1)).toISOString(),total:3000+n,items:[],scanned:true,verified:false};
     const matched=await matchReceiptMenus(raw);assert.equal(matched.matchedCafeId,'101');
     assert.equal(matched.storeCandidates[0].cafeId,'101');
     const receipt=await registerReceiptScan(buyer.id,{...raw,matchedCafeId:matched.matchedCafeId},randomUUID());
-    const saved=await call('/purchases/batch','POST',{idempotencyKey:randomUUID(),receiptCafeId,items:[{cafeName:'Made_In_Sanhak',menuName:'아메리카노',quantity:1,unitPrice:3000+n,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]});
+    const input={idempotencyKey:randomUUID(),receiptCafeId,items:[{cafeId:'102',cafeName:'입력한 매장명',menuName:'아메리카노',quantity:1,unitPrice:3000+n,purchasedAt:raw.purchasedAt,source:'ocr',receiptId:receipt.id}]};
+    const saved=await call('/purchases/batch','POST',input);
     assert.equal(saved.status,200,JSON.stringify(saved));
+    assert.deepEqual((await call('/purchases/batch','POST',input)).data,saved.data);
     return {receipt,saved};
    };
+   const verifiedCount=async(cafeId,user)=>{
+    const stats=await call('/owner/statistics?cafeId='+cafeId,'GET',null,user);
+    assert.equal(stats.status,200,JSON.stringify(stats));
+    return stats.data.verifiedReceipts;
+   };
+   const before=await verifiedCount('101',owner);
    const chosen=await save(1,'102','Made_In_Sanhak');
-   assert.equal(chosen.saved.data[0].cafeId,'102');
-   assert.equal((await pool.query('SELECT cafe_id FROM receipt_cafes WHERE receipt_id=?',[chosen.receipt.id]))[0][0].cafe_id,102);
-   assert.ok((await call('/reviews/eligible-cafes')).data.some(c=>c.cafeId==='102'&&c.receipts.some(r=>r.receiptId===chosen.receipt.id)));
-   // 매장명이 정확한 영수증은 015 재실행 때 이름으로 다시 연결되므로, 주소로만 찾은 영수증으로 확인합니다.
+   declinedReceiptId=chosen.receipt.id;
+   assert.equal(chosen.saved.data[0].cafeId,undefined);
+   assert.equal(chosen.saved.data[0].cafeName,'다른 매장');
+   assert.equal(chosen.saved.data[0].verified,true);
+   const eligible=await call('/reviews/eligible-cafes');
+   assert.equal(eligible.status,200);
+   assert.ok(!eligible.data.some(c=>c.receipts.some(r=>r.receiptId===chosen.receipt.id)));
+   const review={cafeId:'102',receiptId:chosen.receipt.id,rating:5,text:'방문 인증 확인',category:'리뷰'};
+   assert.equal((await call('/reviews','POST',review)).status,403);
    const none=await save(2,null,'잘못 읽은 매장명');
    assert.equal(none.saved.data[0].cafeId,undefined);
-   assert.equal((await pool.query('SELECT COUNT(*) n FROM receipt_cafes WHERE receipt_id=?',[none.receipt.id]))[0][0].n,0);
+   assert.equal(await verifiedCount('101',owner),before);
+   assert.equal(await verifiedCount('102',other),0);
    // 앞선 인증 3장(쿠폰 1장)과 리뷰 테스트에서 직접 넣은 인증 1장에 2장을 더해 6장째에 두 번째 쿠폰이 나옵니다.
    const stats=await call('/users/me/statistics');
    assert.deepEqual(stats.data.receiptReward,{total:6,progress:0,target:3});
@@ -298,6 +315,12 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
    await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/015_service_completion.sql'),'utf8'));
    await admin.query(await require('node:fs/promises').readFile(require('node:path').join(__dirname,'../sql/migrations/018_review_deletion.sql'),'utf8'));
    assert.equal((await call('/owner/statistics?cafeId=101','GET',null,owner)).data.verifiedReceipts,3);
+   // 015가 상호명으로 연결을 복원하더라도 사용자가 거절한 매장의 인증 근거가 되지 않습니다.
+   const eligible=await call('/reviews/eligibility?cafeId=101');
+   assert.equal(eligible.status,200);
+   assert.ok(!eligible.data.receipts.some(r=>r.receiptId===declinedReceiptId));
+   const review={cafeId:'101',receiptId:declinedReceiptId,rating:5,text:'재연결 검증',category:'리뷰'};
+   assert.equal((await call('/reviews','POST',review)).status,403);
    assert.deepEqual((await call('/reviews?cafeId=101')).data,before);
   });
   await t.test('결제사 승인·환불 응답이 유실돼도 조회로 복구하기 전에는 쿠폰을 풀지 않는다',async()=>{

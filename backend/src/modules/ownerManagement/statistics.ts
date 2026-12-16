@@ -1,6 +1,7 @@
 import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "../../config/db";
 import { AppError } from "../../common/AppError";
+import { verifiedReceiptFrom } from "../receipts/verifiedCafe";
 
 const DAY = 86400000,
   KST = 9 * 3600000;
@@ -105,8 +106,7 @@ export async function ownerStatistics(
 
 async function receiptStatistics(cafeId: string, period: ReturnType<typeof statisticsPeriod>) {
   const [rows] = await pool.execute<RowDataPacket[]>(`SELECT
-    DATE_FORMAT(r.confirmed_at,'%Y-%m-%d') day,COUNT(*) count FROM receipts r
-    JOIN receipt_cafes rc ON rc.receipt_id=r.receipt_id
+    DATE_FORMAT(r.confirmed_at,'%Y-%m-%d') day,COUNT(*) count ${verifiedReceiptFrom}
     WHERE rc.cafe_id=? AND r.status='CONFIRMED' AND r.confirmed_at>=? AND r.confirmed_at<?
     GROUP BY day`, [cafeId, new Date(period.previousStart), new Date(period.end)]);
   const current = rows.filter(r => r.day >= period.from);

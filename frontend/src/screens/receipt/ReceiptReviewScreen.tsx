@@ -84,7 +84,7 @@ export default function ReceiptReviewScreen({
   const hydrated = usePersonalStore(state => state.hydrated);
   const [form, setForm] = useState(() => receiptReviewForm(draft, !!localPurchaseId));
   const [confirmedStore, setConfirmedStore] = useState<string | null>(null);
-  // 인증할 영수증은 저장 전에 방문 매장을 반드시 확인받아요. 고른 매장으로 리뷰를 쓸 수 있어요.
+  // 방문 매장 선택과 리뷰 자격은 별개입니다. 서버가 찾은 매장과 일치해야 리뷰를 쓸 수 있습니다.
   const [storeChoice, setStoreChoice] = useState<ReceiptStoreChoice>(null);
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [editing, setEditing] = useState<'store' | 'date' | number | null>(
@@ -553,10 +553,9 @@ export default function ReceiptReviewScreen({
             </Text>
           </View>
         )}
-        {/* 등록되지 않은 매장을 고른 영수증도 인증·도장은 되지만 리뷰에는 쓸 수 없어요. */}
-        {verifiable && storeChoice === 'none' && (
+        {otherStore && (
           <Text style={s.muted} testID="receipt-no-review-cafe">
-            등록된 매장이 아니라서 이 영수증으로는 리뷰를 쓸 수 없어요. 구매 기록과 도장은 저장돼요.
+            구매 기록과 도장은 저장되지만 이 영수증으로는 리뷰를 쓸 수 없어요.
           </Text>
         )}
         {!!draft.verificationNote && !mockScan && !localOnly && !!user && (

@@ -115,7 +115,7 @@ test('local development settings opens owner code entry without ending the curre
   expect(apiFetch).not.toHaveBeenCalled();
 });
 
-test('a signed-in release user can reopen the demonstration code entry without changing the session', async () => {
+test('로그인한 배포 앱의 설정에는 로그아웃과 알림 설정을 표시한다', async () => {
   runtime.__DEV__ = false;
   const session = {
     accessToken: 'service-token', refreshToken: 'service-refresh',
@@ -124,8 +124,10 @@ test('a signed-in release user can reopen the demonstration code entry without c
   await act(() => useAuthStore.getState().setSession(session));
   const navigate = await renderSettings();
 
-  await act(() => button('점주 체험 코드 입력').props.onPress());
-  expect(navigate).toHaveBeenCalledWith('OwnerLogin', { demo: true });
+  expect(button('점주 체험 코드 입력')).toBeUndefined();
+  expect(button('회원 · 로그아웃')).toBeDefined();
+  expect(button('카페인 코치 알림 설정')).toBeDefined();
+  expect(navigate).not.toHaveBeenCalled();
   expect(useAuthStore.getState()).toMatchObject(session);
   expect(apiFetch).not.toHaveBeenCalled();
 });

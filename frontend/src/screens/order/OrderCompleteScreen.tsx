@@ -224,7 +224,7 @@ export default function OrderCompleteScreen({
             </Pressable>
             {o.status === 'PICKED_UP' && <Pressable
               accessibilityRole="button"
-              onPress={() => navigation.navigate('Caffeine', { orderId: o.id, menuName: o.menuName, quantity: o.quantity, cafeName: o.cafeName })}
+              onPress={() => navigation.navigate('Caffeine', { orderId: o.id, dealId: o.dealId, menuName: o.menuName, quantity: o.quantity, cafeName: o.cafeName })}
               style={[styles.nextRow, styles.nextDivider]}
             >
               <View style={[styles.featureIcon, styles.caffeineIcon]}><CupSoda size={18} color={tokens.green} /></View>

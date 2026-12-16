@@ -39,6 +39,7 @@ export interface Menu {
   priceScope?: 'STORE' | 'BRAND';
   isDemo?: boolean;
   available?: boolean;
+  canOrder?: boolean;
 }
 export type MenuInput = Omit<Menu, 'id' | 'cafeId'>;
 export interface Cafe extends Coordinate {
@@ -57,6 +58,7 @@ export interface Cafe extends Coordinate {
   verified?: boolean;
   favorite?: boolean;
   menus?: Menu[];
+  canOrder?: boolean;
 }
 export interface ComparisonItem {
   cafeId: Id;

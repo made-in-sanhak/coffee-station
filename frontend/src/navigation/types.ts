@@ -54,7 +54,7 @@ export type RootStackParamList = {
   Receipt: { reviewCafeId?: string } | undefined;
   ReceiptReview: { draft: ReceiptDraft; localPurchaseId?: string; reviewCafeId?: string };
   Calendar: { purchaseDate: string; tab?: 'caffeine' } | undefined;
-  Caffeine: { orderId?: string; menuName?: string; quantity?: number; cafeName?: string } | undefined;
+  Caffeine: { orderId?: string; dealId?: string | null; menuName?: string; quantity?: number; cafeName?: string } | undefined;
   // month: 리포트로 볼 달(YYYY-MM). 없으면 이번 달
   CaffeineCoach: { view?: 'report' | 'chat' | 'notifications' | 'settings'; month?: string } | undefined;
   Coupons: undefined;

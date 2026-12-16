@@ -357,6 +357,36 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     assert.equal((await admin.query('SELECT cafe_id FROM receipt_cafes WHERE receipt_id=?',[receipt]))[0][0].cafe_id,1);
    } finally {await admin.changeUser({database:db});await admin.query('DROP DATABASE IF EXISTS '+legacy);}
   });
+  await t.test('매장 상세와 일반 주문은 점주가 확인한 가격에 같은 주문 조건을 적용한다', async () => {
+   await pool.query("INSERT INTO cafes(cafe_id,name,address,latitude,longitude) VALUES(103,'미연결 매장','서울',37,127)");
+   await pool.query(`
+    INSERT INTO menu_prices(price_id,cafe_id,menu_id,size,option_name,price,source,owner_verified,verified_at)
+    VALUES (3,101,1,'Regular','HOT',3000,'DEMO',1,CURRENT_DATE),
+           (4,101,1,'Large','ICE',3500,'OWNER',0,CURRENT_DATE),
+           (5,103,1,'Regular','ICE',3000,'OWNER',1,CURRENT_DATE)
+   `);
+   const linked = await call('/cafes/101');
+   assert.equal(linked.status,200);
+   assert.equal(linked.data.canOrder,true);
+   const unlinked = await call('/cafes/103');
+   assert.equal(unlinked.status,200);
+   assert.equal(unlinked.data.canOrder,false);
+   assert.equal(linked.data.menus.find(menu=>menu.id==='1').canOrder,true);
+   assert.equal(unlinked.data.menus.find(menu=>menu.id==='5').canOrder,false);
+   const menus = (await call('/cafes/101/menus')).data;
+   for (const menuId of ['3','4']) {
+    assert.equal(linked.data.menus.find(menu=>menu.id===menuId).canOrder,false);
+    assert.equal(menus.find(menu=>menu.id===menuId).canOrder,false);
+   }
+   for (const [cafeId,menuId,expectedTotal] of [['101','3',3000],['101','4',3500],['103','5',3000]]) {
+    const source = {cafeId,menuId,quantity:1};
+    assert.equal((await call('/orders/quote','POST',source)).status,409);
+    const order = await call('/orders','POST',{
+     ...source,expectedTotal,termsAccepted:true,privacyAccepted:true,idempotencyKey:randomUUID(),
+    });
+    assert.equal(order.status,409);
+   }
+  });
  } finally {
   if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
   await pool.end();await admin.query('DROP DATABASE IF EXISTS '+db);await admin.end();

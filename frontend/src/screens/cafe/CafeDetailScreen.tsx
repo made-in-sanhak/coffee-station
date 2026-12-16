@@ -680,7 +680,8 @@ export default function CafeDetailScreen({
       )}
 
       {cafe && optionMenu && (
-        <MenuOptionSheet key={optionMenu.id} cafeName={cafe.name} menus={availableMenus} menu={optionMenu}
+        <MenuOptionSheet key={optionMenu.id} cafeName={cafe.name} cafeCanOrder={detail.data?.canOrder === true}
+          menus={availableMenus} menu={optionMenu}
           onClose={() => setOptionMenu(null)}
           onSubmit={(menu, quantity) => {
             setOptionMenu(null);

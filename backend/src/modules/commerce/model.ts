@@ -5,6 +5,7 @@ import { transaction } from "../../config/transaction";
 import { AppError } from "../../common/AppError";
 import { id, integer, object, text } from "../community/validation";
 import { couponIdOf, couponDiscount, reserveCoupon, settleCoupon } from './coupons';
+import { regularOrderEligibleSql } from "./regularOrderEligibility";
 export type Db = typeof pool | PoolConnection;
 export const nowSql = "(UTC_TIMESTAMP(3) + INTERVAL 9 HOUR)";
 export const fingerprint = (v: unknown) =>
@@ -221,12 +222,12 @@ export async function orderItem(db: Db, source: ReturnType<typeof orderSource>, 
     return deal;
   }
   const [[menu]] = await db.query<RowDataPacket[]>(
-    "SELECT p.cafe_id,p.price,p.price original_price,m.standard_name menu_name,p.size,p.option_name temperature,p.sale_status,c.owner_id " +
+    "SELECT p.cafe_id,p.price,p.price original_price,m.standard_name menu_name,p.size,p.option_name temperature " +
       "FROM menu_prices p JOIN menus m ON m.menu_id=p.menu_id JOIN cafes c ON c.cafe_id=p.cafe_id " +
-      "WHERE p.price_id=? AND p.cafe_id=?" + (lock ? " FOR UPDATE" : ""),
+      `WHERE p.price_id=? AND p.cafe_id=? AND ${regularOrderEligibleSql}` + (lock ? " FOR UPDATE" : ""),
     [source.menuId, source.cafeId]
   );
-  if (!menu?.owner_id || menu.sale_status !== "ON_SALE" || menu.price <= 0)
+  if (!menu)
     throw new AppError(409, "현재 주문할 수 없는 매장 메뉴입니다.");
   return menu;
 }

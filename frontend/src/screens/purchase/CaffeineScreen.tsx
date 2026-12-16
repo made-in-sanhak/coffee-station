@@ -316,6 +316,7 @@ export default function CaffeineScreen({ navigation, route }: RootStackScreenPro
       <OrderIntakeRecord
         navigation={navigation}
         orderId={orderId}
+        dealId={route.params?.dealId}
         menuName={route.params?.menuName}
         quantity={route.params?.quantity}
         cafeName={route.params?.cafeName}

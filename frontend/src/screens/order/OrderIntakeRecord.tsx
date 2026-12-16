@@ -13,6 +13,7 @@ import { InfoRow, OText, OrderButton, Pill, StoreMark, orderStyles } from './Ord
 export function OrderIntakeRecord({
   navigation,
   orderId,
+  dealId,
   menuName,
   quantity,
   cafeName,
@@ -22,6 +23,7 @@ export function OrderIntakeRecord({
 }: {
   navigation: RootStackScreenProps<'Caffeine'>['navigation'];
   orderId: string;
+  dealId?: string | null;
   menuName?: string;
   quantity?: number;
   cafeName?: string;
@@ -37,6 +39,7 @@ export function OrderIntakeRecord({
   const ordered = quantity ?? 0;
   const product = menuName ?? '음료';
   const sampleOrder = orderId === sampleCaffeineOrder.orderId;
+  const isTimeDeal = dealId === undefined ? sampleOrder : dealId !== null;
   const perCup = sampleOrder ? sampleCaffeineOrder.perCupMg : null;
   const after = perCup == null ? null : todayMg + perCup * cups;
   const defaultTime = koreanLocalDateTime().slice(11, 16);
@@ -119,7 +122,7 @@ export function OrderIntakeRecord({
           <View style={styles.grow}>
             <OText size={16} weight={800} numberOfLines={1}>{cafeName ?? (sampleOrder ? '시연용 주문' : '앱 주문')}</OText>
             <OText size={13} color={tokens.muted} numberOfLines={1}>
-              {[sampleOrder && cafeName ? '시연용' : null, '앱 주문(타임딜)'].filter(Boolean).join(' · ')}
+              {[sampleOrder && cafeName ? '시연용' : null, isTimeDeal ? '앱 주문(타임딜)' : '앱 주문'].filter(Boolean).join(' · ')}
             </OText>
           </View>
           <Pill small>픽업 완료</Pill>

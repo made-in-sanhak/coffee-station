@@ -54,6 +54,7 @@ test('the sample order warns before crossing the reference and records once', as
   let tree!: Renderer.ReactTestRenderer;
   await act(() => { tree = Renderer.create(<OrderIntakeRecord {...props()} />); });
   expect(text(tree)).toContain('2잔 중 몇 잔을 마셨나요?');
+  expect(text(tree)).toContain('앱 주문(타임딜)');
   expect(text(tree)).toContain('425mg');
   expect(text(tree)).toContain('25mg');
   await act(() => press(tree, '2잔 다 마셨어요'));
@@ -73,7 +74,9 @@ test('the sample order warns before crossing the reference and records once', as
 
 test('an unknown caffeine amount is never counted as zero and a bad time is rejected', async () => {
   let tree!: Renderer.ReactTestRenderer;
-  await act(() => { tree = Renderer.create(<OrderIntakeRecord {...props({ orderId: 'other-order', quantity: 1 })} />); });
+  await act(() => { tree = Renderer.create(<OrderIntakeRecord {...props({ orderId: 'other-order', dealId: null, quantity: 1 })} />); });
+  expect(text(tree)).toContain('앱 주문');
+  expect(text(tree)).not.toContain('앱 주문(타임딜)');
   expect(text(tree)).toContain('함량 미확인');
   expect(text(tree)).toContain('합계에는 더하지 않고');
   expect(text(tree)).not.toContain('0mg');

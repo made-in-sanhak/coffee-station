@@ -49,8 +49,8 @@
 | `GET /api/cafes` (`menu` 있음) | `latitude`, `longitude`, `radius`, `menu`, `temperature`, 선택 `size`·`sort` | 지도 가격 조회. 개발용 DB 시드 모드(`MVP_CATALOG_MODE=mysql-seed`)에서만 동작하고, 그 외·운영에서는 503 |
 | `GET /api/cafes` (`menu` 없음) | 선택 `query`(이름·주소 검색), 선택 `latitude`·`longitude`·`radius` | 매장 목록·검색. 위치가 있으면 반경(기본 1000m) 안을 가까운 순으로 반환 |
 | `GET /api/cafes/options` | 없음 | 지도에서 고를 수 있는 사이즈 목록 (DB 시드 모드에서만) |
-| `GET /api/cafes/:id` | 숫자 매장 ID | 매장 상세. 없는 ID는 404 |
-| `GET /api/cafes/:id/menus` | 숫자 매장 ID | 매장 메뉴·가격 목록. 없는 ID는 404 |
+| `GET /api/cafes/:id` | 숫자 매장 ID | 매장 상세. `canOrder`는 일반 주문 가능 옵션이 있는지 나타낸다. 없는 ID는 404 |
+| `GET /api/cafes/:id/menus` | 숫자 매장 ID | 매장 메뉴·가격 목록. 각 메뉴의 `canOrder`는 해당 옵션의 일반 주문 가능 여부다. 상세 응답의 메뉴에도 같은 필드를 제공한다. 없는 ID는 404 |
 
 ## 로그인·회원
 

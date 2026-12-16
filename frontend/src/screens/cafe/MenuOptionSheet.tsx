@@ -45,14 +45,17 @@ function OrderCounter({ label, value, min, max, onChange }: {
   );
 }
 
-export default function MenuOptionSheet({ menu, menus, cafeName, onClose, onSubmit }: {
+export default function MenuOptionSheet({ menu, menus, cafeName, cafeCanOrder, onClose, onSubmit }: {
   menu: Menu;
   menus: Menu[];
   cafeName: string;
+  cafeCanOrder: boolean;
   onClose: () => void;
   onSubmit: (menu: Menu, quantity: number) => void;
 }) {
-  const [option, setOption] = useState(menu);
+  const [optionId, setOptionId] = useState(menu.id);
+  const selectedOption = menus.find(item => item.id === optionId);
+  const option = selectedOption ?? menu;
   const [quantity, setQuantity] = useState(1);
   const choices = temperatures.map(item => ({
     ...item,
@@ -60,10 +63,10 @@ export default function MenuOptionSheet({ menu, menus, cafeName, onClose, onSubm
   }));
   const selectTemperature = (temperature: string) => {
     const match = menus.find(item => item.name === menu.name && item.size === menu.size && item.temperature === temperature);
-    if (match) setOption(match);
+    if (match) setOptionId(match.id);
   };
   const total = option.price * quantity;
-  const canOrder = option.available !== false && Number.isFinite(total) && total > 0;
+  const canOrder = cafeCanOrder && selectedOption?.canOrder === true;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <NativePressable style={styles.scrim} accessibilityRole="button" accessibilityLabel="옵션 선택 닫기" onPress={onClose} />
@@ -75,19 +78,21 @@ export default function MenuOptionSheet({ menu, menus, cafeName, onClose, onSubm
             <PriceText amount={option.price} size={28} unitSize={14} />
           </View>
           <Text style={[fonts.p400, styles.meta, styles.cafe]}>{cafeName} · {sizeLabel(option.size)}</Text>
+          <View style={styles.section}>
+            <Text style={[fonts.p700, styles.optionLabel]}>온도</Text>
+            <ChoiceSegment<string> items={choices} value={option.temperature} onChange={selectTemperature} />
+          </View>
           {canOrder ? (
-            <>
-              <View style={styles.section}>
-                <Text style={[fonts.p700, styles.optionLabel]}>온도</Text>
-                <ChoiceSegment<string> items={choices} value={option.temperature} onChange={selectTemperature} />
-              </View>
-              <OrderCounter label="수량" value={quantity} min={1} max={20} onChange={setQuantity} />
-            </>
-          ) : <View style={styles.section}><Notice>지금은 주문할 수 없는 메뉴예요.</Notice></View>}
+            <OrderCounter label="수량" value={quantity} min={1} max={20} onChange={setQuantity} />
+          ) : (
+            <View style={styles.section}>
+              <Notice>{cafeCanOrder ? '지금은 주문할 수 없는 메뉴예요.' : '지금은 이 매장에서 앱 주문을 할 수 없어요.'}</Notice>
+            </View>
+          )}
         </ScrollView>
         <Pressable accessibilityRole="button" accessibilityLabel={canOrder ? formatMoney(total) + ' · 주문서로' : '주문 불가'}
           accessibilityState={{ disabled: !canOrder }} disabled={!canOrder}
-          onPress={() => onSubmit(option, quantity)}
+          onPress={canOrder ? () => onSubmit(option, quantity) : undefined}
           style={[styles.submit, !canOrder && styles.dim]}>
           {canOrder ? (
             <Text style={[fonts.n700, styles.submitAmount]}>

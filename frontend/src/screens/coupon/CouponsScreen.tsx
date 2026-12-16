@@ -218,8 +218,8 @@ export default function CouponsScreen({
     remaining === null
       ? '영수증 인증 내역'
       : remaining === 1
-      ? '영수증 한 장만 더\n인증하면 쿠폰이 나와요'
-      : `영수증 ${remaining}장 더\n인증하면 쿠폰이 나와요`;
+      ? '영수증 한 장만 더 인증하면\n쿠폰이 나와요'
+      : `영수증 ${remaining}장 더 인증하면\n쿠폰이 나와요`;
 
   return (
     <Screen
@@ -269,7 +269,7 @@ export default function CouponsScreen({
               {startingTitle}
             </Text>
             <Text style={st.description} lineBreakStrategyIOS="hangul-word">
-              {'3장 인증할 때마다\n1,000원 할인 쿠폰을 드려요'}
+              {'3장 인증할 때마다 1,000원 할인 쿠폰을 드려요'}
             </Text>
             {progress !== undefined && (
               <View style={st.stamps}>

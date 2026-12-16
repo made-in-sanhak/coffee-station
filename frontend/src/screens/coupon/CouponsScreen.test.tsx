@@ -34,8 +34,8 @@ test('receipt progress card and its soft button both open receipt registration',
     tree = Renderer.create(<CouponsScreen {...props} />);
   });
   const screen = JSON.stringify(tree.toJSON());
-  expect(screen).toContain('영수증 한 장만 더\\n인증하면 쿠폰이 나와요');
-  expect(screen).toContain('3장 인증할 때마다\\n1,000원 할인 쿠폰을 드려요');
+  expect(screen).toContain('영수증 한 장만 더 인증하면\\n쿠폰이 나와요');
+  expect(screen).toContain('3장 인증할 때마다 1,000원 할인 쿠폰을 드려요');
   const pressable = (testID: string) =>
     tree.root.findAll(
       node => node.props.testID === testID && typeof node.props.onPress === 'function',

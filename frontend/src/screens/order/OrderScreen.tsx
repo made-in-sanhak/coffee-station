@@ -19,10 +19,10 @@ import { useSessionStore } from '../../store/sessionStore';
 import { useAuthStore } from '../../store/authStore';
 import { isParkMockToken } from '../../integration/parkSession';
 import { useConfigStore } from '../../store/configStore';
-import type { Cafe, Deal, OrderQuote } from '../../app/domain';
+import type { Cafe, Coupon, Deal, OrderQuote } from '../../app/domain';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { sizeLabel, temperatureLabel } from '../map/exploreLogic';
-import { beginPayment, type PaymentAttempt } from './orderFlow';
+import { beginPayment, couponUnavailableReason, type PaymentAttempt } from './orderFlow';
 import { continuePayment } from './continuePayment';
 import { saveLastOrder } from './lastOrder';
 import {
@@ -85,7 +85,8 @@ export default function OrderScreen({
   const attempt = useRef<PaymentAttempt>({}),
     key = useRef<string | null>(null),
     working = useRef(false);
-  const [recovery, setRecovery] = useState<{ quote: OrderQuote; item: CheckoutMenu }>();
+  const [recovery, setRecovery] = useState<{ quote: OrderQuote; item: CheckoutMenu; couponId: string | null }>();
+  const [chosenCoupon, setChosenCoupon] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (regular) return;
@@ -96,12 +97,23 @@ export default function OrderScreen({
   const editingLocked = busy || !!recovery || !selling || !!itemResource.error;
   const canEdit = () => !editingLocked && !working.current && !attempt.current.input;
   const valid = selling && (item?.stock ?? 0) >= quantity;
+  // 쿠폰은 일반 주문에만 씁니다. 타임딜은 서버도 422로 막습니다.
+  const coupons = useResource<Coupon[]>('/api/coupons', { status: 'ACTIVE' }, !!regular && !!token && !!account);
+  const couponSubtotal = menu ? menu.price * quantity : 0;
+  const couponChoices = regular && menu ? (coupons.data ?? []).map(coupon => ({
+    coupon,
+    reason: couponUnavailableReason(coupon, regular.cafeId, couponSubtotal, now),
+  })) : [];
+  // 수량이 바뀌어 조건을 벗어난 쿠폰은 견적에 보내지 않습니다.
+  const couponId = recovery ? recovery.couponId
+    : couponChoices.some(choice => choice.coupon.id === chosenCoupon && !choice.reason) ? chosenCoupon : null;
   const quote = useQuery({
-    queryKey: ['order-quote', baseUrl, account, regular ? [regular.cafeId, regular.menuId] : dealId, quantity],
+    queryKey: ['order-quote', baseUrl, account, regular ? [regular.cafeId, regular.menuId] : dealId, quantity, couponId],
     queryFn: () =>
       api.post<OrderQuote>('/api/orders/quote', {
         ...source,
         quantity,
+        ...(couponId ? { couponId } : {}),
       }),
     enabled: valid && !itemResource.error && !!token && !recovery,
     retry: false,
@@ -109,9 +121,14 @@ export default function OrderScreen({
   const showQuoteProgress = useDelayedBusy(!recovery && (itemResource.loading || quote.isFetching));
   // 409 하나로는 전량 품절인지 요청 수량만 부족한지 알 수 없다. 최신 상세를 한 번 확인한다.
   const { reload: reloadItem } = itemResource;
+  const { reload: reloadCoupons } = coupons;
   useEffect(() => {
-    if (quote.error instanceof ApiError && quote.error.status === 409) reloadItem();
-  }, [quote.error, reloadItem]);
+    if (quote.error instanceof ApiError && quote.error.status === 409) {
+      reloadItem();
+      // 다른 주문에 묶였거나 만료된 쿠폰일 수 있습니다.
+      if (couponId) reloadCoupons();
+    }
+  }, [couponId, quote.error, reloadCoupons, reloadItem]);
 
   const unavailable = deal.errorStatus === 404 || (!!deal.data && !deal.error && !selling);
   useEffect(() => {
@@ -142,7 +159,7 @@ export default function OrderScreen({
     try {
       key.current ??= await native.randomHex(20);
       if (!recovery)
-        setRecovery({ quote: { ...confirmedQuote }, item: { ...item! } });
+        setRecovery({ quote: { ...confirmedQuote }, item: { ...item! }, couponId });
       const result = await beginPayment(api, attempt.current, {
         ...source,
         quantity,
@@ -152,7 +169,10 @@ export default function OrderScreen({
         privacyAccepted: true,
         pickupMinutes,
         requestNote,
+        ...(couponId ? { couponId } : {}),
       });
+      if (attempt.current.input?.couponId)
+        void client.invalidateQueries({ queryKey: ['coffee-api', baseUrl, account, '/api/coupons'] });
       await saveLastOrder(account, result.orderId);
       await continuePayment(navigation, result, key.current, account);
     } catch (e) {
@@ -175,6 +195,7 @@ export default function OrderScreen({
           setTerms(false);
           setPrivacy(false);
           reloadItem();
+          if (couponId) reloadCoupons();
           void quote.refetch();
         }
       }
@@ -201,6 +222,8 @@ export default function OrderScreen({
   const original = q?.originalSubtotal ?? d.originalPrice * quantity;
   const dealDiscount =
     q?.dealDiscount ?? Math.max(0, (d.originalPrice - d.price) * quantity);
+  const couponDiscount = q?.couponDiscount ?? 0;
+  const couponLocked = editingLocked || !q && quote.isFetching;
   const total = q ? formatMoney(q.total) : showQuoteProgress ? '금액 확인 중' : '';
   const retrying = !!recovery && !!error;
   const priceLabel = total ? total + ' ' : '';
@@ -334,12 +357,57 @@ export default function OrderScreen({
           style={styles.note}
         />
       </View>
-      <View style={[orderStyles.card, styles.coupon]}>
-        <Ticket size={20} color={tokens.ink} />
-        <OText size={15} weight={700}>쿠폰</OText>
-        <OText size={14} color={tokens.textSecondary} align="right" style={styles.grow}>
-          {regular ? '쿠폰 사용은 쿠폰함에서 확인해 주세요' : '타임딜에는 쿠폰을 쓸 수 없어요'}
-        </OText>
+      <View testID="order-coupons" style={[orderStyles.card, styles.couponCard]}>
+        <View style={styles.coupon}>
+          <Ticket size={20} color={tokens.ink} />
+          <OText size={15} weight={700}>쿠폰</OText>
+          <OText size={14} color={tokens.textSecondary} align="right" style={styles.grow}>
+            {!regular ? '타임딜에는 쿠폰을 쓸 수 없어요'
+              : !token || !account ? '로그인하면 쿠폰을 쓸 수 있어요'
+              : coupons.loading ? '쿠폰을 불러오고 있어요'
+              : coupons.error ? '쿠폰을 불러오지 못했어요'
+              : couponChoices.length ? (couponId ? '쿠폰 1장 적용' : '쿠폰을 고를 수 있어요')
+              : '사용할 수 있는 쿠폰이 없어요'}
+          </OText>
+        </View>
+        {regular && !!token && !!account && coupons.error && <Empty message={coupons.error} onRetry={reloadCoupons} />}
+        {regular && couponChoices.length > 0 && [
+          { id: null, label: '쿠폰 사용 안 함', note: undefined, reason: null },
+          ...couponChoices.map(({ coupon, reason }) => ({
+            id: coupon.id,
+            label: coupon.title,
+            note: coupon.type === 'FIXED' ? coupon.value.toLocaleString('ko-KR') + '원 할인' : coupon.value + '% 할인',
+            reason,
+          })),
+        ].map(option => {
+          const selected = couponId === option.id;
+          const disabled = couponLocked || !!option.reason;
+          return (
+            <Pressable
+              key={option.id ?? 'none'}
+              accessibilityRole="radio"
+              accessibilityLabel={option.label}
+              accessibilityState={{ checked: selected, disabled }}
+              disabled={disabled}
+              onPress={() => {
+                if (canEdit() && !option.reason) setChosenCoupon(option.id);
+              }}
+              style={styles.couponOption}
+            >
+              <View style={[styles.radio, styles.couponRadio, selected && styles.radioOn]} />
+              <View style={styles.grow}>
+                <OText size={14} weight={700} color={option.reason ? tokens.textFaint : tokens.ink} numberOfLines={1}>
+                  {option.label}
+                </OText>
+                {(option.reason || option.note) && (
+                  <OText size={12} color={option.reason ? tokens.textFaint : tokens.muted}>
+                    {option.reason ?? option.note}
+                  </OText>
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
       <View style={styles.section}>
         <View style={styles.receipt}>
@@ -357,6 +425,10 @@ export default function OrderScreen({
               {discountPercent > 0 ? '타임딜 할인 (' + discountPercent + '%)' : '타임딜 할인'}
             </OText>
             <Money amount={dealDiscount} sign="−" color={tokens.amberInk} />
+          </View>}
+          {couponDiscount > 0 && <View style={styles.receiptRow}>
+            <OText size={15} color={tokens.muted}>쿠폰 할인</OText>
+            <Money amount={couponDiscount} sign="−" color={tokens.amberInk} />
           </View>}
           <DashedRule style={styles.rule} />
           <OrderAmount label="최종 결제 금액" amount={q?.total} large />
@@ -492,7 +564,10 @@ const styles = StyleSheet.create({
   step: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
   noteField: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.compact, height: 52, marginTop: tokens.space.compact, paddingHorizontal: tokens.space.card, borderRadius: tokens.radius.control },
   note: { flex: 1, height: 52, paddingVertical: 0, color: tokens.ink, fontSize: 15, fontFamily: tokens.fontMedium, letterSpacing: -0.18 },
-  coupon: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.compact, minHeight: 50, marginTop: tokens.space.md, paddingHorizontal: tokens.space.card },
+  couponCard: { marginTop: tokens.space.md, paddingHorizontal: tokens.space.card, paddingBottom: tokens.space.xs },
+  coupon: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.compact, minHeight: 50 },
+  couponOption: { flexDirection: 'row', alignItems: 'center', gap: tokens.space.md, minHeight: 48 },
+  couponRadio: { width: 20, height: 20, borderRadius: 10 },
   receipt: { paddingHorizontal: tokens.space.board, paddingTop: tokens.space.board, paddingBottom: tokens.space.wide, gap: 15, borderTopLeftRadius: tokens.radius.card, borderTopRightRadius: tokens.radius.card, backgroundColor: tokens.white },
   receiptHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tokens.space.sm },
   receiptRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: tokens.space.sm },

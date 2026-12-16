@@ -65,15 +65,22 @@ function optionVariants(text: string, options: Set<string>) {
   return variants;
 }
 
+const MAX_STORE_CANDIDATES = 5;
+
 const temperatures = new Map([
   ['h', 'HOT'], ['hot', 'HOT'], ['핫', 'HOT'], ['따뜻한', 'HOT'],
   ['i', 'ICE'], ['ice', 'ICE'], ['iced', 'ICE'], ['아이스', 'ICE'],
 ]);
 
 type ReceiptDraft = ReturnType<typeof parseReceipt>;
+export interface StoreCandidate { cafeId: string; name: string; address: string }
 type MatchedReceiptDraft = Omit<ReceiptDraft, 'items'> & {
   matchedCafeId?: string;
   storeMatch?: 'address' | 'conflict' | 'ambiguous';
+  // 사용자가 방문 매장을 확인할 때 먼저 보여 줄 등록 매장(확정 매장이 있으면 맨 앞).
+  storeCandidates?: StoreCandidate[];
+  // 인증 매장으로 고를 수 있는 후보(서명 대상). 응답에는 싣지 않고 서명으로만 내보냅니다.
+  storeProofCafeIds?: string[];
   items: (ReceiptDraft['items'][number] & {
     matchedMenuId?: string;
     standardMenuName?: string;
@@ -131,22 +138,38 @@ export async function matchReceiptMenus(
     const registered = roadAddress(cafe.address ?? '');
     return registered && addresses.some(address => sameRoadAddress(address, registered));
   }) : [];
+  const brandMatches = storeKey ? cafes.filter(candidate => {
+    const brand = normalize(candidate.brand ?? '');
+    return brand.length > 0 && storeKey.startsWith(brand);
+  }) : [];
+  // 이름·주소·브랜드로 찾은 매장을 후보로 돌려줍니다. 후보는 확정이 아니라 사용자 확인용입니다.
+  // 인증 매장(리뷰 자격·점주 집계)으로 고를 수 있는 후보는 따로 좁힙니다. 매장을 확정했으면 그 매장만,
+  // 못 했으면 OCR 주소가 맞는 매장과 전체 이름이 하나로 맞는 매장(지점 근거)만입니다. 브랜드만 같은 다른 지점은 제외합니다.
+  const candidatesFor = (first?: CafeRow) => {
+    const seen = new Set<string>();
+    const list: StoreCandidate[] = [];
+    for (const candidate of [first, ...names, ...addressMatches, ...brandMatches]) {
+      if (!candidate || seen.has(candidate.id) || list.length >= MAX_STORE_CANDIDATES) continue;
+      seen.add(candidate.id);
+      list.push({ cafeId: candidate.id, name: candidate.name, address: candidate.address ?? '' });
+    }
+    const evidence = first ? [first] : [...addressMatches, ...(names.length === 1 ? names : [])];
+    const proofIds = list.map(item => item.cafeId).filter(id => evidence.some(cafe => cafe.id === id));
+    return list.length ? { storeCandidates: list, ...(proofIds.length ? { storeProofCafeIds: proofIds } : {}) } : {};
+  };
   let cafe: CafeRow | undefined;
   let byName = false;
   if (names.length && addressMatches.length) {
     // 같은 건물에 매장이 여럿이어도 매장명이 정확히 맞는 곳이 주소 후보 중 하나면 확정합니다.
     const both = addressMatches.filter(candidate => names.some(named => named.id === candidate.id));
-    if (!both.length) return { ...draft, storeMatch: 'conflict' };
-    if (both.length > 1) return { ...draft, storeMatch: 'ambiguous' };
+    if (!both.length) return { ...draft, storeMatch: 'conflict', ...candidatesFor() };
+    if (both.length > 1) return { ...draft, storeMatch: 'ambiguous', ...candidatesFor() };
     [cafe] = both;
     byName = true;
   } else if (addressMatches.length > 1) {
     // 매장명이 정확하지 않으면 같은 주소의 후보를 브랜드명으로만 좁히고, 사용자 확인을 거칩니다.
-    const sameBrand = storeKey ? addressMatches.filter(candidate => {
-      const brand = normalize(candidate.brand ?? '');
-      return brand.length > 0 && storeKey.startsWith(brand);
-    }) : [];
-    if (sameBrand.length !== 1) return { ...draft, storeMatch: 'ambiguous' };
+    const sameBrand = addressMatches.filter(candidate => brandMatches.includes(candidate));
+    if (sameBrand.length !== 1) return { ...draft, storeMatch: 'ambiguous', ...candidatesFor() };
     [cafe] = sameBrand;
   } else if (names.length === 1) {
     [cafe] = names;
@@ -155,11 +178,14 @@ export async function matchReceiptMenus(
     cafe = addressMatches[0];
   }
   if (!cafe) {
-    return names.length > 1 ? { ...draft, storeMatch: 'ambiguous' } : draft;
+    return names.length > 1
+      ? { ...draft, storeMatch: 'ambiguous', ...candidatesFor() }
+      : { ...draft, ...candidatesFor() };
   }
 
   const matched = {
     ...draft,
+    ...candidatesFor(cafe),
     matchedCafeId: cafe.id,
     ...(!byName ? { storeName: cafe.name, storeMatch: 'address' as const } : {}),
   };

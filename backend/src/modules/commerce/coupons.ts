@@ -9,6 +9,10 @@ export function couponIdOf(value: unknown): string | null {
     throw new AppError(400, '쿠폰 번호를 확인해 주세요.');
   return value;
 }
+// 쿠폰은 일반 메뉴 주문에만 씁니다. 타임딜 할인가에는 겹쳐 쓰지 않습니다.
+export function assertCouponAllowed(source: { dealId?: string | null }, couponId: string | null) {
+  if (couponId && source.dealId) throw new AppError(422, '타임딜에는 쿠폰을 쓸 수 없어요.');
+}
 export function discountFor(row: RowDataPacket, userId: number, cafeId: string, subtotal: number, now = new Date()) {
   if (!row || Number(row.user_id) !== userId) throw new AppError(404, '쿠폰을 찾을 수 없어요.');
   if (row.status !== 'ACTIVE' || row.claimed_order || new Date(row.valid_until).getTime() <= now.getTime())

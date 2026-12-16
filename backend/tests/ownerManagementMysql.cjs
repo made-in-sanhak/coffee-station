@@ -25,11 +25,13 @@ test(
         "migrations/008_owner_management.sql", "migrations/011_commerce.sql",
         "migrations/007_caffeine_intakes.sql",
         "migrations/010_owner_option_caffeine.sql",
+        "migrations/010_user_purchases.sql",
         "migrations/013_caffeine_coach.sql",
         "migrations/014_receipt_coupons.sql",
         "migrations/015_service_completion.sql",
         "migrations/016_commerce_deal_closure.sql",
         "migrations/017_regular_orders.sql",
+        "migrations/018_review_deletion.sql",
       ]) {
         const sql = await fs.readFile(
           path.join(__dirname, "../sql", file),

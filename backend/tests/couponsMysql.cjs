@@ -104,9 +104,10 @@ test(
         assert.ok(saved.data.every((p) => p.verified && p.source === "ocr"));
       }
       let stats = await request("/users/me/statistics");
-      assert.deepEqual(stats.data.receiptReward, { total: 2, progress: 0, target: 1 });
+      // 인증 2장은 도장만 쌓이고 쿠폰은 아직 나오지 않습니다.
+      assert.deepEqual(stats.data.receiptReward, { total: 2, progress: 2, target: 3 });
       assert.equal(stats.data.stamps, 2);
-      assert.equal((await request("/coupons")).data.length, 2);
+      assert.equal((await request("/coupons")).data.length, 0);
 
       // 다른 사람이 받은 영수증 id로는 인증할 수 없습니다.
       const third = await scan(alice, receipt(3));
@@ -121,11 +122,11 @@ test(
       assert.equal(again.status, 409);
       assert.equal(again.code, "RECEIPT_REJECTED");
 
-      // 세 번째 영수증 역시 30일 기한의 1,000원 쿠폰을 한 장 발급합니다.
+      // 세 번째 영수증을 인증하면 30일 기한의 1,000원 쿠폰을 한 장 발급합니다.
       stats = await request("/users/me/statistics");
-      assert.deepEqual(stats.data.receiptReward, { total: 3, progress: 0, target: 1 });
+      assert.deepEqual(stats.data.receiptReward, { total: 3, progress: 0, target: 3 });
       let coupons = (await request("/coupons")).data;
-      assert.equal(coupons.length, 3);
+      assert.equal(coupons.length, 1);
       const [coupon] = coupons;
       assert.equal(coupon.type, "FIXED");
       assert.equal(coupon.value, 1000);
@@ -146,8 +147,9 @@ test(
       assert.equal(lost.status, 409);
       assert.equal(lost.code, "RECEIPT_REJECTED");
       assert.match(lost.message, /한 번만/);
-      assert.equal((await request("/coupons")).data.length, 3);
-      assert.equal((await request("/coupons", "GET", bob)).data.length, 1);
+      assert.equal((await request("/coupons")).data.length, 1);
+      // bob은 인증 1장이라 아직 쿠폰이 없습니다.
+      assert.equal((await request("/coupons", "GET", bob)).data.length, 0);
       // 거절된 요청은 롤백되어, 같은 내용을 인증 없이 새 요청 키로 저장할 수 있습니다.
       const plain = await save(alice, null, "alice-receipt-4-plain");
       assert.equal(plain.status, 200);

@@ -113,6 +113,11 @@ export interface ReceiptItem {
   standardMenuName?: string;
   matchedCaffeineMg?: number;
 }
+export interface ReceiptStoreCandidate {
+  cafeId: Id;
+  name: string;
+  address: string;
+}
 export interface ReceiptDraft {
   scanned?: true;
   sample?: true;
@@ -122,6 +127,10 @@ export interface ReceiptDraft {
   storeName: string;
   matchedCafeId?: Id;
   storeMatch?: 'address' | 'conflict' | 'ambiguous';
+  // 서버가 영수증 이름·주소·브랜드로 찾은 등록 매장. 사용자가 방문 매장을 확인할 때 먼저 보여 줘요.
+  storeCandidates?: ReceiptStoreCandidate[];
+  // 서버가 storeCandidates에 붙인 서명. 구매 저장 때 그대로 돌려보내야 후보 매장을 인증 매장으로 연결해요.
+  storeCandidatesProof?: string;
   purchasedAt: string;
   total: number | null;
   items: ReceiptItem[];
@@ -155,6 +164,8 @@ export interface Coupon {
   status: 'ACTIVE' | 'USED' | 'EXPIRED';
   code?: string;
   usedAt?: string;
+  // 결제 대기 중인 주문에 묶여 있으면 true예요.
+  reserved?: boolean;
 }
 export interface AppUser {
   id: Id;

@@ -1,3 +1,4 @@
+import { mockVerifiedProgress, useMockRewards } from '../../api/mocks/rewards';
 import { useResource } from '../../app/api';
 import {
   receiptCouponProgress,
@@ -15,6 +16,9 @@ export function useReceiptStatistics({
   preview?: boolean;
   staleTime?: number;
 }) {
+  const previewSaved = useMockRewards(
+    state => preview && state.purchased.length > 0,
+  );
   const live = enabled && !preview;
   const statistics = useResource<Statistics>(
     '/api/users/me/statistics',
@@ -26,7 +30,9 @@ export function useReceiptStatistics({
   const data = live && !statistics.error && !statistics.loading
     ? statistics.data
     : undefined;
-  const progress = preview ? 0 : receiptCouponProgress(data);
+  const progress = preview
+    ? previewSaved ? 0 : mockVerifiedProgress
+    : receiptCouponProgress(data);
   return {
     progress,
     reviewCount: data?.reviewCount,

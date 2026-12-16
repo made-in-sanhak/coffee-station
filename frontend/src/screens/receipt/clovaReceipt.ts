@@ -1,4 +1,4 @@
-import type { ReceiptDraft, ReceiptItem } from '../../app/domain';
+import type { ReceiptDraft, ReceiptItem, ReceiptStoreCandidate } from '../../app/domain';
 
 type Word = {
   text: string;
@@ -156,6 +156,19 @@ function readItems(rows: Word[][], lines: string[], header: number): ReceiptItem
   return items;
 }
 
+// 서버 응답의 매장 후보 중 형식이 맞는 것만 씁니다.
+function storeCandidatesOf(value: unknown): { storeCandidates?: ReceiptStoreCandidate[] } {
+  if (!Array.isArray(value)) return {};
+  const candidates = value.flatMap(item => {
+    const candidate = object(item);
+    return candidate && typeof candidate.cafeId === 'string' && /^[1-9]\d{0,17}$/.test(candidate.cafeId) &&
+      typeof candidate.name === 'string' && candidate.name.trim()
+      ? [{ cafeId: candidate.cafeId, name: candidate.name, address: typeof candidate.address === 'string' ? candidate.address : '' }]
+      : [];
+  });
+  return candidates.length ? { storeCandidates: candidates.slice(0, 5) } : {};
+}
+
 export function clovaReceiptDraft(value: unknown): ReceiptDraft {
   const draft = object(value);
   if (
@@ -174,6 +187,9 @@ export function clovaReceiptDraft(value: unknown): ReceiptDraft {
       ...(draft.storeMatch === 'address' || draft.storeMatch === 'conflict' || draft.storeMatch === 'ambiguous'
         ? { storeMatch: draft.storeMatch }
         : {}),
+      ...storeCandidatesOf(draft.storeCandidates),
+      ...(typeof draft.storeCandidatesProof === 'string' && /^[0-9,]{1,200}\.[A-Za-z0-9_-]{20,100}$/.test(draft.storeCandidatesProof)
+        ? { storeCandidatesProof: draft.storeCandidatesProof } : {}),
       purchasedAt: draft.purchasedAt,
       total: draft.total,
       items: draft.items as ReceiptItem[],

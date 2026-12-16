@@ -26,6 +26,7 @@ test(
         "migrations/007_owner_invites.sql",
         "migrations/008_owner_management.sql",
         "migrations/007_caffeine_intakes.sql",
+        "migrations/010_user_purchases.sql",
         "migrations/011_commerce.sql",
         "migrations/013_caffeine_coach.sql",
         "migrations/014_receipt_coupons.sql",

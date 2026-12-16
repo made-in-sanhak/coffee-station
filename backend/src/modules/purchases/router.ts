@@ -3,6 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import type { RowDataPacket, PoolConnection } from "mysql2/promise";
 import { pool } from "../../config/db";
 import { transaction } from "../../config/transaction";
+import { storeCandidateAllowed } from "../receipts/storeProof";
 import { AppError } from "../../common/AppError";
 import { ok } from "../../common/response";
 import { requireAuth } from "../../middlewares/requireAuth";
@@ -138,8 +139,16 @@ router.get("/", async (req, res) => {
   );
   res.json(ok(rows.map(output)));
 });
+function receiptCafeIdOf(value: unknown, hasReceipt: boolean): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (!hasReceipt) throw new AppError(400, "영수증 인증 기록에만 방문 매장을 확인할 수 있습니다.");
+  if (value === null) return null;
+  if (typeof value !== "string" || !/^[1-9]\d{0,17}$/.test(value))
+    throw new AppError(400, "방문 매장을 확인해 주세요.");
+  return value;
+}
 router.post("/batch", async (req, res) => {
-  const { items, idempotencyKey } = req.body ?? {};
+  const { items, idempotencyKey, receiptCafeId: rawReceiptCafeId, receiptCafeProof } = req.body ?? {};
   if (
     typeof idempotencyKey !== "string" ||
     !/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey)
@@ -153,8 +162,14 @@ router.post("/batch", async (req, res) => {
   if (receiptIds.size > 1)
     throw new AppError(400, "한 번에 영수증 한 장의 기록만 저장할 수 있습니다.");
   const receiptId = records[0].receiptId;
+  // 영수증 인증 때 사용자가 확인한 방문 매장입니다. 문자열은 스캔 때 서버가 서명한 후보 매장 ID,
+  // null은 '인증 매장 없음'(후보 밖 매장은 개인 기록에만 남김)이며, 생략하면(이전 앱) 스캔 때 서버가 찾은 매장을 그대로 씁니다.
+  const receiptCafeId = receiptCafeIdOf(rawReceiptCafeId, !!receiptId);
+  // 후보 밖 매장을 인증 매장으로 올리면 다른 매장의 리뷰 자격·점주 집계를 얻을 수 있어 서버에서 막습니다.
+  if (receiptCafeId && !storeCandidateAllowed(receiptId!, receiptCafeProof, receiptCafeId))
+    throw new AppError(400, "영수증에서 찾은 매장 후보 중에서만 방문 매장을 확인할 수 있습니다.");
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify(records))
+    .update(JSON.stringify(receiptCafeId === undefined ? records : { records, receiptCafeId }))
     .digest("hex");
   const saved = await transaction(async (conn) => {
     // 영수증 인증이 있으면 회원 잠금을 가장 먼저 잡습니다(rewards.ts lockRewardUser 설명 참고).
@@ -173,38 +188,60 @@ router.post("/batch", async (req, res) => {
       "SELECT id FROM user_purchases WHERE user_id=? AND request_key=? LIMIT 1",
       [userId, idempotencyKey]
     );
-    // 같은 요청 키로 다시 보내면(응답 유실 후 재시도) 인증·발급 없이 저장된 기록만 돌려줍니다.
-    if (!existing.length && receiptId)
-      await confirmReceipt(conn, userId, receiptId, idempotencyKey);
-    const [matchedCafes] = receiptId ? await conn.query<RowDataPacket[]>(
-      `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
-       JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]) : [[]];
-    if (!existing.length)
-      for (const r of records) {
-        if (!receiptId && r.cafeId) {
-          const [cafes] = await conn.query<RowDataPacket[]>(
-            "SELECT cafe_id FROM cafes WHERE cafe_id=?",
-            [r.cafeId]
-          );
-          if (!cafes.length)
-            throw new AppError(400, "존재하지 않는 매장입니다.");
-        }
-        await conn.query(
-          "INSERT INTO user_purchases(id,user_id,request_key,cafe_id,cafe_name,menu_name,quantity,unit_price,caffeine_mg,purchased_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-          [
-            randomUUID(),
-            userId,
-            idempotencyKey,
-            receiptId ? matchedCafes[0]?.cafeId ?? null : r.cafeId,
-            receiptId ? matchedCafes[0]?.cafeName ?? r.cafeName : r.cafeName,
-            r.menuName,
-            r.quantity,
-            r.unitPrice,
-            r.caffeineMg,
-            new Date(r.purchasedAt),
-          ]
-        );
+    // 응답 유실 후 재시도는 매장 연결과 보상을 다시 처리하지 않습니다.
+    if (existing.length) return batchRows(conn, userId, idempotencyKey);
+    let receiptStoreId: string | null = null;
+    let receiptStoreName: string | undefined;
+    if (receiptId) {
+      if (receiptCafeId) {
+        const [cafes] = await conn.query<RowDataPacket[]>(
+          "SELECT name FROM cafes WHERE cafe_id=?", [receiptCafeId]);
+        if (!cafes.length) throw new AppError(400, "존재하지 않는 매장입니다.");
+        receiptStoreName = cafes[0].name;
       }
+      await confirmReceipt(conn, userId, receiptId, idempotencyKey);
+      const [matchedCafes] = await conn.query<RowDataPacket[]>(
+        `SELECT CAST(rc.cafe_id AS CHAR) cafeId,c.name cafeName FROM receipt_cafes rc
+         JOIN cafes c ON c.cafe_id=rc.cafe_id WHERE rc.receipt_id=?`, [receiptId]);
+      const matched = matchedCafes[0];
+      // 리뷰·점주 집계에는 스캔 때 서버가 찾은 매장, 또는 서버가 서명한 후보 중 사용자가 고른 매장만 씁니다(위에서 서명 확인).
+      // 매장을 거부하면(null) 인증 연결을 해제하고 개인 기록에만 이름을 남깁니다.
+      if (receiptCafeId && receiptCafeId !== matched?.cafeId) {
+        await conn.query("DELETE FROM receipt_cafes WHERE receipt_id=?", [receiptId]);
+        await conn.query("INSERT INTO receipt_cafes(receipt_id,cafe_id) VALUES(?,?)", [receiptId, receiptCafeId]);
+        receiptStoreId = receiptCafeId;
+      } else if (matched && receiptCafeId === null) {
+        await conn.query("DELETE FROM receipt_cafes WHERE receipt_id=?", [receiptId]);
+      } else if (matched) {
+        receiptStoreId = matched.cafeId;
+        receiptStoreName = matched.cafeName;
+      }
+    }
+    for (const r of records) {
+      if (!receiptId && r.cafeId) {
+        const [cafes] = await conn.query<RowDataPacket[]>(
+          "SELECT cafe_id FROM cafes WHERE cafe_id=?",
+          [r.cafeId]
+        );
+        if (!cafes.length)
+          throw new AppError(400, "존재하지 않는 매장입니다.");
+      }
+      await conn.query(
+        "INSERT INTO user_purchases(id,user_id,request_key,cafe_id,cafe_name,menu_name,quantity,unit_price,caffeine_mg,purchased_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        [
+          randomUUID(),
+          userId,
+          idempotencyKey,
+          receiptId ? receiptStoreId : r.cafeId,
+          receiptStoreName ?? r.cafeName,
+          r.menuName,
+          r.quantity,
+          r.unitPrice,
+          r.caffeineMg,
+          new Date(r.purchasedAt),
+        ]
+      );
+    }
     return batchRows(conn, userId, idempotencyKey);
   });
   res.json(ok(saved));

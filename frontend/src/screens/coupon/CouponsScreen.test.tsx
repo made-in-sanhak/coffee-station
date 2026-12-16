@@ -34,8 +34,8 @@ test('receipt progress card and its soft button both open receipt registration',
     tree = Renderer.create(<CouponsScreen {...props} />);
   });
   const screen = JSON.stringify(tree.toJSON());
-  expect(screen).toContain('영수증 인증하고\\n쿠폰 받기');
-  expect(screen).toContain('영수증 한 장을 인증할 때마다\\n1,000원 할인 쿠폰을 드려요');
+  expect(screen).toContain('영수증 한 장만 더 인증하면\\n쿠폰이 나와요');
+  expect(screen).toContain('3장 인증할 때마다 1,000원 할인 쿠폰을 드려요');
   const pressable = (testID: string) =>
     tree.root.findAll(
       node => node.props.testID === testID && typeof node.props.onPress === 'function',
@@ -67,7 +67,7 @@ test('통계 재조회 실패 시 캐시된 인증 횟수를 표시하지 않고
     tree = Renderer.create(<CouponsScreen {...props} />);
   });
   const screen = JSON.stringify(tree.toJSON());
-  expect(screen).not.toContain('영수증 인증하고');
+  expect(screen).not.toContain('한 장만 더');
   expect(screen).toContain('영수증 인증 내역');
   await act(() =>
     tree.root.findAll(node => node.props.testID === 'coupon-go-receipt')[0].props.onPress(),
@@ -96,7 +96,7 @@ test('목록 조회 실패 시 0장과 빈 목록을 표시하지 않고 한 번
   try {
     const screen = JSON.stringify(tree.toJSON());
     expect(screen).toContain('쿠폰 목록 조회 실패');
-    expect(screen).toContain('영수증 인증하고');
+    expect(screen).toContain('한 장만 더');
     expect(screen).not.toMatch(/사용 가능 0|사용 가능한 쿠폰이 없어요|다시 시도/);
     const retry = tree.root.findAll(node => node.props.label === '쿠폰 다시 불러오기');
     expect(retry).toHaveLength(1);

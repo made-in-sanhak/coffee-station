@@ -25,6 +25,18 @@ jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: require('reac
 const cafe = { id: 'cafe-1', name: '선택한 카페', address: '서울 마포구', latitude: 37.55, longitude: 126.92 };
 const photo = { uri: 'file:///selected.jpg', type: 'image/jpeg', name: 'selected.jpg', base64: '/9j/2Q==' };
 const review = { id: 'review-1', cafeId: cafe.id, cafeName: cafe.name, authorNickname: '작성자', rating: 5, text: '경험한 커피 맛', category: '리뷰', createdAt: '2026-11-04T00:00:00Z', likes: 0, liked: false, commentCount: 0, verified: false, imageUrls: ['/api/review-images/11111111-1111-4111-8111-111111111111'] };
+// 영수증으로 인증한 매장 목록(GET /api/reviews/eligible-cafes). 영수증은 최근 결제순입니다.
+const eligibleCafe = {
+  cafeId: cafe.id, cafeName: cafe.name, address: cafe.address, reviewedToday: false,
+  receipts: [
+    { receiptId: 'receipt-2', purchasedAt: '2026-12-16T03:00:00Z', total: 3500 },
+    { receiptId: 'receipt-1', purchasedAt: '2026-12-15T00:00:00Z', total: 3000 },
+  ],
+};
+const otherCafe = {
+  cafeId: 'cafe-2', cafeName: '빽다방 행신역점', address: '경기도 고양시 덕양구 충경로 52', reviewedToday: false,
+  receipts: [{ receiptId: 'receipt-9', purchasedAt: '2026-12-14T03:00:00Z', total: 2000 }],
+};
 const clients: QueryClient[] = [];
 const initialMockMode = env.useMockApi;
 beforeEach(() => {
@@ -39,17 +51,15 @@ function button(tree: Renderer.ReactTestRenderer, label: string) {
 }
 async function mount(Screen: React.ComponentType<any>, params = {}) {
   const client = new QueryClient(); clients.push(client);
-  const navigation = { navigate: jest.fn(), replace: jest.fn(), isFocused: () => true, goBack: jest.fn() };
+  const navigation = { navigate: jest.fn(), replace: jest.fn(), isFocused: () => true, goBack: jest.fn(), addListener: jest.fn(() => jest.fn()) };
   let tree!: Renderer.ReactTestRenderer;
   await act(async () => { tree = Renderer.create(<QueryClientProvider client={client}><Screen route={{ params }} navigation={navigation} /></QueryClientProvider>); });
   return { tree, navigation };
 }
 
 test('review creation chooses native photos, removes previews and uploads actual bytes with the review', async () => {
-  mockResources['/api/cafes/cafe-1'] = cafe;
-  const eligibility = { canReview: true, reviewedToday: false, receipts: [{ receiptId: 'receipt-1', purchasedAt: '2026-12-15T00:00:00Z', total: 3000 }] };
-  mockResources['/api/reviews/eligibility'] = eligibility;
-  jest.mocked(api.get).mockResolvedValue(eligibility);
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe];
+  jest.mocked(api.get).mockResolvedValue([eligibleCafe]);
   jest.mocked(native.pickImage).mockResolvedValue(photo);
   jest.mocked(api.post).mockResolvedValue(review);
   const { tree, navigation } = await mount(ReviewWriteScreen, { cafeId: cafe.id, receiptId: 'receipt-1' });
@@ -69,12 +79,13 @@ test('review creation chooses native photos, removes previews and uploads actual
     expect(input.props.value).toBe('직접 마신 커피 후기');
   }
   await act(async () => button(tree, '리뷰 등록').props.onPress());
-  expect(api.post).toHaveBeenCalledWith('/api/reviews', expect.objectContaining({ cafeId: cafe.id, rating: 3, text: '직접 마신 커피 후기', images: [{ type: photo.type, base64: photo.base64 }] }));
+  expect(api.post).toHaveBeenCalledWith('/api/reviews', expect.objectContaining({ cafeId: cafe.id, receiptId: 'receipt-1', rating: 3, text: '직접 마신 커피 후기', images: [{ type: photo.type, base64: photo.base64 }] }));
   expect(navigation.replace).toHaveBeenCalledWith('ReviewDetail', { reviewId: review.id });
   await act(() => tree.unmount());
 });
 
 test('cancelled picking keeps the draft and invalid photo types expose a meaningful error', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe];
   jest.mocked(native.pickImage).mockRejectedValueOnce({ code: 'E_CANCELLED' }).mockResolvedValueOnce({ ...photo, type: 'image/svg+xml' });
   const { tree } = await mount(ReviewWriteScreen);
   await act(async () => button(tree, '사진 선택').props.onPress());
@@ -122,26 +133,115 @@ test('리뷰 수정은 기존 글을 불러오고 본문과 별점·분류만 �
   }
 });
 
-test('리뷰마다 해당 매장의 인증 영수증이 필요하고 인증 화면에서 돌아올 수 있다', async () => {
-  mockResources['/api/cafes/cafe-1'] = cafe;
-  mockResources['/api/reviews/eligibility'] = { canReview: false, reviewedToday: false, receipts: [] };
-  const { tree, navigation } = await mount(ReviewWriteScreen, { cafeId: cafe.id });
-  expect(button(tree, '리뷰 등록').props.disabled).toBe(true);
-  await act(() => button(tree, '영수증 인증하기').props.onPress());
-  expect(navigation.navigate).toHaveBeenCalledWith('Receipt', { reviewCafeId: cafe.id });
+test('리뷰 쓰기는 인증한 매장만 보여 주고 전체 매장을 검색하지 않으며, 고른 매장의 최근 영수증으로 등록한다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe, otherCafe];
+  jest.mocked(api.get).mockResolvedValue([eligibleCafe, otherCafe]);
+  jest.mocked(api.post).mockResolvedValue(review);
+  const { tree, navigation } = await mount(ReviewWriteScreen);
+  try {
+    const paths = jest.mocked(useResource).mock.calls.map(call => call[0]);
+    expect(paths).toContain('/api/reviews/eligible-cafes');
+    expect(paths.some(path => path.startsWith('/api/cafes'))).toBe(false);
+    expect(tree.root.findAll(node => node.props.label === '카페 찾기')).toHaveLength(0);
+    expect(tree.root.findAll(node => node.props.accessibilityLabel === '영수증 인증하기')).toHaveLength(0);
+    const json = () => JSON.stringify(tree.toJSON());
+    expect(json()).toContain('영수증으로 인증한 매장을 선택해 주세요');
+    // 인증 매장이 둘이면 자동으로 고르지 않습니다.
+    expect(button(tree, '리뷰 등록').props.disabled).toBe(true);
+    await act(() => button(tree, `${otherCafe.cafeName} 선택`).props.onPress());
+    expect(json()).toContain('12월 14일 방문 · 영수증 인증');
+    await act(() => button(tree, `${cafe.name} 선택`).props.onPress());
+    expect(json()).toContain('12월 16일 방문 · 영수증 인증');
+    expect(button(tree, '리뷰 등록').props.disabled).toBe(false);
+    await act(() => tree.root.findAll(n => n.props.label === '커피 이야기' && n.props.onChangeText)[0].props.onChangeText('직접 마신 후기'));
+    await act(async () => button(tree, '리뷰 등록').props.onPress());
+    expect(api.get).toHaveBeenCalledWith('/api/reviews/eligible-cafes');
+    expect(api.post).toHaveBeenCalledWith('/api/reviews', expect.objectContaining({ cafeId: cafe.id, receiptId: 'receipt-2' }));
+    expect(navigation.replace).toHaveBeenCalledWith('ReviewDetail', { reviewId: review.id });
+  } finally {
+    await act(() => tree.unmount());
+  }
+});
+
+test('인증 매장이 하나뿐이면 자동으로 선택하고, 화면에 다시 들어오면 목록을 새로 불러온다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe];
+  const { tree, navigation } = await mount(ReviewWriteScreen);
+  expect(JSON.stringify(tree.toJSON())).toContain('12월 16일 방문 · 영수증 인증');
+  expect(button(tree, '리뷰 등록').props.disabled).toBe(false);
+  expect(navigation.addListener).toHaveBeenCalledWith('focus', expect.any(Function));
+  await act(() => tree.unmount());
+});
+
+test('인증 매장이 없으면 작성란 대신 내 정보에서 영수증을 인증하도록 안내한다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [];
+  const { tree, navigation } = await mount(ReviewWriteScreen, { cafeId: 'cafe-9' });
+  const json = JSON.stringify(tree.toJSON());
+  expect(json).toContain('내 정보에서 영수증을 인증하면 다녀온 매장의 리뷰를 쓸 수 있어요.');
+  expect(json).toContain('이 매장은 영수증 인증 후 리뷰를 쓸 수 있어요.');
+  expect(tree.root.findAll(node => node.props.label === '커피 이야기')).toHaveLength(0);
+  expect(button(tree, '리뷰 등록')).toBeUndefined();
+  await act(() => button(tree, '내 정보로 가기').props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('Calendar');
   expect(api.post).not.toHaveBeenCalled();
   await act(() => tree.unmount());
 });
 
-test('당일 작성 제한과 다른 기기에서 이미 사용한 영수증을 제출 전에 다시 확인한다', async () => {
-  mockResources['/api/cafes/cafe-1'] = cafe;
-  mockResources['/api/reviews/eligibility'] = { canReview: true, reviewedToday: false, receipts: [{ receiptId: 'receipt-1', purchasedAt: '2026-12-15T00:00:00Z', total: 3000 }] };
-  jest.mocked(api.get).mockResolvedValue({ canReview: false, reviewedToday: true, receipts: [], message: '리뷰는 하루에 한 매장당 한 번만 작성할 수 있어요.' });
-  const { tree } = await mount(ReviewWriteScreen, { cafeId: cafe.id, receiptId: 'receipt-1' });
+test('넘겨받은 매장이 인증 목록에 없으면 선택한 것처럼 보이지 않고 안내한다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe];
+  const { tree } = await mount(ReviewWriteScreen, { cafeId: 'cafe-9' });
+  const json = JSON.stringify(tree.toJSON());
+  expect(json).toContain('이 매장은 영수증 인증 후 리뷰를 쓸 수 있어요.');
+  expect(json).not.toContain('방문 · 영수증 인증');
+  expect(button(tree, '리뷰 등록').props.disabled).toBe(true);
+  await act(() => tree.unmount());
+});
+
+test('넘겨받은 영수증이 이미 쓰였으면 같은 매장의 다른 미사용 영수증으로 등록한다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe, otherCafe];
+  jest.mocked(api.get).mockResolvedValue([eligibleCafe, otherCafe]);
+  jest.mocked(api.post).mockResolvedValue(review);
+  const { tree } = await mount(ReviewWriteScreen, { cafeId: cafe.id, receiptId: 'used-receipt' });
+  expect(JSON.stringify(tree.toJSON())).toContain('12월 16일 방문 · 영수증 인증');
   await act(() => tree.root.findAll(n => n.props.label === '커피 이야기' && n.props.onChangeText)[0].props.onChangeText('직접 마신 후기'));
   await act(async () => button(tree, '리뷰 등록').props.onPress());
-  expect(api.post).not.toHaveBeenCalled();
+  expect(api.post).toHaveBeenCalledWith('/api/reviews', expect.objectContaining({ cafeId: cafe.id, receiptId: 'receipt-2' }));
+  await act(() => tree.unmount());
+});
+
+test('오늘 이미 리뷰를 쓴 매장은 목록에 보이지만 고를 수 없다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [{ ...eligibleCafe, reviewedToday: true }, otherCafe];
+  const { tree } = await mount(ReviewWriteScreen, { cafeId: cafe.id });
+  expect(JSON.stringify(tree.toJSON())).toContain('오늘 이미 리뷰를 썼어요');
+  const option = button(tree, `${cafe.name} 선택`);
+  expect(option.props.disabled).toBe(true);
+  expect(option.props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+  expect(button(tree, '리뷰 등록').props.disabled).toBe(true);
+  await act(() => tree.unmount());
+});
+
+test('로그인하지 않았으면 인증 매장을 조회하지 않고 로그인 안내를 보여 준다', async () => {
+  env.useMockApi = false;
+  useSessionStore.setState({ accessToken: null, user: null });
+  const { tree } = await mount(ReviewWriteScreen, { cafeId: cafe.id });
+  const call = jest.mocked(useResource).mock.calls.find(item => item[0] === '/api/reviews/eligible-cafes');
+  expect(call?.[2]).toBe(false);
+  expect(JSON.stringify(tree.toJSON())).toContain('로그인하면 영수증으로 인증한 매장의 리뷰를 쓸 수 있어요.');
+  expect(button(tree, '로그인하고 리뷰 쓰기')).toBeDefined();
+  expect(tree.root.findAll(node => node.props.label === '커피 이야기')).toHaveLength(0);
+  await act(() => tree.unmount());
+});
+
+test('당일 작성 제한과 다른 기기에서 이미 사용한 영수증을 제출 전에 다시 확인한다', async () => {
+  mockResources['/api/reviews/eligible-cafes'] = [eligibleCafe];
+  jest.mocked(api.get).mockResolvedValueOnce([{ ...eligibleCafe, reviewedToday: true }])
+    .mockResolvedValueOnce([{ ...eligibleCafe, receipts: eligibleCafe.receipts.slice(1) }]);
+  const { tree } = await mount(ReviewWriteScreen, { cafeId: cafe.id, receiptId: 'receipt-2' });
+  await act(() => tree.root.findAll(n => n.props.label === '커피 이야기' && n.props.onChangeText)[0].props.onChangeText('직접 마신 후기'));
+  await act(async () => button(tree, '리뷰 등록').props.onPress());
   expect(JSON.stringify(tree.toJSON())).toContain('하루에 한 매장당 한 번');
+  await act(async () => button(tree, '리뷰 등록').props.onPress());
+  expect(JSON.stringify(tree.toJSON())).toContain('이미 리뷰에 사용한 영수증이에요');
+  expect(api.post).not.toHaveBeenCalled();
   await act(() => tree.unmount());
 });
 

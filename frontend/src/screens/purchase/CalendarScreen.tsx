@@ -697,13 +697,15 @@ export default function CalendarScreen({
                         {formatMoney(record.total)}
                       </Text>
                     )}
-                    {record.cafeId && (
+                    {/* 리뷰는 영수증으로 인증한 매장만 쓸 수 있어 인증 기록에만 표시합니다. */}
+                    {record.verified && record.cafeId && record.receiptId && (
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`${record.cafeName} 리뷰 쓰기`}
                         onPress={() =>
                           navigation.navigate('ReviewWrite', {
                             cafeId: record.cafeId,
+                            receiptId: record.receiptId,
                           })
                         }
                         style={st.reviewButton}

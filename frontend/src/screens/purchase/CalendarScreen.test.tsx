@@ -135,6 +135,7 @@ test('리뷰 쓰기는 영수증으로 인증한 기록에만 보이고 매장�
   };
   const records: Purchase[] = [
     { ...base, id: 'verified', cafeId: '9003', cafeName: '인증한 매장', source: 'ocr', verified: true, receiptId: 'receipt-1' },
+    { ...base, id: 'pending', cafeName: '미연결 매장', source: 'ocr', verified: true, receiptId: 'receipt-2' },
     { ...base, id: 'manual', cafeId: '9007', cafeName: '직접 기록한 매장', source: 'manual', verified: false },
     { ...base, id: 'no-receipt', cafeId: '9006', cafeName: '영수증 없는 매장', source: 'ocr', verified: true },
   ];
@@ -162,6 +163,9 @@ test('리뷰 쓰기는 영수증으로 인증한 기록에만 보이고 매장�
     expect([...new Set(reviewButtons.map(node => node.props.accessibilityLabel))]).toEqual(['인증한 매장 리뷰 쓰기']);
     await act(() => reviewButtons[0].props.onPress());
     expect(navigate).toHaveBeenCalledWith('ReviewWrite', { cafeId: '9003', receiptId: 'receipt-1' });
+    const pending = tree.root.findAll(node => node.props.accessibilityLabel === '미연결 매장 방문 매장 확인' && node.props.onPress)[0];
+    await act(() => pending.props.onPress());
+    expect(navigate).toHaveBeenCalledWith('ReviewWrite', { receiptId: 'receipt-2' });
   } finally {
     await act(() => tree.unmount());
   }

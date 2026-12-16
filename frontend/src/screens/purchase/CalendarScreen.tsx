@@ -697,11 +697,10 @@ export default function CalendarScreen({
                         {formatMoney(record.total)}
                       </Text>
                     )}
-                    {/* 리뷰는 영수증으로 인증한 매장만 쓸 수 있어 인증 기록에만 표시합니다. */}
-                    {record.verified && record.cafeId && record.receiptId && (
+                    {record.verified && record.receiptId && (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`${record.cafeName} 리뷰 쓰기`}
+                        accessibilityLabel={`${record.cafeName} ${record.cafeId ? '리뷰 쓰기' : '방문 매장 확인'}`}
                         onPress={() =>
                           navigation.navigate('ReviewWrite', {
                             cafeId: record.cafeId,
@@ -711,7 +710,7 @@ export default function CalendarScreen({
                         style={st.reviewButton}
                       >
                         <Pencil size={16} color={tokens.amberInk} />
-                        <Text style={st.reviewText}>리뷰 쓰기</Text>
+                        <Text style={st.reviewText}>{record.cafeId ? '리뷰 쓰기' : '매장 확인'}</Text>
                       </Pressable>
                     )}
                   </View>

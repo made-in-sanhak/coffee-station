@@ -472,6 +472,46 @@ test('공용 DB 계약: 마이그레이션 재실행, 영수증·리뷰·추천,
     assert.equal(order.status,409);
    }
   });
+  await t.test('도장만 받은 기존 영수증은 실제 방문 지점 확인 후 한 번만 리뷰에 쓸 수 있다',async()=>{
+   const visitor=await login('visit-recovery');
+   const request=(path,body)=>call(path,body?'POST':'GET',body,visitor);
+   await pool.query("INSERT INTO cafes(cafe_id,name,address,latitude,longitude) VALUES(301,'메가MGC커피 행신역점','충장로 22',37,127),(302,'메가MGC커피 행신햇빛마을점','행신로 10',37,127)");
+   const paid=new Date(Date.now()-30000).toISOString();
+   const raw={storeName:'메가커피 행신역점',purchasedAt:paid,total:6000,items:[],scanned:true,verified:false};
+   const {id:receiptId}=await registerReceiptScan(visitor.id,raw,randomUUID());
+   const line={source:'ocr',receiptId,cafeName:'다른 매장',menuName:'라떼',purchasedAt:paid,quantity:1,unitPrice:3000};
+   const saved=await request('/purchases/batch',{receiptCafeId:null,idempotencyKey:randomUUID(),items:[line,line]});
+   assert.equal(saved.data[0].verified,true);
+   assert.equal(saved.data[0].cafeId,undefined);
+   assert.equal((await request('/users/me/statistics')).data.stamps,1);
+   const eligible='/reviews/eligible-cafes';
+   assert.deepEqual((await request(eligible)).data,[]);
+   const {cafes,unlinked}= (await request(eligible+'?includeUnlinked=true')).data;
+   assert.deepEqual(cafes,[]);
+   assert.deepEqual(unlinked[0].candidates.map(c=>c.cafeId),['301']);
+   const confirm='/reviews/confirm-visit';
+   const proof={receiptId,cafeId:'301',receiptCafeProof:unlinked[0].receiptCafeProof};
+   assert.equal((await call(confirm,'POST',proof,other)).status,404);
+   assert.equal((await request(confirm,{...proof,cafeId:'302'})).status,400);
+   assert.equal((await request(confirm,{...proof,receiptCafeProof:undefined})).status,400);
+   assert.deepEqual((await request(eligible)).data,[]);
+   const results=await Promise.all([request(confirm,proof),request(confirm,proof)]);
+   assert.deepEqual(results.map(r=>r.status),[200,200]);
+   const ready=(await request(eligible+'?includeUnlinked=true')).data;
+   assert.deepEqual(ready.unlinked,[]);
+   assert.equal(ready.cafes[0].receipts[0].receiptId,receiptId);
+   const month=new Date(Date.parse(paid)+9*3600000).toISOString().slice(0,7);
+   const purchases=(await request('/purchases?month='+month)).data;
+   assert.deepEqual(purchases.map(p=>p.cafeId),['301','301']);
+   assert.equal((await request('/users/me/statistics')).data.stamps,1);
+   assert.equal((await request('/coupons')).data.length,0);
+   const review={receiptId,cafeId:'301',rating:5,text:'방문했어요'};
+   assert.equal((await request('/reviews',review)).status,201);
+   assert.equal((await request('/reviews',review)).status,409);
+   assert.deepEqual((await request(eligible+'?includeUnlinked=true')).data,{cafes:[],unlinked:[]});
+   assert.equal((await matchReceiptMenus(raw)).matchedCafeId,'301');
+   assert.equal((await matchReceiptMenus({...raw,storeName:'메가커피'})).matchedCafeId,undefined);
+  });
  } finally {
   Object.assign(gateway,originalGateway);
   if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}

@@ -28,6 +28,7 @@ import { env } from '../../utils/env';
 import { MAX_REVIEW_IMAGES, reviewPhotoInput } from './reviewImages';
 import { requestCommunityLogin } from './communityLogin';
 import ReviewPhotos from './ReviewPhotos';
+import VisitConfirmation, { type UnlinkedVisit } from './VisitConfirmation';
 import { koreanDateKey } from '../purchase/purchaseMath';
 
 // GET /api/reviews/eligible-cafes: 본인이 영수증으로 인증했고 아직 리뷰에 쓰지 않은 영수증이 있는 매장.
@@ -59,6 +60,7 @@ export default function ReviewWriteScreen({
   const preview = env.useMockApi && !token;
   const requestedCafeId = route.params?.cafeId ?? null;
   const [chosenCafeId, setChosenCafeId] = useState<string | null>(null);
+  const [confirmedVisit, setConfirmedVisit] = useState<{ cafeId: string; receiptId: string }>();
   const [rating, setRating] = useState(edit?.rating ?? 5);
   const [text, setText] = useState(edit?.text ?? '');
   const [category, setCategory] = useState(edit?.category || '리뷰');
@@ -67,23 +69,42 @@ export default function ReviewWriteScreen({
   const [images, setImages] = useState<PickedImage[]>([]);
   const [picking, setPicking] = useState(false);
   // 로그인하지 않았으면 매장을 조회하지 않습니다. 리뷰 수정은 영수증이 필요 없습니다.
-  const eligible = useResource<EligibleCafe[]>('/api/reviews/eligible-cafes', undefined, !edit && !!token);
+  // 기존 서버는 배열만 반환한다. 새 서버에서만 매장 확인이 필요한 영수증을 별도로 표시한다.
+  const eligible = useResource<EligibleCafe[] | { cafes: EligibleCafe[]; unlinked: UnlinkedVisit[] }>(
+    '/api/reviews/eligible-cafes', { includeUnlinked: true }, !edit && !!token,
+  );
   const reloadEligible = eligible.reload;
   useEffect(() => {
     if (!edit && token) return navigation.addListener?.('focus', reloadEligible);
   }, [edit, token, navigation, reloadEligible]);
-  const cafes = (!edit && token && !eligible.error ? eligible.data : undefined) ?? [];
+  const data = !edit && token && !eligible.error ? eligible.data : undefined;
+  const cafes = Array.isArray(data) ? data : data?.cafes ?? [];
+  const unlinked = Array.isArray(data) ? [] : data?.unlinked ?? [];
+  const pendingId = unlinked.find(v => v.receiptId === route.params?.receiptId)?.receiptId;
   const requestedCafe = requestedCafeId ? cafes.find(cafe => cafe.cafeId === requestedCafeId) : undefined;
   // 직접 고른 매장 > 넘겨받은 매장 > 인증 매장이 하나뿐이면 그 매장 순으로 선택합니다.
-  const candidateId = chosenCafeId ?? requestedCafeId ?? (cafes.length === 1 ? cafes[0].cafeId : null);
+  const candidateId = chosenCafeId ?? requestedCafeId ?? (!pendingId && cafes.length === 1 ? cafes[0].cafeId : null);
   const selected = cafes.find(cafe => cafe.cafeId === candidateId && !cafe.reviewedToday) ?? null;
   // 넘겨받은 영수증이 이미 쓰였거나 목록에 없으면 같은 매장의 가장 최근 미사용 영수증을 씁니다.
-  const preferredReceiptId = selected && selected.cafeId === requestedCafeId ? route.params?.receiptId : undefined;
+  const preferredReceiptId = selected && selected.cafeId === confirmedVisit?.cafeId
+    ? confirmedVisit.receiptId
+    : selected && selected.cafeId === requestedCafeId ? route.params?.receiptId : undefined;
   const receipt = selected
     ? selected.receipts.find(item => item.receiptId === preferredReceiptId) ?? selected.receipts[0]
     : undefined;
   const listReady = !edit && !!token && !eligible.loading && !eligible.error && !!eligible.data;
   const noCafes = listReady && cafes.length === 0;
+  const visits = unlinked.length > 0 && <VisitConfirmation
+    visits={unlinked} preferredId={pendingId} collapsed={!noCafes && !pendingId} disabled={saving}
+    onConfirmed={(cafeId, receiptId) => {
+      setConfirmedVisit({ cafeId, receiptId });
+      setChosenCafeId(cafeId);
+      setError(null);
+      reloadEligible();
+      void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'coffee-api' &&
+        ['/api/purchases', '/api/owner/dashboard', '/api/reviews/eligibility'].includes(String(queryKey[3])) });
+    }}
+  />;
   const pickPhoto = async (camera: boolean) => {
     if (picking || saving || images.length >= MAX_REVIEW_IMAGES) return;
     setPicking(true);
@@ -146,8 +167,9 @@ export default function ReviewWriteScreen({
   if (noCafes) {
     return (
       <Screen title="커피 리뷰 쓰기" navigation={navigation}>
-        {requestedCafeId && <Notice>이 매장은 영수증 인증 후 리뷰를 쓸 수 있어요.</Notice>}
-        <Empty message="내 정보에서 영수증을 인증하면 다녀온 매장의 리뷰를 쓸 수 있어요." />
+        {visits || <Empty message={route.params?.receiptId && !requestedCafeId && Array.isArray(data)
+          ? '도장은 적립됐지만 이 서버에서는 아직 방문 매장을 다시 확인할 수 없어요.'
+          : '리뷰에 쓸 수 있는 영수증이 없어요. 방문 매장이 확인된 영수증 한 장으로 리뷰 한 건을 쓸 수 있어요.'} />}
         <Button label="내 정보로 가기" onPress={() => navigation.navigate('Calendar')} />
       </Screen>
     );
@@ -160,8 +182,8 @@ export default function ReviewWriteScreen({
       <Text style={s.muted}>영수증 한 장으로 리뷰 하나를 쓸 수 있고, 같은 매장은 하루에 한 번만 쓸 수 있어요.</Text>
       {eligible.loading && <Notice>인증한 매장을 불러오고 있어요.</Notice>}
       {eligible.error && <Empty message={eligible.error} onRetry={reloadEligible} />}
-      {listReady && requestedCafeId && !chosenCafeId && !requestedCafe && (
-        <Notice>이 매장은 영수증 인증 후 리뷰를 쓸 수 있어요.</Notice>
+      {listReady && requestedCafeId && !chosenCafeId && !requestedCafe && !pendingId && (
+        <Notice>이 매장에 사용할 수 있는 영수증이 없어요.</Notice>
       )}
       {cafes.map(cafe => {
         const active = selected?.cafeId === cafe.cafeId;
@@ -186,6 +208,7 @@ export default function ReviewWriteScreen({
           </Pressable>
         );
       })}
+      {visits}
       </>}
       <View style={s.wrap}>
         {['리뷰', '신메뉴', '질문'].map(label => (

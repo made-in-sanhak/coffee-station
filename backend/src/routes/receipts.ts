@@ -9,7 +9,8 @@ import { env } from '../config/env';
 import { parseReceipt } from '../modules/receipts/model';
 import { matchReceiptMenusWithinDeadline } from '../modules/receipts/menuMatching';
 import { authenticatedUser, requireAuth } from '../middlewares/requireAuth';
-import { registerReceiptScan, type ScanVerification } from '../modules/coupons/rewards';
+import { receiptIdOf, registerReceiptScan, type ScanVerification } from '../modules/coupons/rewards';
+import { checkVisitPhoto } from '../modules/receipts/visit';
 import { storeCandidatesProof } from '../modules/receipts/storeProof';
 import { assertProductionDemo } from '../config/productionDemo';
 import { reserveOcrAttempts, reserveOcrUser } from '../modules/receipts/ocrBudget';
@@ -128,18 +129,31 @@ router.post('/scan', (req, res, next) => {
       return;
     }
     if (error) { next(error); return; }
-    void scanReceipt(req.body, {
-      url, secret,
-      budget: { month, limit, directory: env.nodeEnv === 'production' ? '' : ocrUsageDirectory(), userId: String(res.locals.auth?.userId ?? '') },
-    }).then(async draft => {
+    const scan = async () => {
+      const reviewId = req.body?.reviewReceiptId === undefined ? undefined : receiptIdOf(req.body.reviewReceiptId);
+      if (reviewId) {
+        const user = res.locals.user ?? await authenticatedUser(req);
+        await checkVisitPhoto(user.id, reviewId, createHash('sha256').update(String(req.body.base64)).digest('hex'));
+      }
+      const draft = await scanReceipt(req.body, {
+        url, secret,
+        budget: { month, limit, directory: env.nodeEnv === 'production' ? '' : ocrUsageDirectory(), userId: String(res.locals.auth?.userId ?? '') },
+      });
       // 인증 판단은 사용자가 고치기 전의 OCR 값으로 합니다. 실패해도 이미 읽은 결과는 돌려줍니다.
       const matched = await matchReceiptMenusWithinDeadline(draft);
+      if (reviewId) {
+        const candidates = matched.storeCandidates?.filter(c => matched.storeProofCafeIds?.includes(c.cafeId)) ?? [];
+        const { storeCandidatesProof: receiptCafeProof } = storeCandidatesProof(matched, { id: reviewId });
+        res.set('Cache-Control', 'no-store').json(ok({ candidates, receiptCafeProof }));
+        return;
+      }
       const verification = await receiptVerification(req, res.locals.user?.id,
         { ...draft, matchedCafeId: matched.matchedCafeId }, String(req.body.base64));
       const { storeAddresses: _storeAddresses, transactionRef: _transactionRef, storeProofCafeIds: _proofIds, ...publicDraft } =
         matched;
       res.set('Cache-Control', 'no-store').json(ok({ ...publicDraft, ...verification, ...storeCandidatesProof(matched, verification) }));
-    }).catch(next);
+    };
+    void scan().catch(next);
   });
 });
 

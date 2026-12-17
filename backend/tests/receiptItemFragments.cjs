@@ -98,3 +98,29 @@ test('scan service returns grouped legacy fields after one mocked OCR request',a
     await rmdir(path.join(directory,month));await rmdir(directory);
   }
 });
+
+test('excluded names block same-line cross-group numeric reassignment to a drink',()=>{
+  const positioned=(value,x)=>({text:String(value),formatted:{value},boundingPolys:[{vertices:[
+    {x,y:100},{x:x+80,y:100},{x:x+80,y:120},{x,y:120}]}]});
+  for(const excluded of ['일회용컵','할인','합계']){
+    const before=payload([{name:positioned('아메리카노',10)}],[
+      {name:positioned(excluded,300)},
+      {count:positioned(1,500),price:{price:positioned(100,600)}},
+    ]);
+    const snapshot=structuredClone(before);
+    assert.deepEqual(parseReceipt(before).items,[expected('아메리카노',null,null),expected('',1,100)]);
+    assert.deepEqual(before,snapshot);
+  }
+});
+test('a uniquely positioned excluded fragment is reconstructed then excluded, while the drink stays correct',()=>{
+  const groups=[{name:f('아메리카노',100)},{name:f('일회용컵',180)}];
+  const fragments=[{count:f(1,180),price:{price:f(100,180)}},{count:f(1,100),price:{price:f(1700,100)}}];
+  assert.deepEqual(parse(groups,fragments),[expected('아메리카노',1,1700)]);
+});
+test('a full excluded row also blocks a competing fragment from an incomplete same-line drink',()=>{
+  const items=parse([{name:f('아메리카노',100)}],[
+    {name:f('일회용컵',100),count:f(1,100),price:{price:f(100,100)}},
+    {count:f(1,100),price:{price:f(100,100)}},
+  ]);
+  assert.deepEqual(items,[expected('아메리카노',null,null),expected('',1,100)]);
+});

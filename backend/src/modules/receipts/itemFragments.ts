@@ -1,4 +1,3 @@
-import { isReceiptNonMenu } from './lineItems';
 
 type Item = Record<string, unknown>;
 type Slot = 'count' | 'total' | 'unit';
@@ -47,7 +46,9 @@ export function mergeReceiptItemFragments(groups: unknown[][]): Item[] {
   if (rows.length > 500) return rows.map(row => row.item);
   const anchors = rows.flatMap((row, index) => {
     const name = text(row.item.name);
-    return name && name.length <= 100 && !isReceiptNonMenu(name) ? [index] : [];
+    // 제외 품목도 후보로 남겨 다른 음료가 그 수량·금액을 가져가지 않게 합니다.
+    // 단일 제외 품목에 명확히 연결된 결과는 이후 model의 기존 제외 규칙으로 제거합니다.
+    return name && name.length <= 100 ? [index] : [];
   });
   const proposals: Array<{ donor: number; anchor: number; fields: ReturnType<typeof slots> }> = [];
   for (let index = 0; index < rows.length; index++) {

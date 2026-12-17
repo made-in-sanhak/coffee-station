@@ -45,7 +45,7 @@ test('test-store one-time registration: empty/existing DB, menu read, intake, kn
         (10159664735571,990101,4,'Regular','ICE',3500,'OWNER',1,CURRENT_DATE),
         (700,990102,1,'Regular','HOT',1900,'OWNER',1,CURRENT_DATE)`);
       await conn.query(`INSERT INTO menu_option_caffeine(price_id,caffeine_mg,verified_at) VALUES
-        (${ids[2]},NULL,CURRENT_DATE),(100695525993254,100,CURRENT_DATE),(10159664735571,0,CURRENT_DATE)`);
+        (100695525993254,100,CURRENT_DATE),(10159664735571,0,CURRENT_DATE)`);
       const before=(await conn.query('SELECT * FROM menu_prices ORDER BY price_id'))[0];
       const sql=await fs.readFile(path.join(__dirname,'../sql/migrations/020_test_store_caffeine.sql'),'utf8');
       // ID alone cannot apply to a renamed/different store.
@@ -73,14 +73,50 @@ test('test-store one-time registration: empty/existing DB, menu read, intake, kn
       const consumedAt=new Date(Date.now()-60000).toISOString();
       const saved=await call('/api/caffeine/intakes/batch','POST',{idempotencyKey:randomUUID(),items:[{source:'manual',menuId:ids[0],menuName:'아메리카노',quantity:1,consumedAt}]});
       assert.equal(saved[0].caffeineMg,126);assert.equal(saved[0].totalCaffeineMg,126);
+      // P1: before the first 020 step, existing menu-level amounts must remain authoritative.
+      await conn.query('DELETE FROM menu_option_caffeine WHERE price_id IN(?,?)',[ids[0],ids[1]]);
+      await conn.query('UPDATE menus SET caffeine_regular_mg=110 WHERE menu_id=1');
+      async function firstApply020() {
+        // Isolated fixture only: model a database where 020 has not been applied.
+        await conn.query("DELETE FROM app_migrations WHERE id='020_test_store_caffeine'; DELETE FROM deployment_schema_steps WHERE id='020_test_store_caffeine'");
+        await deploy(conn,opts,()=>{});
+      }
+      await firstApply020();
+      for(const priceId of ids.slice(0,2)) {
+        assert.equal((await menus()).find(m=>m.id===priceId).caffeineMg,110);
+        assert.equal((await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine WHERE price_id=?',[priceId]))[0][0].n,0);
+      }
+      const preserved=await call('/api/caffeine/intakes/batch','POST',{idempotencyKey:randomUUID(),items:[{source:'manual',menuId:ids[0],menuName:'아메리카노',quantity:1,consumedAt}]});
+      assert.equal(preserved[0].caffeineMg,110);assert.equal(preserved[0].totalCaffeineMg,110);
+      // Zero is a known menu-level amount too, not a missing value.
+      await conn.query('UPDATE menus SET caffeine_regular_mg=0 WHERE menu_id=1');
+      await firstApply020();
+      assert.equal((await menus()).find(m=>m.id===ids[0]).caffeineMg,0);
+      assert.equal((await conn.query('SELECT COUNT(*) n FROM menu_option_caffeine WHERE price_id IN(?,?)',[ids[0],ids[1]]))[0][0].n,0);
+      // P2: owner 110 -> null BEFORE first application must not be filled again.
+      let latte=(await menus()).find(m=>m.id===ids[2]);
+      latte=await call('/api/owner/menus/'+ids[2],'PATCH',{caffeineMg:110,revision:latte.revision});
+      assert.equal(latte.caffeineMg,110);
+      latte=await call('/api/owner/menus/'+ids[2],'PATCH',{caffeineMg:null,revision:latte.revision});
+      assert.equal(latte.caffeineMg,null);
+      const clearedBefore=(await conn.query('SELECT * FROM menu_option_caffeine WHERE price_id=?',[ids[2]]))[0];
+      assert.equal(clearedBefore[0].caffeine_mg,null);
+      assert.equal(clearedBefore[0].caffeine_present,null);
+      assert.equal(clearedBefore[0].source_url,null);
+      await firstApply020();
+      assert.equal((await menus()).find(m=>m.id===ids[2]).caffeineMg,null);
+      assert.deepEqual((await conn.query('SELECT * FROM menu_option_caffeine WHERE price_id=?',[ids[2]]))[0],clearedBefore);
+      await conn.query(sql);
+      assert.equal((await menus()).find(m=>m.id===ids[2]).caffeineMg,null);
+      assert.deepEqual((await conn.query('SELECT * FROM menu_option_caffeine WHERE price_id=?',[ids[2]]))[0],clearedBefore);
       let menu=(await menus()).find(m=>m.id===ids[2]);
       await call('/api/owner/menus/'+ids[2],'PATCH',{caffeineMg:null,revision:menu.revision});
       await deploy(conn,opts,()=>{});
       assert.equal((await menus()).find(m=>m.id===ids[2]).caffeineMg,null);
       // Direct SQL replay must preserve a later known owner value, including zero.
-      await conn.query('UPDATE menu_option_caffeine SET caffeine_mg=0 WHERE price_id=?',[ids[0]]);
+      await conn.query('UPDATE menu_option_caffeine SET caffeine_mg=0 WHERE price_id=?',[ids[3]]);
       await conn.query(sql);
-      assert.equal((await menus()).find(m=>m.id===ids[0]).caffeineMg,0);
+      assert.equal((await menus()).find(m=>m.id===ids[3]).caffeineMg,0);
     }finally{
       if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
       if(pool)await pool.end();

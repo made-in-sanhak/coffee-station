@@ -1,3 +1,4 @@
+import { isReceiptNonMenu } from './lineItems';
 
 type Item = Record<string, unknown>;
 type Slot = 'count' | 'total' | 'unit';
@@ -41,9 +42,11 @@ function slots(item: Item): Array<{ slot: Slot; value: unknown }> {
 }
 
 // OCR 상품 그룹 안에서 분리된 이름/수량/금액만 복원합니다. 결과 필드나 수치는 생성하지 않습니다.
-export function mergeReceiptItemFragments(groups: unknown[][]): Item[] {
+export function mergeReceiptItemFragments(groups: unknown[][], receiptTotal: number | null = null): Item[] {
   const rows = groups.flatMap((items, group) => items.map(value => ({ item: object(value), group })));
   if (rows.length > 500) return rows.map(row => row.item);
+  const single = mergeSingleProduct(rows.map(row => row.item), receiptTotal);
+  if (single) return [single];
   const anchors = rows.flatMap((row, index) => {
     const name = text(row.item.name);
     // 제외 품목도 후보로 남겨 다른 음료가 그 수량·금액을 가져가지 않게 합니다.
@@ -104,4 +107,34 @@ export function mergeReceiptItemFragments(groups: unknown[][]): Item[] {
     removed.add(p.donor);
   }
   return result.filter((_, index) => !removed.has(index));
+}
+
+// 전체 영수증의 유일한 상품과 관측된 수량/금액이 총액과 일치할 때만 복원합니다.
+function mergeSingleProduct(items: Item[], total: number | null): Item | null {
+  if (total === null || !Number.isSafeInteger(total) || total < 0) return null;
+  const named = items.filter(item => text(item.name));
+  if (named.length !== 1 || text(named[0].name).length > 100 || isReceiptNonMenu(text(named[0].name))) return null;
+  const target = named[0];
+  const observed = new Map<Slot, unknown>();
+  for (const item of items) {
+    if (item !== target && text(item.code)) return null;
+    const fields = slots(item);
+    if (item !== target && !fields.length) return null;
+    for (const field of fields) {
+      const value = numeric(field.value);
+      if (value === null || (field.slot === 'count' && (value < 1 || value > 100)) || observed.has(field.slot)) return null;
+      observed.set(field.slot, field.value);
+    }
+  }
+  const count = numeric(observed.get('count'));
+  const line = numeric(observed.get('total'));
+  const unit = numeric(observed.get('unit'));
+  if (count === null || (line === null && unit === null)) return null;
+  if (line !== null && line !== total) return null;
+  if (unit !== null && unit * count !== total) return null;
+  const merged: Item = { ...target, price: { ...object(target.price) } };
+  merged.count = observed.get('count');
+  if (observed.has('total')) object(merged.price).price = observed.get('total');
+  if (observed.has('unit')) object(merged.price).unitPrice = observed.get('unit');
+  return merged;
 }

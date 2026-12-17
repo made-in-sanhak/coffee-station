@@ -246,6 +246,8 @@ async function prepareDevelopmentDatabase({
     const needsReviewDeletion = needsCommunity || !(await seen(reviewDeletionId));
     const caffeinePresenceId = '019_menu_caffeine_presence';
     const needsCaffeinePresence = needsMenuCaffeine || !(await seen(caffeinePresenceId));
+    const testStoreCaffeineId = '020_test_store_caffeine';
+    const needsTestStoreCaffeine = !(await seen(testStoreCaffeineId));
     const needsPrices = seed && !(await seen(priceId)),
       needsReviews = seed && !(await seen(reviewId));
     const needsDetails = seed && (needsPrices || !(await seen(menuDetailsId)));
@@ -277,6 +279,7 @@ async function prepareDevelopmentDatabase({
         needsRegularOrders ||
         needsReviewDeletion ||
         needsCaffeinePresence ||
+        needsTestStoreCaffeine ||
         !authReady ||
         needsPrices ||
         needsDetails ||
@@ -327,6 +330,7 @@ async function prepareDevelopmentDatabase({
     await run(regularOrdersId, await file('migrations/017_regular_orders.sql'), needsRegularOrders);
     await run(reviewDeletionId, await file('migrations/018_review_deletion.sql'), needsReviewDeletion);
     await run(caffeinePresenceId, await file('migrations/019_menu_caffeine_presence.sql'), needsCaffeinePresence);
+    await run(testStoreCaffeineId, await file('migrations/020_test_store_caffeine.sql'), needsTestStoreCaffeine);
     await run(
       priceId,
       'SET @hs_preserve_existing_coordinates=1;\n' + prices,

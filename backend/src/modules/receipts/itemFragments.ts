@@ -29,6 +29,12 @@ function box(v: unknown): Box | null {
   return height > 0 ? { y: (Math.max(...ys) + Math.min(...ys)) / 2, height } : null;
 }
 const aligned = (a: Box, b: Box) => Math.abs(a.y - b.y) <= Math.min(a.height, b.height) * 0.65;
+const sameLine = (boxes: Array<Box | null>) => {
+  const known = boxes.filter((b): b is Box => b !== null);
+  return known.every((a, index) => known.slice(index + 1).every(b => aligned(a, b)));
+};
+// 단가와 합계는 파서가 같은 금액의 대안으로 읽으므로 다른 조각끼리 우선순위를 정하지 않습니다.
+const overlapping = (a: Slot, b: Slot) => a === b || (a !== 'count' && b !== 'count');
 function slots(item: Item): Array<{ slot: Slot; value: unknown }> {
   const price = object(item.price);
   return [{ slot: 'count' as const, value: item.count }, { slot: 'total' as const, value: price.price },
@@ -52,12 +58,11 @@ export function mergeReceiptItemFragments(groups: unknown[][]): Item[] {
       const n = numeric(f.value);
       return n === null || (f.slot === 'count' && (n < 1 || n > 100));
     })) continue;
+    const fieldBoxes = fields.map(f => box(f.value));
+    if (!sameLine(fieldBoxes)) continue;
     const candidates = anchors.filter(anchor => {
       const target = rows[anchor];
-      if (slots(target.item).some(existing => fields.some(f => f.slot === existing.slot
-        || (f.slot !== 'count' && existing.slot !== 'count')))) return false;
       const nameBox = box(target.item.name);
-      const fieldBoxes = fields.map(f => box(f.value));
       // 모든 위치 정보가 있으면 그룹이 달라도 같은 줄의 유일한 품목만 합칩니다.
       if (nameBox && fieldBoxes.every((b): b is Box => b !== null))
         return fieldBoxes.every(b => aligned(nameBox, b));
@@ -66,11 +71,27 @@ export function mergeReceiptItemFragments(groups: unknown[][]): Item[] {
       // 위치가 없을 때는 같은 그룹에 이름이 있는 행이 딱 하나일 때만 허용합니다.
       return target.group === row.group && rows.filter(r => r.group === row.group && text(r.item.name)).length === 1;
     });
-    if (candidates.length === 1) proposals.push({ donor: index, anchor: candidates[0], fields });
+    // 값이 이미 있는 메뉴도 위치의 모호함을 판단할 때는 제외하지 않습니다.
+    if (candidates.length !== 1) continue;
+    const anchor = candidates[0];
+    if (slots(rows[anchor].item).some(existing => fields.some(f => overlapping(f.slot, existing.slot)))) continue;
+    proposals.push({ donor: index, anchor, fields });
   }
-  // 같은 칸에 두 후보가 있으면 첫 값을 택하지 않고 모두 원본대로 남깁니다.
-  const accepted = proposals.filter(p => !p.fields.some(field => proposals.some(other =>
-    other !== p && other.anchor === p.anchor && other.fields.some(f => f.slot === field.slot))));
+  const byAnchor = new Map<number, typeof proposals>();
+  for (const p of proposals) {
+    const group = byAnchor.get(p.anchor) ?? [];
+    group.push(p);
+    byAnchor.set(p.anchor, group);
+  }
+  const accepted = [...byAnchor.values()].flatMap(group => {
+    const target = rows[group[0].anchor].item;
+    // 이름의 위치가 없어도 서로 다른 숫자 조각의 좌표 모순은 무시하지 않습니다.
+    if (!sameLine([box(target.name), ...slots(target).map(f => box(f.value)),
+      ...group.flatMap(p => p.fields.map(f => box(f.value)))])) return [];
+    // 중복 금액/수량은 첫 값을 택하거나 단가·합계 중 하나를 버리지 않습니다.
+    return group.filter(p => !p.fields.some(field => group.some(other =>
+      other !== p && other.fields.some(f => overlapping(f.slot, field.slot)))));
+  });
   const removed = new Set<number>();
   const result: Item[] = rows.map(row => ({ ...row.item, price: { ...object(row.item.price) } }));
   for (const p of accepted) {

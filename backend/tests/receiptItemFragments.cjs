@@ -57,6 +57,23 @@ test('two same-line anchors and duplicate quantity fragments remain unresolved',
   assert.equal(parse([{name:f('커피',100)},{name:f('라떼',100)},{count:f(1,100),price:{price:f(1700,100)}}]).length,3);
   assert.equal(parse([{name:f('커피')},{count:f(1)},{count:f(2)}]).length,3);
 });
+test('a complete same-line menu still makes the destination ambiguous',()=>{
+  const input=[{name:f('커피',100),count:f(1,100),price:{price:f(1700,100)}},
+    {name:f('라떼',100)},{count:f(2,100),price:{price:f(6000,100)}}];
+  const items=parse(input);
+  assert.equal(items.length,3);
+  assert.deepEqual(items[1],expected('라떼',null,null));
+});
+test('missing name geometry does not permit contradictory numeric rows',()=>{
+  assert.equal(parse([{name:f('커피')},{count:f(1,100),price:{price:f(1700,180)}}]).length,2);
+  assert.equal(parse([{name:f('커피')},{count:f(1,100)},{price:{price:f(1700,180)}}]).length,3);
+  // Consistent numeric positions still allow the existing single-menu fallback.
+  assert.deepEqual(parse([{name:f('커피')},{count:f(1,100)},{price:{price:f(1700,100)}}]),[expected('커피',1,1700)]);
+});
+test('separate unit-price and total fragments never discard a conflicting amount',()=>{
+  const items=parse([{name:f('커피'),count:f(2)},{price:{price:f(6000)}},{price:{unitPrice:f(1700)}}]);
+  assert.deepEqual(items,[expected('커피',2,null),{...expected('',null,null),lineTotal:6000},expected('',null,1700)]);
+});
 test('invalid or oversized fragments stay untouched and never bypass item checks',()=>{
   assert.equal(parse([{name:f('커피')},{count:f(101),price:{price:f(1700)}}]).length,2);
   const large=Array.from({length:501},()=>({name:f('커피')}));

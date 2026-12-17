@@ -98,3 +98,9 @@ API 계약과 범위는 docs/screen-flows-purchases.md를 참조한다.
 - 구매 기록 저장 트랜잭션에서 `CONFIRMED`로 바꾸며 `confirmed_hash` UNIQUE로 같은 영수증의 두 번째 인증(다른 계정 포함)을 막는다. ERD의 NULL 허용 UNIQUE 대신 이 열을 쓴다.
 - 인증 3장째마다 `issue_key=RECEIPT:{user_id}:{n}` UNIQUE로 1,000원 쿠폰을 한 번만 발급한다. 만료는 스케줄 작업 없이 조회할 때 `valid_until`로 계산한다.
 - 로컬 준비 manifest와 운영 적용 순서(`production-db.cjs`)에 등록했다.
+
+## 테스트 매장 함량 일회 등록 (020)
+
+`020_test_store_caffeine.sql`은 사용자가 지정한 Made_In_Sanhak 테스트 매장의 기존 네 옵션에 카페인 126/126/126/63mg을 등록한다. 매장 ID·이름과 옵션 ID·정의를 함께 제한하고 기존 수치(0 포함)·명시적 카페인 유무·출처를 보존한다. 개발·운영 manifest의 019 이후에 등록되어 빈 DB에서도 안전하게 적용된다. 이력 기반으로 한 번만 실행하며, 점주의 이후 삭제를 다시 채우지 않는다. 수동 SQL 재실행은 삭제를 다시 채울 수 있으므로 하지 않는다.
+
+운영 적용·검증 절차: [테스트 매장 함량 등록](../../../docs/test-store-caffeine-registration.md). 코드 자동 배포만으로 운영 DB가 갱신되지 않으므로 운영 DB 도구 적용이 필요하다.

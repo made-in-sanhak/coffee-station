@@ -24,6 +24,7 @@ const migrations = [
   "017_regular_orders",
   "018_review_deletion",
   "019_menu_caffeine_presence",
+  "020_test_store_caffeine",
 ];
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 

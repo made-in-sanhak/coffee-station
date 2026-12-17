@@ -14,7 +14,7 @@ const { pool } = require('../dist/config/db');
 
 test('matches store aliases and options to a single menu ID, preserving the OCR text', async t => {
   t.mock.method(pool, 'execute', async (sql, parameters) => {
-    if (sql.includes('FROM cafes')) return [[{ id: '9002', name: '스타벅스 행신역점' }]];
+    if (!sql.includes('FROM menu_prices') && sql.includes('FROM cafes')) return [[{ id: '9002', name: '스타벅스 행신역점' }]];
     assert.deepEqual(parameters, ['9002']);
     return [[
       { id: '1', name: '아메리카노', size: 'Tall', temperature: 'ICE', caffeineMg: 155.5 },
@@ -66,7 +66,7 @@ test('uses a unique road address for a misread cafe name and preserves exact nam
   ];
   const menuLookups = [];
   t.mock.method(pool, 'execute', async (sql, parameters) => {
-    if (sql.includes('FROM cafes')) return [cafes];
+    if (!sql.includes('FROM menu_prices') && sql.includes('FROM cafes')) return [cafes];
     menuLookups.push(parameters[0]);
     return [[{ id: '1', name: '아메리카노', size: '기본' }]];
   });
@@ -199,7 +199,7 @@ test('keeps an address-matched cafe when only the menu query exceeds the deadlin
   const cafe = { id: '9004', name: '컴포즈커피 고양행신점', address: '경기도 고양시 덕양구 충경로 38' };
   let finishMenus;
   const menus = new Promise(resolve => { finishMenus = resolve; });
-  const lookup = t.mock.method(pool, 'execute', sql => sql.includes('FROM cafes') ? Promise.resolve([[cafe]]) : menus);
+  const lookup = t.mock.method(pool, 'execute', sql => (!sql.includes('FROM menu_prices') && sql.includes('FROM cafes')) ? Promise.resolve([[cafe]]) : menus);
   const draft = { ...parseReceipt(receipt), storeName: '컴포즈카이신', storeAddresses: ['경기 고양시 덕양구 충경로 38'] };
   try {
     const result = await matchReceiptMenusWithinDeadline(draft, 10);

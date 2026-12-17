@@ -5,6 +5,7 @@ import {env} from '../../config/env';
 import {AppError} from '../../common/AppError';
 import {ok} from '../../common/response';
 import {menuCaffeineMgSql} from '../caffeine/menuCaffeine';
+import {getCafeCaffeineReferences} from './caffeineReferences';
 import {distanceMeters} from '../recommendations/repository';
 import {getCafe,getCafeMenus,listCafes} from './directory';
 
@@ -116,6 +117,7 @@ router.get('/',async(req,res)=>{
   if(env.catalogMode!=='mysql-seed') throw new AppError(503,'DB 지도 조회를 활성화하세요.');
   res.json(ok(await nearby(req.query)));
 });
+router.get('/:id/caffeine-references',async(req,res)=>{res.json(ok(await getCafeCaffeineReferences(req.params.id)));});
 router.get('/:id/menus',async(req,res)=>{res.json(ok(await getCafeMenus(req.params.id)));});
 router.get('/:id',async(req,res)=>{res.json(ok(await getCafe(req.params.id)));});
 export default router;

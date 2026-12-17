@@ -1,5 +1,6 @@
 import { AppError } from '../../common/AppError';
 import { isReceiptNonMenu } from './lineItems';
+import { mergeReceiptItemFragments } from './itemFragments';
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -66,8 +67,7 @@ export function parseReceipt(value: unknown) {
     : name;
   const purchasedAt = purchaseTime(object(result.paymentInfo));
   const total = amount(object(result.totalPrice).price);
-  const items = list(result.subResults).flatMap(group =>
-    list(object(group).items).flatMap(entry => {
+  const items = mergeReceiptItemFragments(list(result.subResults).map(group => list(object(group).items))).flatMap(entry => {
       const item = object(entry);
       const name = field(item.name);
       const menuName = name.length <= 100 ? name : '';
@@ -91,8 +91,7 @@ export function parseReceipt(value: unknown) {
         ...(unitPrice === null && lineTotal !== null ? { lineTotal } : {}),
         caffeineMg: null,
       }];
-    }),
-  );
+    });
   if (!storeName && !storeAddresses.length && !purchasedAt && total === null && !items.length) {
     throw new AppError(422, '영수증에서 구매 정보를 찾지 못했어요. 다시 촬영해 주세요.');
   }

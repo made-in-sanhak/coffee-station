@@ -9,6 +9,7 @@ const payload = (...groups) => ({images:[{inferResult:'SUCCESS',receipt:{result:
   subResults:groups.map(items=>({items})),
 }}}]});
 const parse = (...groups) => parseReceipt(payload(...groups)).items;
+const parseStrict = (...groups) => { const input=payload(...groups); delete input.images[0].receipt.result.totalPrice; return parseReceipt(input).items; };
 const expected = (menuName,quantity,unitPrice) => ({menuName,quantity,unitPrice,caffeineMg:null});
 
 test('screenshot regression: name-only and count/amount-only become one editable item',()=>{
@@ -44,9 +45,9 @@ test('ambiguous multi-menu groups without geometry do not pair by order',()=>{
 });
 test('conflicting numeric candidates, another group, and contradictory geometry remain separate',()=>{
   assert.equal(parse([{name:f('커피')},{price:{price:f(1700)}},{price:{price:f(2000)}}]).length,3);
-  assert.equal(parse([{name:f('커피')}],[{count:f(1),price:{price:f(1700)}}]).length,2);
-  assert.equal(parse([{name:f('커피',100)},{count:f(1,180),price:{price:f(1700,180)}}]).length,2);
-  assert.equal(parse([{name:f('커피',100)},{count:f(1,100),price:{price:f(1700,180)}}]).length,2);
+  assert.equal(parseStrict([{name:f('커피')}],[{count:f(1),price:{price:f(1700)}}]).length,2);
+  assert.equal(parseStrict([{name:f('커피',100)},{count:f(1,180),price:{price:f(1700,180)}}]).length,2);
+  assert.equal(parseStrict([{name:f('커피',100)},{count:f(1,100),price:{price:f(1700,180)}}]).length,2);
 });
 test('complete items are not enriched with another item price, and exclusions block coordinate-free guesses',()=>{
   assert.equal(parse([{name:f('커피'),count:f(1),price:{price:f(1700)}},{price:{unitPrice:f(2000)}}]).length,2);
@@ -65,8 +66,8 @@ test('a complete same-line menu still makes the destination ambiguous',()=>{
   assert.deepEqual(items[1],expected('라떼',null,null));
 });
 test('missing name geometry does not permit contradictory numeric rows',()=>{
-  assert.equal(parse([{name:f('커피')},{count:f(1,100),price:{price:f(1700,180)}}]).length,2);
-  assert.equal(parse([{name:f('커피')},{count:f(1,100)},{price:{price:f(1700,180)}}]).length,3);
+  assert.equal(parseStrict([{name:f('커피')},{count:f(1,100),price:{price:f(1700,180)}}]).length,2);
+  assert.equal(parseStrict([{name:f('커피')},{count:f(1,100)},{price:{price:f(1700,180)}}]).length,3);
   // Consistent numeric positions still allow the existing single-menu fallback.
   assert.deepEqual(parse([{name:f('커피')},{count:f(1,100)},{price:{price:f(1700,100)}}]),[expected('커피',1,1700)]);
 });
@@ -123,4 +124,45 @@ test('a full excluded row also blocks a competing fragment from an incomplete sa
     {count:f(1,100),price:{price:f(100,100)}},
   ]);
   assert.deepEqual(items,[expected('아메리카노',null,null),expected('',1,100)]);
+});
+
+test('single-product receipt reconciles cross-group and vertically separated fragments for existing APK',()=>{
+  for (const groups of [
+    [[{count:f(1),price:{price:f(1700)}}],[{name:f('(HOT)아메리카노')}]],
+    [[{name:f('(HOT)아메리카노',100)}],[{count:f(1,180)}],[{price:{price:f(1700,240)}}]],
+  ]) {
+    const input=payload(...groups), before=structuredClone(input);
+    const draft=parseReceipt(input);
+    assert.deepEqual(draft.items,[expected('(HOT)아메리카노',1,1700)]);
+    assert.deepEqual(input,before);
+    assert.equal(draft.verified,false);
+  }
+});
+
+test('single-product fallback preserves observed multiple cups and consistent unit/line prices',()=>{
+  const groups=[[{name:f('라떼',100)}],[{count:f(2,200)}],[{price:{price:f(6000,300),unitPrice:f(3000,300)}}]];
+  assert.deepEqual(mergeReceiptItemFragments(groups,6000).map(i=>[i.name.text,i.count.text,i.price.price.text,i.price.unitPrice.text]),
+    [['라떼','2','6000','3000']]);
+  assert.equal(mergeReceiptItemFragments([[{name:f('무료커피')}],[{count:f(1),price:{price:f(0)}}]],0).length,1);
+  assert.equal(mergeReceiptItemFragments([[{name:f('라떼')}],[{count:f(2),price:{unitPrice:f(3000)}}]],6000).length,1);
+});
+
+test('receipt-wide fallback refuses ambiguous or unsupported evidence',()=>{
+  const name={name:f('커피')}, number={count:f(1),price:{price:f(1700)}};
+  for (const [groups,total] of [
+    [[[name],[number]],1800],
+    [[[name],[number]],null],
+    [[[name],[{price:{price:f(1700)}}]],1700],
+    [[[name],[{count:f(1)}]],1700],
+    [[[name],[number,{count:f(2)}]],1700],
+    [[[name],[number,{price:{unitPrice:f(2000)}}]],1700],
+    [[[name],[{...number,code:f('another-sku')}]],1700],
+    [[[name,{name:f('라떼')}],[number]],1700],
+    [[[name,{name:f('할인')}],[number]],1700],
+    [[[name,{name:f('일회용컵')}],[number]],1700],
+  ]) {
+    const before=structuredClone(groups);
+    assert.ok(mergeReceiptItemFragments(groups,total).length>1);
+    assert.deepEqual(groups,before);
+  }
 });

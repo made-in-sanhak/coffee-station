@@ -67,7 +67,7 @@ export function parseReceipt(value: unknown) {
     : name;
   const purchasedAt = purchaseTime(object(result.paymentInfo));
   const total = amount(object(result.totalPrice).price);
-  const items = mergeReceiptItemFragments(list(result.subResults).map(group => list(object(group).items))).flatMap(entry => {
+  const items = mergeReceiptItemFragments(list(result.subResults).map(group => list(object(group).items)), total).flatMap(entry => {
       const item = object(entry);
       const name = field(item.name);
       const menuName = name.length <= 100 ? name : '';

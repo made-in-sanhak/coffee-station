@@ -7,6 +7,26 @@ import {
   receiptPurchaseInputs,
 } from './receiptForm';
 
+test.each([
+  ['[포장](HOT)아메리카노', '(HOT)아메리카노'],
+  ['[포장] (ICE)아메리카노', '(ICE)아메리카노'],
+  [' [ 포장 ]  [포장] (HOT)카페라떼', '(HOT)카페라떼'],
+  ['(HOT)아메리카노', '(HOT)아메리카노'],
+  ['[디카페인](ICE)아메리카노', '[디카페인](ICE)아메리카노'],
+  ['포장마차 라떼', '포장마차 라떼'],
+  ['세트 [포장] 옵션', '세트 [포장] 옵션'],
+])('영수증 폼은 포장 접두어만 제거하고 메뉴 정보를 보존한다: %s', (menuName, expected) => {
+  const item = { menuName, quantity: 1, unitPrice: 1700, caffeineMg: null,
+    matchedMenuId: '1', standardMenuName: '아메리카노', matchedCaffeineMg: 150 };
+  const draft = { storeName: '메가MGC커피 행신역점', purchasedAt: '2026-12-18T05:14:00Z',
+    scanned: true as const, total: 1700, verified: false, items: [item] };
+  const form = receiptReviewForm(draft);
+  expect(form.items[0]).toMatchObject({ name: expected, quantity: '1', amount: '1700',
+    matched: true, standardMenuName: '아메리카노', matchedCaffeineMg: 150 });
+  expect(receiptPurchaseInputs(form, draft)[0]).toMatchObject({ menuName: expected, quantity: 1, unitPrice: 1700 });
+  expect(draft.items[0].menuName).toBe(menuName);
+});
+
 test('purchase edit display and edited input use Korea time across the month boundary', () => {
   const draft = { storeName: '매장', purchasedAt: '2026-02-28T15:15:00Z', total: 3000, verified: false,
     items: [{ menuName: '커피', quantity: 1, unitPrice: 3000, caffeineMg: null }] };

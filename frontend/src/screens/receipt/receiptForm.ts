@@ -41,7 +41,8 @@ export function receiptDraftToForm(draft: ReceiptDraft): ReceiptForm {
     storeName: draft.storeName,
     items: draft.items.length
       ? draft.items.map(item => ({
-          name: item.menuName,
+          // 두 확인 화면과 저장값에는 포장 접두어만 빼고 온도 등 메뉴 정보는 유지한다.
+          name: item.menuName.replace(/^(?:\s*\[\s*포장\s*\]\s*)+/u, ''),
           size: '',
           quantity: item.quantity === null ? '' : String(item.quantity),
           amount: item.lineTotal !== undefined

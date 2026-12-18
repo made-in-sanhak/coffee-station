@@ -68,6 +68,23 @@ beforeEach(() => {
   mockUseResource.mockReturnValue({ data: undefined, error: null });
 });
 
+test('포장 영수증은 읽은 내용 확인과 구매 메뉴 수정에 온도를 유지한 같은 이름을 표시한다', async () => {
+  const receipt: ReceiptDraft = { ...draft, scanned: true, total: 1700,
+    items: [{ menuName: '[포장](HOT)아메리카노', quantity: 1, unitPrice: 1700, caffeineMg: null }] };
+  const { tree } = await render(receipt);
+  try {
+    const menu = control(tree, 'receipt-edit-item-0');
+    expect(menu.findAll(node => node.props.children === '(HOT)아메리카노').length).toBeGreaterThan(0);
+    expect(menu.findAll(node => node.props.children === '[포장](HOT)아메리카노')).toHaveLength(0);
+    await act(() => menu.props.onPress());
+    expect(control(tree, 'receipt-menu-field').props.value).toBe('(HOT)아메리카노');
+    expect(control(tree, 'receipt-amount-field').props.value).toBe('1700');
+    await act(() => control(tree, 'receipt-editor-done').props.onPress());
+    expect(control(tree, 'receipt-edit-item-0').findAll(node => node.props.children === '(HOT)아메리카노').length).toBeGreaterThan(0);
+    expect(receipt.items[0].menuName).toBe('[포장](HOT)아메리카노');
+  } finally { await act(() => tree.unmount()); }
+});
+
 test('영수증 인증 저장은 리뷰로 돌아가지 않고, 리뷰 가능 매장 목록도 새로 불러오게 한다', async () => {
   useSessionStore.setState({ user: { id: '1', nickname: '손님', role: 'USER', profileImageUrl: null }, accessToken: 'token' });
   const receipt: ReceiptDraft = {
